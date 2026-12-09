@@ -1,0 +1,30 @@
+[package]
+name = "naseapka-mcp-buddy"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "naseapka-mcp-buddy — desktop app by NašeApka"
+publish = false
+
+[lib]
+name = "naseapka_mcp_buddy"
+path = "src/lib.rs"
+
+[[bin]]
+name = "naseapka-mcp-buddy"
+path = "src/main.rs"
+
+[dependencies]
+eframe = "0.32"
+serde = { version = "1", features = ["derive"] }
+serde_yaml_ng = "0.10"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+strip = true
+lto = "thin"

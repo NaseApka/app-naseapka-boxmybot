@@ -1,0 +1,5 @@
+# Build outputs. The aibox image points CARGO_TARGET_DIR outside the repo;
+# target/ only appears for local builds without it.
+/target/
+# Release binaries from `make linux` / `make windows` (SPEC.md §Build a výstupy).
+/dist/

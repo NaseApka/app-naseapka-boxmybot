@@ -1,0 +1,4 @@
+# Cross-compilation to Windows (SPEC.md §Build a výstupy). The mingw-w64
+# linker comes from gcc-mingw-w64-x86-64 (aibox-rust image, CI).
+[target.x86_64-pc-windows-gnu]
+linker = "x86_64-w64-mingw32-gcc"

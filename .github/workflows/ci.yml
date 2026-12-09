@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# Skips itself in template-rust-desktop's own repo: placeholders there are
+# only replaced by init.sh in a founded app's copy. A real app repo's name
+# never starts with "template-".
+jobs:
+  docs:
+    if: ${{ !startsWith(github.repository, 'NaseApka/template-') }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      # Rule-checkable part only (application_architecture.md §Provozní
+      # dokumentace appky); readability is judged by the implementer.
+      - name: Kontrola dokumentace v doc/
+        run: python3 scripts/check_docs.py
+      - name: Kontrola formátu req/ a vis/
+        run: python3 scripts/check_reqvis.py
+
+  check:
+    if: ${{ !startsWith(github.repository, 'NaseApka/template-') }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      # Same toolchain shape as the aibox-rust image (SPEC.md §CI).
+      - name: Toolchain a mingw-w64
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+          rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-gnu
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
+
+      # fmt --check, clippy -D warnings, tests (changelog check included).
+      - run: make check
+
+      # Dependency audit per architecture.md §5.
+      - name: cargo audit
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit
+
+      # Both release builds must link; binaries are not published.
+      - run: make linux windows
