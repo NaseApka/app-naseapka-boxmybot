@@ -1,0 +1,66 @@
+' title: První spuštění a propojení s agentem
+' type: wireframe
+' req: ui/R1, ui/R4, ui/R7, projects/R1, mcp/R3, mcp/R4, mcp/R20
+@startsalt
+{
+{^"<b>1 · Výběr složky</b>"
+  Kořenová složka projektů (nabídnuta při prvním spuštění)
+  "  MCP Buddy   (v domovské složce)  "
+  [Použít tuto složku] | [Vybrat jinou]
+}
+{^"<b>2 · Složka už obsahuje podsložky</b>"
+  Tyto podsložky se stanou projekty přístupnými agentovi:
+  "  ▸ podsložka-a"
+  "  ▸ podsložka-b"
+  "  ▸ …"
+  [Potvrdit] | [Vybrat jinou]
+}
+{^"<b>3 · Volba agenta</b>"
+  ( ) Claude Desktop
+  ( ) ChatGPT / Codex
+  [Pokračovat]
+}
+{^"<b>4 · Claude Desktop</b>"
+  Krok 1: otevřete soubor .mcpb
+  "  [Otevřít soubor .mcpb]  "
+  Krok 2: text nastavení, který agenta omezí
+  "  text nastavení …  "
+  [Zkopírovat]
+  Krok 3: postup, kam text vložit (ilustrativně)
+  "<color:#9e9e9e>░░░░░░░░░░░░░░░░░░░░░░░░</color>"
+  Upozornění: nastavení omezuje agenta, vlastní cestou nespouští
+  příkazy a soubory čte jen ve složce projektu. Platí pro všechny
+  vaše projekty v tomto agentovi a neomezuje jiná rozšíření ani
+  MCP servery.
+  Agent se může ptát na povolení nástrojů MCP Buddy. Co odpovědět:
+  ilustrativní text z návodu.
+}
+{^"<b>5 · ChatGPT / Codex</b>"
+  Jeden text nastavení (propojení i omezení dohromady):
+  "  text nastavení (token se nezobrazuje)  "
+  [Zkopírovat]
+  Postup, kam text vložit (ilustrativně)
+  "<color:#9e9e9e>░░░░░░░░░░░░░░░░░░░░░░░░</color>"
+  Upozornění: nastavení omezuje agenta, vlastní cestou nespouští
+  příkazy a soubory čte jen ve složce projektu. Platí pro všechny
+  vaše projekty v tomto agentovi a neomezuje jiná rozšíření ani
+  MCP servery.
+  Agent se může ptát na povolení nástrojů MCP Buddy. Co odpovědět:
+  ilustrativní text z návodu.
+}
+{^"<b>6 · Čekání na připojení agenta</b>"
+  Čekám, až se agent připojí…
+  "<color:#9e9e9e>░░░░░░░░░░░░░░░░░░░░░░░░░░░░</color>"
+}
+{^"<b>7 · Agent připojen</b>"
+  "<color:#2e7d32><b>Agent je připojen.</b></color>"
+  "<color:#9e9e9e>░░░░░░░░░░░░░░░░░░░░░░░░</color>"
+}
+{^"<b>8 · Agent se nepřipojil</b>"
+  "<color:#c62828><b>Agent se nepřipojil.</b></color>"
+  Co udělat: podle návodu zkontrolujte nastavení v agentovi
+  a zkuste to znovu.
+  [Zkusit znovu]
+}
+}
+@endsalt

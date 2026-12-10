@@ -1,0 +1,103 @@
+# Texty appky (SPEC.md §Překlady). Klíče jsou stabilní, mění se jen znění.
+
+language-name = Čeština
+
+# Okno
+close = Zavřít
+
+# Složka pro projekty
+root-title = Složka pro vaše projekty
+root-intro = Agent bude pracovat jen s touto složkou. Každá její podsložka je jeden projekt.
+root-chosen = Vybraná složka:
+root-becomes-projects = Tyto podsložky se stanou projekty a agent k nim získá přístup:
+root-use = Použít tuto složku
+root-choose = Vybrat jinou složku
+root-change = Změnit
+root-change-note = Data projektů z dosavadní složky zůstanou uložená. Po návratu k ní budou zase platit.
+root-cancel = Zpět
+root-retry = Zkusit znovu
+root-open = Otevřít složku
+root-open-failed = Složku nejde otevřít: { $reason }
+root-label = Složka pro projekty:
+root-lost = Složka pro projekty není dostupná, agent teď s projekty nemůže pracovat.
+root-overlaps-app = Tuto složku nejde použít, protože jsou v ní i soubory MCP Buddy a agent by mohl změnit jejich nastavení. Vyberte samostatnou složku jen pro projekty.
+root-network = Složku na síti nejde použít, protože v ní nefunguje koš ani sledování změn. Vyberte složku na tomto počítači.
+root-not-folder = Tohle není složka. Vyberte složku na tomto počítači.
+root-unavailable = Složka není dostupná ({ $reason }). Zkontrolujte, že existuje a že do ní máte přístup.
+
+# Projekty
+projects = Projekty
+projects-empty = Zatím tu není žádný projekt. Projekt je podsložka této složky: založte ji ve Windows, nebo o to požádejte agenta.
+projects-duplicate = { $path }: složka „{ $name }“ je uvedená dvakrát (liší se jen velikostí písmen)
+
+projects-not-full-path = { $path }: místo „{ $name }“ musí být úplná cesta ke složce projektu
+project-attach-changed = Složky se mezitím změnily. Vyberte složku znovu.
+
+# O aplikaci
+about = O aplikaci
+about-version = Verze { $version }
+about-author = Vytvořila NašeApka
+about-news = Co je nového
+about-no-news = Zatím žádné změny
+change-new = Novinka
+change-improvement = Vylepšení
+change-change = Změna
+change-fix = Oprava
+
+# Nastavení
+settings = Nastavení
+settings-theme = Vzhled:
+theme-system = Podle systému
+theme-light = Světlý
+theme-dark = Tmavý
+settings-language = Jazyk:
+language-system = Podle systému
+settings-update-check = Kontrolovat aktualizace
+settings-autostart = Spouštět po přihlášení
+
+# Aktualizace
+update-available = Je k dispozici verze { $version }
+update-install = Aktualizovat
+update-download = Stáhnout
+update-failed = Aktualizace selhala: { $reason }
+update-checksum-empty = soubor s kontrolním součtem je prázdný
+update-checksum-mismatch = kontrolní součet nesouhlasí (čekáno { $expected }, staženo { $actual })
+update-checksum-not-text = soubor s kontrolním součtem není text
+update-installer-failed = instalátor nejde spustit: { $reason }
+
+# Ikona a běh na pozadí
+tray-open = Otevřít
+tray-quit = Ukončit
+tray-error = { $app } – něco nefunguje
+notice-still-running = Appka běží dál v oznamovací oblasti. Ukončíte ji z nabídky ikony.
+notice-window-failed = Okno se nepodařilo otevřít.
+core-lost = Appka na pozadí přestala běžet.
+core-connection-failed = Spojení s appkou na pozadí selhalo: { $reason }
+core-not-responding = Běžící appka neodpovídá: { $reason }
+core-still-running = Běžící appka se neukončila včas.
+core-pipe-failed = Spojení pro okno nejde otevřít: { $reason }
+core-icon-failed = Ikonu v oznamovací oblasti nejde zobrazit: { $reason }
+window-already-open = Okno appky už je otevřené.
+window-failed = Okno se nepodařilo otevřít: { $reason }
+autostart-read-failed = Spouštění po přihlášení nejde zjistit: { $reason }
+autostart-write-failed = Spouštění po přihlášení nejde změnit: { $reason }
+
+# Příkazová řádka
+cli-unknown-argument = Neznámý argument: { $argument }
+cli-no-background = Běh na pozadí tahle appka na této platformě nemá.
+cli-cleanup-only = --delete-data a --report patří jen k --uninstall-cleanup
+
+# Soubory
+lock-failed = Zámek { $path } nejde použít: { $reason }
+home-not-found = Nepodařilo se zjistit domovský adresář uživatele.
+directory-failed = Nepodařilo se založit adresář { $path }: { $reason }
+settings-invalid = Neplatné nastavení v { $path }: { $reason }
+settings-read-failed = Nastavení { $path } nejde přečíst: { $reason }
+settings-write-failed = Nastavení { $path } nejde uložit: { $reason }
+
+# Tajemství projektu
+secret-invalid-name = Jméno smí obsahovat jen velká písmena bez diakritiky, číslice a podtržítko a nesmí začínat číslicí.
+secret-reserved-name = Toto jméno používá appka pro nastavení prostředí. Zvolte jiné.
+secret-too-short = Hodnota musí mít aspoň 4 znaky, kratší nejde ve výstupu bezpečně skrýt.
+secret-too-long = Hodnota je příliš dlouhá. Vejde se nejvýš 2 560 bajtů (písmeno s diakritikou zabírá dva).
+secret-invalid-value = Hodnota obsahuje nepovolený znak.

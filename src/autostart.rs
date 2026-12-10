@@ -1,0 +1,132 @@
+//! Start after sign-in (SPEC.md §Běh na pozadí s ikonou). The registry is
+//! the only source of truth; the choice is not kept in `settings.yaml`.
+
+use std::path::Path;
+
+use crate::paths;
+use crate::store::State;
+
+/// Command written to the registry.
+pub fn command(exe: &Path) -> String {
+    format!("\"{}\" --background", exe.display())
+}
+
+#[cfg(windows)]
+pub mod system {
+    use std::io::{self, ErrorKind};
+
+    use winreg::RegKey;
+    use winreg::enums::HKEY_CURRENT_USER;
+
+    use crate::i18n::tr_args;
+
+    const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+
+    fn own_command() -> io::Result<String> {
+        Ok(super::command(&std::env::current_exe()?))
+    }
+
+    /// On only when the entry starts this very binary.
+    pub fn enabled() -> Result<bool, String> {
+        let read = || -> io::Result<bool> {
+            let key = RegKey::predef(HKEY_CURRENT_USER).open_subkey(RUN_KEY)?;
+            let value: String = key.get_value(crate::APP_NAME)?;
+            Ok(value == own_command()?)
+        };
+        match read() {
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+            other => other
+                .map_err(|e| tr_args("autostart-read-failed", &[("reason", e.to_string().into())])),
+        }
+    }
+
+    pub fn set(enabled: bool) -> Result<(), String> {
+        let write = || -> io::Result<()> {
+            let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(RUN_KEY)?;
+            if enabled {
+                return key.set_value(crate::APP_NAME, &own_command()?);
+            }
+            match key.delete_value(crate::APP_NAME) {
+                Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+                other => other,
+            }
+        };
+        write().map_err(|e| {
+            tr_args(
+                "autostart-write-failed",
+                &[("reason", e.to_string().into())],
+            )
+        })
+    }
+}
+
+/// Turns the start after sign-in on once, at the first start after the
+/// installation; then only the user changes it (spec ui.md §Nastavení).
+pub fn initialize(
+    state_path: &Path,
+    set: impl FnOnce(bool) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut state = State::load(state_path)?;
+    if state.autostart_initialized {
+        return Ok(());
+    }
+    set(true)?;
+    state.autostart_initialized = true;
+    if let Some(dir) = state_path.parent() {
+        paths::ensure_at(dir).map_err(|e| e.to_string())?;
+    }
+    state.save(state_path)
+}
+
+/// Uninstalling: the next installation turns it on again.
+pub fn forget_initialized(state_path: &Path) -> Result<(), String> {
+    let mut state = State::load(state_path)?;
+    if !state.autostart_initialized {
+        return Ok(());
+    }
+    state.autostart_initialized = false;
+    state.save(state_path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turned_on_once_and_again_after_reinstalling() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("data/state.yaml");
+        let calls = std::cell::RefCell::new(Vec::new());
+        let start = || {
+            initialize(&path, |on| {
+                calls.borrow_mut().push(on);
+                Ok(())
+            })
+            .unwrap();
+        };
+        forget_initialized(&path).unwrap();
+        assert!(!path.exists());
+        start();
+        start(); // the user may have turned it off meanwhile
+        assert_eq!(*calls.borrow(), [true]);
+        forget_initialized(&path).unwrap();
+        start();
+        assert_eq!(*calls.borrow(), [true, true]);
+    }
+
+    #[test]
+    fn failure_is_tried_again_at_the_next_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.yaml");
+        assert!(initialize(&path, |_| Err("registry".into())).is_err());
+        assert!(!State::load(&path).unwrap().autostart_initialized);
+    }
+
+    #[test]
+    fn path_is_quoted_and_starts_in_background() {
+        assert_eq!(
+            command(Path::new(r"C:\Users\Jan Novák\app.exe")),
+            r#""C:\Users\Jan Novák\app.exe" --background"#
+        );
+    }
+}

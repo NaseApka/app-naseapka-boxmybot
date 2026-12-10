@@ -1,0 +1,43 @@
+name: Release
+
+# Release of a new version (SPEC.md §Automatická aktualizace): a human pushes
+# tag v<version>; the tag must equal `version` in Cargo.toml.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: ${{ !startsWith(github.repository, 'NaseApka/template-') }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Tag odpovídá verzi v Cargo.toml
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "tag ${GITHUB_REF_NAME} neodpovídá verzi ${version} v Cargo.toml" >&2
+            exit 1
+          fi
+
+      # Same toolchain shape as ci.yml and the aibox-rust image.
+      - name: Toolchain, mingw-w64 a NSIS
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+          rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-gnu
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 nsis zip
+
+      - run: make check dist
+
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" --generate-notes \
+            dist/*.zip dist/*.tar.gz $(ls dist/*-setup.exe dist/*-setup.exe.sha256 2>/dev/null)

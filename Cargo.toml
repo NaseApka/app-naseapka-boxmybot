@@ -5,6 +5,9 @@ edition = "2024"
 rust-version = "1.100"
 description = "naseapka-mcp-buddy — desktop app by NašeApka"
 publish = false
+# GitHub repo of the app; auto-update reads releases from here
+# (SPEC.md §Automatická aktualizace). The repo must be public.
+repository = "https://github.com/NaseApka/naseapka-mcp-buddy"
 
 [lib]
 name = "naseapka_mcp_buddy"
@@ -18,12 +21,63 @@ path = "src/main.rs"
 eframe = "0.32"
 serde = { version = "1", features = ["derive"] }
 serde_yaml_ng = "0.10"
+directories = "6"
+# Optional capabilities (SPEC.md §Automatická aktualizace).
+ureq = { version = "3", optional = true, features = ["json"] }
+serde_json = { version = "1", optional = true }
+semver = { version = "1", features = ["serde"] }
+sha2 = "0.10"
+# Pipe between the core and the window (SPEC.md §Běh na pozadí s ikonou).
+# Used only on Windows; compiled everywhere so the rules are tested on Linux.
+interprocess = { version = "2.4", optional = true }
+# Texts for the user (SPEC.md §Překlady).
+fluent-bundle = "0.16"
+sys-locale = "0.3"
+# Rules of the core process (spec/runtime.md).
+cap-std = "4"
+getrandom = { version = "0.3", features = ["std"] }
+globset = "0.4"
+idna = "1"
+regex = "1"
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+tempfile = "3"
+
+# The core process exists only on Windows (SPEC.md §Běh na pozadí s ikonou).
+[target.'cfg(windows)'.dependencies]
+tray-icon = { version = "0.28", optional = true }
+tauri-winrt-notification = { version = "0.8", optional = true }
+png = { version = "0.18", optional = true }
+# Message loop of the core; the same version eframe uses.
+winit = { version = "0.30", optional = true, default-features = false }
+winreg = { version = "0.56", optional = true }
+widestring = { version = "1", optional = true }
+# Native folder picker (spec/ui.md §První spuštění).
+rfd = { version = "0.18", default-features = false }
+
+[features]
+# An app turns capabilities on here, e.g. default = ["auto-update", "tray"].
+default = ["tray"]
+auto-update = ["dep:ureq", "dep:serde_json"]
+tray = [
+    "dep:interprocess",
+    "dep:png",
+    "dep:serde_json",
+    "dep:tauri-winrt-notification",
+    "dep:tray-icon",
+    "dep:widestring",
+    "dep:winit",
+    "dep:winreg",
+]
 
 [lints.rust]
-unsafe_code = "forbid"
+# Only src/win32 may allow it (SPEC.md §Volání Windows API).
+unsafe_code = "deny"
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"
 
 [profile.release]
 strip = true

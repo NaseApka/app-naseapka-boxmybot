@@ -1,10 +1,4 @@
-<!-- KOSTRA: tenhle dokument ještě nikdo nevyplnil; implementátor appky tuhle značku odstraní -->
-<!--
-Tenhle dokument je určený zákazníkovi, ne nám. Píše ho implementátor appky
-ze specifikace a deklarací appky (architecture.md §Provozní dokumentace appky);
-ručně se do něj nedopisuje. Fakta se neopisují — mají zdroj v deklaracích.
--->
-# naseapka-mcp-buddy — vývoj
+# MCP Buddy — vývoj
 
 ## Lokální spuštění
 
@@ -14,10 +8,22 @@ cargo run
 
 ## Nástroje
 
-_Toolchain Rustu (stable, `clippy`, `rustfmt`), cíle `x86_64-unknown-linux-gnu`
-a `x86_64-pc-windows-gnu`, linker `x86_64-w64-mingw32-gcc` a systémové
-knihovny pro okno (X11/Wayland/GL). Zdroj: `Cargo.toml`, `.cargo/config.toml`
-a README._
+Rust (stable, verze nejméně podle `rust-version` v `Cargo.toml`) s `clippy`
+a `rustfmt`, cíle `x86_64-unknown-linux-gnu` a `x86_64-pc-windows-gnu`, linker
+`x86_64-w64-mingw32-gcc` (balíček `gcc-mingw-w64-x86-64`), `zip`, `nsis`
+a na Linuxu systémové knihovny pro okno (X11/Wayland/GL). Přesný postup
+instalace na čistém Ubuntu je v `.github/workflows/ci.yml`.
+
+Verze knihoven zamyká `Cargo.lock`. Licence, které smějí mít, určuje
+`.cargo/deny.toml` a hlídá je CI (`cargo deny check licenses`): nic, co by
+vyžadovalo zveřejnit kód appky.
+
+## Uspořádání kódu
+
+Pravidla (co je povoleno) leží v samostatných modulech knihovny `src/` bez
+okna a bez sítě, `app.rs` jen vykresluje. K souborům projektu vede jediná
+cesta přes `project_fs.rs`; seznam chráněných souborů je v `protected.rs`
+a výchozí povolené domény v `domains.rs`.
 
 ## Testy
 
@@ -25,12 +31,14 @@ a README._
 make check
 ```
 
-_Co testy pokrývají. Zdroj: CI a `Makefile`._
+Spustí kontrolu formátu, statickou kontrolu pro Linux i Windows a testy.
+`tests/project_access.rs` zkouší dostat se ze složky projektu nebo změnit
+chráněný soubor; každý takový pokus musí selhat. Testy běží na Linuxu, chování
+na Windows ověřuje před vydáním člověk.
 
 ## Nové vydání
 
 Vydání je commit v `main`, který prošel CI, se zvýšenou `version`
 v `Cargo.toml`. `make linux` a `make windows` z něj postaví binárky do
-`dist/` pojmenované podle verze.
-
-_Co appka k vydání přidává navíc, pokud vůbec._
+`dist/` pojmenované podle verze. Má-li appka automatickou aktualizaci,
+vydání na GitHubu založí CI po pushnutí tagu `v<verze>`.

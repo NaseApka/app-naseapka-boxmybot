@@ -1,0 +1,34 @@
+# Licences allowed in the libraries compiled into the app (spec
+# features/app/distribution.md §Balíček). A new one needs a decision: nothing
+# that would require publishing the source code of the app.
+[graph]
+targets = ["x86_64-pc-windows-gnu", "x86_64-unknown-linux-gnu"]
+
+[licenses]
+version = 2
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+
+# Only the unchanged files of the library itself are covered by MPL; their
+# source is public on crates.io.
+[[licenses.exceptions]]
+crate = "option-ext"
+allow = ["MPL-2.0"]
+
+# Fonts of the window.
+[[licenses.exceptions]]
+crate = "epaint_default_fonts"
+allow = ["OFL-1.1", "Ubuntu-font-1.0"]
+
+[licenses.private]
+ignore = true

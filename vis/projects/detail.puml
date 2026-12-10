@@ -1,0 +1,66 @@
+' title: Detail projektu
+' type: wireframe
+' req: ui/R3, projects/R7, projects/R8, projects/R9, projects/R11, network/R1, network/R5, network/R9, network/R10, github/R3, github/R5, github/R9
+@startsalt
+{
+{^"<b>1 · Běžný stav</b>"
+  {^"Povolené domény nad výchozí seznam"
+    "api.example.com" | [ Odebrat ]
+    "cdn.example.org" | [ Odebrat ]
+    "nazev-domeny.example" | [ Přidat ]
+  }
+  {^"Výjimky řídí agent"
+    [X] Agent smí řídit výjimky sám
+  }
+  {^"Zamítnuté domény (zaškrtnutím povolit)"
+    [ ] Povolit tracker.example.net
+    [ ] Povolit stats.example.io
+  }
+  {^"Zpřístupněné adresy"
+    "localhost:6020" | [ Otevřít ] | [ Vypnout ]
+  }
+  {^"Tajemství (jen jména, hodnoty skryté)"
+    "API_KLIC" | "••••••••" | [ Změnit ] | [ Odebrat ]
+    [ Přidat tajemství ]
+    <color:#B35C00>Agent může tajemství získat. Ukládejte jen údaje s omezeným oprávněním, které jde snadno zneplatnit.</color>
+  }
+  {^"Záloha na GitHub"
+    Poslední záloha: dnes 14:05 | [ Vypnout zálohu ]
+  }
+  [ Obnovit prostředí ] | [ Smazat projekt ]
+}
+{^"<b>2 · Nový projekt bez výjimek, tajemství a zálohy</b>"
+  {^"Povolené domény nad výchozí seznam"
+    Zatím žádné výjimky
+  }
+  {^"Tajemství (jen jména, hodnoty skryté)"
+    Zatím žádná tajemství
+    [ Přidat tajemství ]
+  }
+  {^"Záloha na GitHub"
+    [ Zapnout zálohu ]
+  }
+}
+{^"<b>3 · Poslední změny nejsou zálohované</b>"
+  {^"Záloha na GitHub"
+    Poslední záloha: dnes 14:05
+    Poslední změny ještě nejsou zálohované. Požádejte agenta, ať je uloží a odešle.
+    [ Zkopírovat zprávu pro agenta ]
+  }
+}
+{^"<b>4 · Potvrzení obnovy prostředí</b>"
+  Obnovit prostředí projektu?
+  Smaže se domov a prostředí projektu. Soubory projektu zůstanou beze změny.
+  [ Zrušit ] | [ Obnovit prostředí ]
+}
+{^"<b>5 · Potvrzení smazání projektu</b>"
+  Smazat projekt nazev-projektu?
+  Složka projektu se přesune do koše Windows, odkud ji lze obnovit.
+  Natrvalo se smažou: domov v Linuxu, tajemství, povolené
+  a zamítnuté domény, nastavení a porty.
+  Repozitář na GitHubu zůstane.
+  <color:#B35C00>Projekt má změny neodeslané na GitHub.</color>
+  [ Zrušit ] | [ Smazat projekt ]
+}
+}
+@endsalt

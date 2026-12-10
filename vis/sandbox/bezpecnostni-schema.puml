@@ -1,0 +1,70 @@
+' title: Bezpečnostní schéma: kde co běží a kudy co teče
+' type: deployment
+' req: sandbox/R1, sandbox/R3, sandbox/R7, sandbox/R9, projects/R3, projects/R4, projects/R9, projects/R10, projects/R15, projects/R16, mcp/R1, mcp/R5, mcp/R8, mcp/R18, mcp/R19, mcp/R20, network/R1, network/R2, network/R9, network/R12, network/R13, github/R4, github/R7, browser/R1, browser/R2
+@startuml
+title Bezpečnostní schéma: kde co běží a kudy co teče
+
+left to right direction
+skinparam shadowing false
+skinparam defaultTextAlignment center
+skinparam nodesep 30
+skinparam ranksep 60
+skinparam ArrowFontSize 12
+skinparam RectangleFontSize 13
+
+rectangle "Počítač s Windows" as WIN #EAF3FB {
+  actor "Uživatel" as U
+  rectangle "Agent\n(Claude, Codex)" as AG #FFFFFF
+  rectangle "MCP Buddy\n(appka, jediný prostředník)" as BUDDY #FFE8A8
+  rectangle "Úložiště pověření Windows" as CRED #FFFFFF
+  folder "Složka projektu\n(v kořenovém adresáři)" as PROJ #FFFFFF
+  artifact "Ostatní soubory ve Windows" as OTHER #FFFFFF
+  rectangle "Běžný prohlížeč uživatele" as BROW #FFFFFF
+  rectangle "Vestavěný prohlížeč appky" as BI #FFFFFF
+  rectangle "Vlastní příkazy agenta\n(mimo appku)" as OWN #FFFFFF
+
+  rectangle "Izolované prostředí Windows\n(AppContainer, bez práv správce)" as ISO #E8EAF6 {
+    rectangle "Linux v emulátoru\npříkazy projektu jako uživatel bez práv roota" as LINUX #FFFFFF {
+      rectangle "Server projektu\n(zpřístupněný)" as SRV #FFFFFF
+    }
+  }
+}
+
+rectangle "Internet" as NET #ECEFF1 {
+  rectangle "Povolené domény" as ALLOW #FFFFFF
+  rectangle "GitHub\n(repozitář projektu)" as GH #FFFFFF
+  rectangle "Ostatní domény" as OTHD #FFFFFF
+}
+
+' --- povolené toky (zelená) ---
+U -[#2E7D32,bold]-> BUDDY : 1 · vybere složku,\npovoluje domény, vkládá tajemství
+AG -[#2E7D32,bold]-> BUDDY : 2 · požadavek s tokenem a projektem\n(bez tokenu odmítnut); výsledek zpět stejnou cestou
+BUDDY -[#2E7D32,bold]-> LINUX : 3 · spustí Linux při prvním požadavku;\npředá příkaz a tajemství projektu;\nvýstup zpět, tajemství v něm zamaskovaná
+LINUX -[#2E7D32,bold]-> BUDDY : 4 · čtení a zápis\nsouborů projektu
+BUDDY -[#2E7D32,bold]-> PROJ : 5 · jen uvnitř složky;\nsoubory, které ve Windows\nsamy spouštějí příkazy, jen ke čtení
+LINUX -[#2E7D32,bold]-> BUDDY : 6 · žádost o internet\na přenos zálohy (git)
+BUDDY -[#2E7D32,bold]-> ALLOW : 7 · jen povolené domény
+BUDDY -[#2E7D32,bold]-> GH : 8 · přihlášení doplní Buddy;\nLinux ho nevidí, jen repozitář projektu
+BUDDY -[#2E7D32,bold]-> CRED : 9 · tajemství a přihlášení
+BUDDY -[#2E7D32,bold]-> U : 10 · dotaz na doménu\n(jen na žádost agenta, když\nvýjimky nesmí řídit sám)
+BROW -[#2E7D32,bold]-> BUDDY : 11 · zpřístupněná stránka,\njen z tohoto počítače
+BUDDY -[#2E7D32,bold]-> SRV : 11 · předání na server\nprojektu
+BUDDY -[#2E7D32,bold]-> BI : 12 · otevře stránku projektu;\nsnímek uloží do dočasných\nsouborů projektu
+
+' --- zakázané cesty (červená, přerušovaně) ---
+LINUX -[#C62828,dashed]-> OTHER : nejde:\nostatní soubory Windows
+LINUX -[#C62828,dashed]-> NET : nejde:\ninternet přímo
+BUDDY -[#C62828,dashed]-> OTHD : nejde:\nostatní domény
+
+' --- mimo dosah Buddyho (oranžová, přerušovaně) ---
+AG -[#EF6C00,dashed]-> OTHER : mimo dosah Buddyho:\nBuddy neohlídá, omezuje\njen nastavení z návodu (mcp/R20)
+AG -[#EF6C00,dashed]-> OWN : mimo dosah Buddyho:\nBuddy neohlídá, omezuje\njen nastavení z návodu (mcp/R20)
+
+legend right
+  **Legenda**
+  Směr šipky = kdo komunikaci zahajuje
+  <color:#2E7D32>**zelená**</color> = povoleno a hlídá Buddy
+  <color:#EF6C00>**oranžová**</color> = mimo dosah Buddyho
+  <color:#C62828>**červená**</color> = nejde
+endlegend
+@enduml

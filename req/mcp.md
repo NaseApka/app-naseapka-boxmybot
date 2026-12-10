@@ -1,0 +1,63 @@
+# Rozhraní MCP
+
+## R1 · rozhraní · zákazník
+Appka je MCP server. Každé volání kromě výpisu projektů nese projekt ([[projects/R1]]), ve kterém se má provést; appka si mezi voláními žádný zvolený projekt nepamatuje.
+
+## R2 · omezení · zákazník
+Appka nic nezapisuje do nastavení agentních systémů (Claude, ChatGPT); propojení provede uživatel sám podle návodu ([[R3]]).
+
+## R3 · funkční · zákazník
+V okně appky ([[ui/R1]]) dostane uživatel návod k propojení s agentem, včetně předání tokenu ([[R5]]): pro aplikaci Claude Desktop (chat i záložku Code) soubor `.mcpb`, pro ChatGPT/Codex hotový text nastavení s tlačítkem Zkopírovat a postup, kam ho vložit. Návod uživatele připraví na to, že se agent může ptát na povolení nástrojů appky, a řekne, co odpovědět. Propojení s Claude Code v terminálu návod nepokrývá.
+
+## R4 · funkční · zákazník
+Appka ověří a uživateli ukáže, že se agent skutečně připojil.
+
+## R5 · kvalitativní · zákazník
+MCP server přijme jen klienta, který se prokáže tajným tokenem získaným při propojení ([[R3]]); bez tokenu appka požadavek odmítne.
+
+## R6 · funkční · zákazník
+Agent přes MCP vypíše projekty ([[projects/R1]]) a založí nový projekt (vznikne nová podsložka).
+
+## R7 · funkční · zákazník
+Agent ve zvoleném projektu čte soubor, zapíše soubor, upraví část souboru a vypíše obsah složky; vše jen uvnitř složky projektu ([[projects/R4]]) a dočasné složky ([[projects/R5]]).
+
+## R8 · funkční · zákazník
+Agent spustí příkaz v Linuxu pod uživatelem zvoleného projektu ([[projects/R2]]) ve složce `~/project` ([[projects/R5]]) a dostane zvlášť standardní výstup, chybový výstup a návratový kód.
+
+## R9 · kvalitativní · zákazník
+Appka obslouží souběžně více agentů, každého ve svém projektu, aniž by se navzájem ovlivnili.
+
+## R10 · funkční · zákazník
+Čtení souboru ([[R7]]) umí vrátit jen zvolený rozsah řádků nebo konec souboru.
+
+## R11 · funkční · zákazník
+Agent vyhledá text nebo regulární výraz v souborech projektu a dostane výsledky ve tvaru soubor, řádek, text; a vyhledá soubory podle masky (např. `**/*.html`).
+
+## R12 · funkční · zákazník
+Úprava části souboru ([[R7]]) nahradí agentem zadaný úsek textu jiným, bez posílání celého souboru; neexistuje-li úsek v souboru přesně jednou, úprava selže a soubor zůstane beze změny.
+
+## R13 · kvalitativní · konzultant
+Odpovědi MCP mají omezenou délku; delší výstup (např. příkazu [[R8]]) se ořízne a agent dostane informaci o oříznutí a jak získat zbytek.
+
+## R14 · funkční · konzultant
+Příkaz ([[R8]]) má časový limit; po jeho překročení appka příkaz ukončí a agent dostane dosavadní výstup a informaci, že vypršel čas.
+
+## R15 · funkční · konzultant
+Agent může spustit příkaz na pozadí (např. vývojový webový server pro [[browser/R1]]), později si přečíst jeho dosavadní výstup a ukončit ho.
+
+## R16 · funkční · konzultant
+Appka agentovi přes MCP sdělí pravidla prostředí: trvalé a uživatelovy jsou jen soubory v `~/project` ([[projects/R5]]); domov se smaže při obnově prostředí ([[projects/R7]]) nebo smazání projektu ([[projects/R8]]); `~/tmp` je na dočasné soubory; odkazy (symlinky) jdou vytvářet jen mimo `~/project` ([[projects/R14]]). Po vytvoření, smazání nebo přejmenování souboru agent restartuje sledující programy, které to samy nezaznamenají ([[projects/R12]]). Pravidla zahrnují i zacházení s tajemstvími: agent zná jen jejich jména, hodnoty dostávají příkazy jako proměnné prostředí ([[projects/R10]]) a ve výstupu jsou zamaskované ([[R19]]). Pravidla jsou v úvodních instrukcích serveru i v popisu nástrojů, které zapisují nebo spouštějí příkazy.
+@schváleno: zákazník
+
+## R17 · funkční · konzultant
+Agent si pro zvolený projekt vyžádá informace o prostředí: cesty (projekt, domov, tmp), co z nich je trvalé ([[R16]]), dostupné verze Pythonu ([[sandbox/R6]]) a povolené domény ([[network/R5]]) a jména tajemství projektu bez hodnot ([[projects/R9]]).
+@schváleno: zákazník
+
+## R18 · omezení · konzultant
+Tajemství appky (např. přístupové tokeny) drží appka v úložišti pověření Windows, nikdy v souborech na disku.
+
+## R19 · funkční · konzultant
+Pokud se hodnota tajemství ([[projects/R9]]) objeví ve výstupu příkazu, appka ji před předáním agentovi nahradí `***`. Jde o ochranu proti nechtěnému úniku, ne proti záměrnému ([[projects/R11]]).
+
+## R20 · omezení · zákazník
+Claude i Codex umí spouštět příkazy a číst soubory i vlastní cestou mimo appku; takový přístup appka nechrání a návod k propojení ([[R3]]) to uživateli srozumitelně řekne. Návod proto u obou obsahuje hotový text nastavení s tlačítkem Zkopírovat a postup, kam ho vložit; u Codexu je to tentýž text jako pro propojení. S tímto nastavením agent vlastní cestou nespouští žádné příkazy a soubory čte a mění jen ve složce projektu; příkazy spouští jen přes appku ([[sandbox/R7]]). Návod upozorní, že nastavení platí pro všechny projekty uživatele v daném agentovi a že neomezuje jiná rozšíření a MCP servery. Splněno, když agent s tímto nastavením vlastní cestou nespustí příkaz ani nepřečte soubor mimo složku projektu.

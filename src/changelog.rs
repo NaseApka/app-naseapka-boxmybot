@@ -4,6 +4,8 @@
 
 use serde::Deserialize;
 
+use crate::i18n::tr;
+
 /// `CHANGELOG.yaml` from the repo root, embedded at build time.
 pub const EMBEDDED: &str = include_str!("../CHANGELOG.yaml");
 
@@ -21,12 +23,12 @@ pub enum Kind {
 
 impl Kind {
     /// Prefix shown before the entry title in the About window.
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Kind::New => "Novinka",
-            Kind::Improvement => "Vylepšení",
-            Kind::Change => "Změna",
-            Kind::Fix => "Oprava",
+            Kind::New => tr("change-new"),
+            Kind::Improvement => tr("change-improvement"),
+            Kind::Change => tr("change-change"),
+            Kind::Fix => tr("change-fix"),
         }
     }
 }
@@ -51,7 +53,7 @@ where
     match serde_yaml_ng::Value::deserialize(deserializer)? {
         serde_yaml_ng::Value::String(s) if !s.trim().is_empty() => Ok(Some(s)),
         _ => Err(serde::de::Error::custom(
-            "`item` musí být neprázdný řetězec",
+            "`item` must be a non-empty string",
         )),
     }
 }
@@ -59,10 +61,10 @@ where
 /// Parses and validates the changelog; the error says what is wrong.
 pub fn parse(source: &str) -> Result<Vec<Entry>, String> {
     let entries: Vec<Entry> =
-        serde_yaml_ng::from_str(source).map_err(|e| format!("neplatný changelog: {e}"))?;
+        serde_yaml_ng::from_str(source).map_err(|e| format!("invalid changelog: {e}"))?;
     for (i, entry) in entries.iter().enumerate() {
         if entry.title.trim().is_empty() || entry.text.trim().is_empty() {
-            return Err(format!("záznam {}: prázdný title nebo text", i + 1));
+            return Err(format!("entry {}: empty title or text", i + 1));
         }
     }
     Ok(entries)

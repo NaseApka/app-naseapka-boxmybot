@@ -1,0 +1,202 @@
+//! What the window needs from outside itself: updates, settings changes and
+//! closing rules. A plain app does it in its own process (`Local`); with the
+//! icon the core process does it (`CoreLink`, SPEC.md §Běh na pozadí
+//! s ikonou).
+
+use eframe::egui;
+
+use crate::settings::Settings;
+use crate::update::{UpdateStatus, Updater};
+
+/// Whether the window may keep running.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Running {
+    Yes,
+    /// The app is quitting: close the window.
+    Quit,
+    /// The core is gone: show the error and let the user close the window.
+    Lost(String),
+}
+
+pub trait Backend {
+    fn update_status(&self) -> UpdateStatus;
+    fn install_update(&self);
+    /// Settings were saved.
+    fn settings_changed(&self, settings: &Settings);
+    /// The user closes the window; `true` when `settings` changed.
+    fn closing(&self, settings: &mut Settings) -> bool;
+    fn running(&self) -> Running;
+}
+
+/// Everything in the window process.
+pub struct Local(Updater);
+
+impl Local {
+    pub fn start(ctx: &egui::Context, settings: &Settings) -> Self {
+        let ctx = ctx.clone();
+        Self(Updater::start(settings.update_check, move |_| {
+            ctx.request_repaint();
+        }))
+    }
+}
+
+impl Backend for Local {
+    fn update_status(&self) -> UpdateStatus {
+        self.0.status()
+    }
+
+    fn install_update(&self) {
+        self.0.install();
+    }
+
+    fn settings_changed(&self, settings: &Settings) {
+        self.0.set_enabled(settings.update_check);
+    }
+
+    fn closing(&self, _settings: &mut Settings) -> bool {
+        false
+    }
+
+    fn running(&self) -> Running {
+        if self.0.status().installer_started {
+            Running::Quit
+        } else {
+            Running::Yes
+        }
+    }
+}
+
+#[cfg(feature = "tray")]
+pub use link::{Connection, CoreLink, connect};
+
+#[cfg(feature = "tray")]
+mod link {
+    use std::path::Path;
+    use std::sync::{Arc, Mutex};
+
+    use eframe::egui::{self, ViewportCommand};
+
+    use super::{Backend, Running};
+    use crate::i18n::{tr, tr_args};
+    use crate::ipc::{self, Message, Receiver, Sender};
+    use crate::settings::Settings;
+    use crate::update::UpdateStatus;
+
+    /// The window accepted by the core, before it is shown.
+    pub struct Connection {
+        sender: Sender,
+        receiver: Receiver,
+    }
+
+    /// Introduces this window to the core. `None`: the app is quitting.
+    pub fn connect(dir: &Path) -> Result<Option<Connection>, String> {
+        let describe =
+            |e: std::io::Error| tr_args("core-not-responding", &[("reason", e.to_string().into())]);
+        let (sender, mut receiver) = ipc::connect(dir).map_err(describe)?;
+        sender.send(&Message::WindowReady).map_err(describe)?;
+        match receiver.receive().map_err(describe)? {
+            Some(Message::Accepted) => Ok(Some(Connection { sender, receiver })),
+            Some(Message::Quit) => Ok(None),
+            Some(Message::Rejected) => Err(tr("window-already-open")),
+            other => Err(tr_args(
+                "core-not-responding",
+                &[("reason", format!("{other:?}").into())],
+            )),
+        }
+    }
+
+    struct Shared {
+        update: UpdateStatus,
+        running: Running,
+    }
+
+    /// Window side of the connection.
+    pub struct CoreLink {
+        sender: Sender,
+        shared: Arc<Mutex<Shared>>,
+    }
+
+    impl CoreLink {
+        pub fn start(ctx: &egui::Context, connection: Connection) -> Self {
+            let Connection {
+                sender,
+                mut receiver,
+            } = connection;
+            let shared = Arc::new(Mutex::new(Shared {
+                update: UpdateStatus::default(),
+                running: Running::Yes,
+            }));
+            let (s, ctx) = (shared.clone(), ctx.clone());
+            std::thread::spawn(move || {
+                loop {
+                    let received = receiver.receive();
+                    let mut shared = s.lock().unwrap();
+                    let mut finished = false;
+                    match received {
+                        Ok(Some(Message::Update(status))) => shared.update = status,
+                        Ok(Some(Message::Focus)) => {
+                            drop(shared);
+                            ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+                            ctx.send_viewport_cmd(ViewportCommand::Focus);
+                        }
+                        Ok(Some(Message::Quit)) => {
+                            shared.running = Running::Quit;
+                            finished = true;
+                        }
+                        Ok(Some(other)) => eprintln!("window: unexpected message {other:?}"),
+                        Ok(None) => {
+                            shared.running = Running::Lost(tr("core-lost"));
+                            finished = true;
+                        }
+                        Err(e) => {
+                            shared.running = Running::Lost(tr_args(
+                                "core-connection-failed",
+                                &[("reason", e.to_string().into())],
+                            ));
+                            finished = true;
+                        }
+                    }
+                    ctx.request_repaint();
+                    if finished {
+                        break;
+                    }
+                }
+            });
+            Self { sender, shared }
+        }
+
+        fn send(&self, message: &Message) {
+            if let Err(e) = self.sender.send(message) {
+                // The reader thread reports the lost core to the user.
+                eprintln!("cannot send to the core: {e}");
+            }
+        }
+    }
+
+    impl Backend for CoreLink {
+        fn update_status(&self) -> UpdateStatus {
+            self.shared.lock().unwrap().update.clone()
+        }
+
+        fn install_update(&self) {
+            self.send(&Message::InstallUpdate);
+        }
+
+        fn settings_changed(&self, _settings: &Settings) {
+            self.send(&Message::SettingsChanged);
+        }
+
+        fn closing(&self, settings: &mut Settings) -> bool {
+            if settings.tray_hint_shown || self.running() != Running::Yes {
+                return false;
+            }
+            self.send(&Message::CloseHint);
+            settings.tray_hint_shown = true;
+            true
+        }
+
+        fn running(&self) -> Running {
+            self.shared.lock().unwrap().running.clone()
+        }
+    }
+}

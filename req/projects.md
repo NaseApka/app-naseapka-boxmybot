@@ -1,0 +1,57 @@
+# Projekty a přístup k souborům
+
+## R1 · funkční · zákazník
+V konfiguraci appky je nastavený jeden kořenový adresář; každá jeho podsložka je samostatný projekt.
+
+## R2 · funkční · zákazník
+Každému projektu ([[R1]]) odpovídá v Linuxu ([[sandbox/R1]]) vlastní uživatel, který není root; neexistuje-li, appka ho při prvním použití projektu vytvoří.
+
+## R3 · funkční · zákazník
+Uživatel projektu ([[R2]]) vidí složku svého projektu namapovanou z hostitele a smí v ní číst i zapisovat; přístup jde přes appku, která ho reguluje.
+
+## R4 · kvalitativní · zákazník
+Číst ani zapisovat mimo nastavený adresář ([[R1]]) nejde. Splněno, když každý pokus o přístup mimo něj selže.
+
+## R5 · funkční · zákazník
+Uživatel projektu ([[R2]]) má domov `/home/<projekt>`; složka projektu z hostitele ([[R3]]) je v něm jako `~/project` a dočasné soubory (např. snímky [[browser/R2]]) v `~/tmp`. Příkazy agenta se spouštějí ve složce `~/project`.
+
+## R6 · funkční · zákazník
+Domovy uživatelů projektů ([[R5]]) včetně Python prostředí jsou trvalé: přežijí restart appky i její aktualizaci ([[platform/R4]]), včetně výměny Linuxu za novější. Leží v datech appky mimo složku projektu.
+
+## R7 · funkční · zákazník
+Uživatel v detailu projektu ([[ui/R3]]) obnoví prostředí projektu od začátku (smaže domov a jeho prostředí); soubory ve složce projektu zůstanou beze změny.
+
+## R8 · funkční · zákazník
+Uživatel v detailu projektu ([[ui/R3]]) projekt po potvrzení smaže: složka projektu ve Windows ([[R1]]) se přesune do koše Windows, odkud ji lze obnovit; natrvalo se smažou domov a uživatel projektu v Linuxu ([[R2]], [[R6]]), tajemství projektu ([[R9]]), jeho výjimky a zamítnuté domény ([[network/R5]], [[network/R10]]), nastavení a přidělené porty ([[network/R1]]). Repozitář na GitHubu ([[github/R3]]) appka nikdy nemaže. Potvrzení uživateli vyjmenuje, co se smaže natrvalo a co zůstane, a upozorní na změny neodeslané na GitHub ([[github/R5]]). Složka obnovená z koše se chová jako nový projekt.
+
+## R9 · funkční · konzultant
+V detailu projektu si uživatel spravuje pojmenovaná tajemství projektu. Hodnoty drží úložiště pověření Windows ([[mcp/R18]]); agent je přes MCP nikdy nezíská a nikdy se nezapíšou do složky projektu ([[R5]]).
+
+## R10 · funkční · konzultant
+Tajemství projektu ([[R9]]) se předávají příkazům spouštěným v tomto projektu jako proměnné prostředí; příkazy jiného projektu je nevidí.
+
+## R11 · omezení · konzultant
+Tajemství projektu ([[R9]]) může agent záměrně získat, protože je dostávají jeho příkazy ([[R10]]). Detail projektu to uživateli sděluje a doporučuje ukládat jen údaje s omezeným oprávněním, které jde snadno zneplatnit.
+
+## R12 · kvalitativní · zákazník
+Změnu obsahu existujícího souboru ve složce projektu provedenou ve Windows (agentem nebo uživatelem) zaznamenají programy v Linuxu sledující změny souborů (např. vývojový server pro [[mcp/R15]]) nejpozději do 1 sekundy. Vytvořený, smazaný nebo přejmenovaný soubor je do 1 sekundy vidět při výpisu složky a zaznamená ho i vývojový server Vite. Jiné sledující programy ho samy zaznamenat nemusí; je to známý limit a pravidla prostředí ([[mcp/R16]]) proto agentovi říkají, aby je po takové změně restartoval. Když se soubory nemění, sledování počítač znatelně nezatěžuje. Při hromadné změně mnoha souborů najednou smí zaznamenání trvat déle, žádná změna se ale neztratí: nejpozději po restartu programu je vidět skutečný stav.
+
+## R13 · funkční · konzultant
+Vytvoření souboru nebo složky ve složce projektu, jejichž název se od existujícího liší jen velikostí písmen, appka odmítne s chybou, která uvádí existující název; existující soubor zůstane beze změny.
+@schváleno: zákazník
+
+## R14 · kvalitativní · konzultant
+Odkaz ve složce projektu (symlink, junction) appka následuje jen tehdy, když jeho skutečný cíl leží ve složce téhož projektu; jinak přístup odmítne s chybou ([[R4]]). Nové odkazy ve složce projektu programy v Linuxu vytvářet nemohou: pokus skončí srozumitelnou chybou a pravidla prostředí ([[mcp/R16]]) agentovi řeknou, ať použije kopii, nebo odkaz vytvoří v domově projektu ([[R5]]), kde odkazy fungují. Splněno, když v automatických testech selže každý pokus dostat se přes odkaz ven, včetně řetězu odkazů a odkazu změněného během přístupu, a když pokus o vytvoření odkazu ve složce projektu vrátí chybu.
+@schváleno: zákazník
+
+## R15 · omezení · konzultant
+Appka do složky projektu neukládá žádné vlastní soubory, kromě souborů potřebných pro zálohu na GitHub ([[github/R3]]). Nastavení projektu včetně výjimek domén ([[network/R6]]) a oprávnění agenta ([[network/R9]]) drží ve svých datech, kam agent nemá přístup.
+@schváleno: zákazník
+
+## R16 · omezení · konzultant
+Agent přes appku ani příkazem v Linuxu nevytvoří, nezmění, nepřejmenuje ani nesmaže ve složce projektu ([[R3]]) soubory, podle kterých programy ve Windows samy spouštějí příkazy: nastavení agentů (`.claude`, `.mcp.json`, `.codex`, `.agents`), nastavení editorů (`.vscode`, `.idea`, `.devcontainer`) a v gitu háčky a konfiguraci (`.git/hooks`, `.git/config`). Číst je smí. Appka pokus odmítne s chybou, která vysvětlí důvod. Konfiguraci gitu potřebnou pro zálohu ([[github/R3]]) nastavuje appka sama. Uživatel může tyto soubory měnit ve Windows bez omezení. Seznam se udržuje s novými verzemi appky. Splněno, když v automatických testech selže každý pokus o zápis, včetně jiné velikosti písmen, přejmenování nadřazené složky a odkazu ([[R14]]).
+@schváleno: zákazník
+
+## R17 · funkční · konzultant
+Data projektu v appce (domov [[R6]], tajemství [[R9]], výjimky [[network/R5]], nastavení a porty) patří ke složce na konkrétním místě ve Windows. Když složka projektu zmizí, appka nic nesmaže a projekt ukáže v seznamu ([[ui/R2]]) jako „složka nenalezena“; agent s ním pracovat nemůže. Uživatel ho buď připojí k jiné složce v kořenovém adresáři ([[R1]]), která ještě nemá vlastní data v appce, např. k přejmenované, nebo po potvrzení jeho data smaže natrvalo. Vrátí-li se složka na původní místo, projekt funguje dál. Přejmenovaná složka se do připojení chová jako nový projekt bez tajemství a výjimek. Po změně kořenového adresáře appka ukazuje jen projekty z nového; data projektů z původního zůstanou uložená a po návratu k němu zase platí.
+@schváleno: zákazník

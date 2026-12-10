@@ -1,1 +1,12 @@
-[]
+- type: novinka
+  title: Složka pro projekty
+  text: Při prvním spuštění si vyberete složku pro projekty. Appka předem ukáže, které podsložky se stanou projekty, a potom je vypíše v okně. Složku jde později změnit.
+- type: novinka
+  title: Běh na pozadí s ikonou
+  text: Na Windows appka po zavření okna běží dál a najdete ji jako ikonu v oznamovací oblasti. Z nabídky ikony okno znovu otevřete nebo appku ukončíte. Po přihlášení do Windows se spustí sama, vypnout to můžete v Nastavení.
+- type: novinka
+  title: Instalátor pro Windows
+  text: Appku nainstalujete bez práv správce a najdete ji v nabídce Start. Instalátor předem upozorní, pokud počítač nesplňuje požadavky. Při odinstalaci si vyberete, jestli smazat i vaše data a nastavení.
+- type: novinka
+  title: Nastavení vzhledu
+  text: V Nastavení si zvolíte světlý nebo tmavý vzhled, nebo vzhled podle systému.

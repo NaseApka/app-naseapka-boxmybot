@@ -1,0 +1,68 @@
+# Rozhraní MCP
+
+## Pravidla
+
+- Server je bezstavový: každý nástroj kromě `list_projects` má povinný `project` (název složky); zvolený projekt se nepamatuje (`mcp/R1`). Neznámý projekt vrátí chybu s odkazem na `list_projects`.
+- Názvy, popisy a chyby nástrojů jsou anglicky. Chyba říká příčinu a další krok.
+- Cesty: relativní k `~/project`, `~/project/…`, `~/tmp/…` nebo jejich absolutní tvar `/home/<linux_user>/…`. Jiná cesta vrátí chybu (`mcp/R7`, `projects/R4`).
+- Text je UTF-8. Obrázek PNG nebo JPEG vrátí `read_file` jako obrázek (`features/browser/page.md`); u jiného binárního souboru ohlásí jen typ a velikost.
+- Textová odpověď má nejvýš 20 000 znaků (`mcp/R13`). Oříznutá obsahuje `truncated: true`, celkovou velikost a přesný způsob, jak získat zbytek.
+- Volání běží souběžně; pomalé volání neblokuje jiná (`mcp/R9`). Dva souběžné zápisy jednoho souboru se provedou za sebou.
+- Spojka ani jádro žádné volání samy neopakují.
+- Anotace: čtecí nástroje `readOnlyHint`, nástroje měnící soubory a spouštějící příkazy pravdivě `destructiveHint`.
+
+## Spuštění Linuxu na požadavek
+
+První volání nástroje spustí Linux (`sandbox/R9`); `initialize` a `tools/list` ne. Nástroj, který Linux nepotřebuje (`list_projects`, `create_project`, práce se soubory v `~/project`, domény, `get_environment`), odpoví hned. Ostatní během startu hned vrátí **běžný výsledek, ne chybu**: `status: "linux_starting"` a text „Linux is starting, this is not an error. Call the same tool again in 10 seconds.“ (`sandbox/R10`). Volání se přitom neprovede. Při selhání startu vrátí chybu s důvodem.
+
+## Nástroje
+
+| Nástroj | Parametry | Výsledek a chování |
+|---|---|---|
+| `list_projects` | – | názvy projektů (`mcp/R6`) |
+| `create_project` | `name` | založí podsložku; existující název vrátí chybu „already exists“. Neplatný název ve Windows odmítne |
+| `get_environment` | `project` | cesty projekt, domov, tmp a co je trvalé; verze Pythonu dostupné a nainstalované; povolené domény (výchozí i výjimky); jména tajemství; běžící příkazy na pozadí; zpřístupněné servery; stav zálohy, její vzdálený repozitář a vynechané soubory (`mcp/R17`). Co lze zjistit jen z Linuxu, je během jeho startu označené jako dosud nezjištěné |
+| `read_file` | `path`, volitelně `start_line`+`end_line` nebo `tail_lines` | text, počet řádků souboru (`mcp/R7`, `mcp/R10`) |
+| `write_file` | `path`, `content` | vytvoří nebo přepíše soubor včetně chybějících složek; zápis je atomický |
+| `edit_file` | `path`, `old_text`, `new_text` | nahradí jediný výskyt; nula nebo víc výskytů = chyba s počtem, soubor beze změny (`mcp/R12`). Zachová konce řádků souboru |
+| `list_directory` | `path` | název, typ, velikost, čas změny |
+| `search_text` | `pattern`, `regex` (výchozí ne), `path`, `glob` | `soubor:řádek:text`; vynechá binární soubory a `.git` (`mcp/R11`) |
+| `find_files` | `pattern` (`**/*.html`), `path` | cesty |
+| `run_command` | `command`, `timeout_seconds` | `features/sandbox/commands.md` (`mcp/R8`) |
+| `start_background_command` | `command` | `command_id` (`mcp/R15`) |
+| `read_background_output` | `command_id`, `offset` | výstup od pozice, nová pozice, stav, návratový kód |
+| `stop_background_command` | `command_id` | ukončí; opakování u skončeného nevadí |
+| `install_package` | `name` | `features/sandbox/linux.md` (`sandbox/R5`) |
+| `request_domain` | `domain` | `features/network/domains.md` (`network/R12`) |
+| `list_blocked_domains` | – | domény zablokované za posledních 24 hodin (`network/R8`) |
+| `publish_server` | `port` | `features/network/published-servers.md` (`network/R1`) |
+| `take_screenshot` | `port`, `path`, `full_page`, `width`, `height` | `features/browser/page.md` (`browser/R1`) |
+| `get_page_status` | `port`, `path` | tamtéž (`browser/R3`) |
+| `enable_backup` | – | `features/github/backup.md` (`github/R3`); u projektu s vlastním gitem čeká na potvrzení uživatele a vrací `enabled`, `denied`, nebo `pending` (`github/R10`) |
+
+Opakované volání je bezpečné: zápis je idempotentní, druhý `edit_file` selže beze změny, `create_project` a `enable_backup` hotový stav poznají. `run_command` a `start_background_command` agent opakuje vědomě; běžící příkazy vidí v `get_environment`.
+
+## Pravidla pro agenta (`mcp/R16`)
+
+Jsou v `instructions` serveru, stručně i v popisech zapisujících a spouštějících nástrojů:
+
+- uživatelovy a trvalé jsou jen soubory v `~/project`; domov zmizí při obnově prostředí nebo smazání projektu; `~/tmp` je na dočasné soubory;
+- Python: prostředí do `~/venv` přes `uv`, ne do složky projektu;
+- tajemství: známá jsou jen jména, hodnoty mají příkazy v proměnných prostředí, ve výstupu jsou `***`; nevypisovat je ani neukládat do souborů;
+- internet jen na povolené domény; chybějící doménu žádat `request_domain`; ven fungují jen HTTPS a HTTP, jiné protokoly ne;
+- chráněné soubory (`projects/R16`) jsou jen ke čtení, proto `git config` a `git push -u` v projektu selžou, sledovaná větev i vzdálený repozitář zálohy jsou nastavené a jejich názvy vrací `get_environment`;
+- v zálohovaném projektu po každé dokončené změně uložit verzi a odeslat ji (`github/R5`);
+- servery spouštět jako příkaz na pozadí;
+- symlinky ve složce projektu vytvořit nejdou: použít kopii, nebo odkaz v domově (`projects/R14`); `npm install` proto volat s `--no-bin-links`;
+- po vytvoření, smazání nebo přejmenování souboru restartovat sledující programy, které to samy nezaznamenají; Vite to zaznamená (`projects/R12`);
+- stránku v běžném prohlížeči otevírá jen uživatel, agent mu dá adresu (`network/R14`);
+- odpověď `linux_starting` není chyba.
+
+## Akceptační kritéria
+
+1. Dva klienti souběžně pracují ve dvou projektech; výstupy ani soubory se nesmíchají (`mcp/R9`).
+2. Volání bez projektu nebo s cestou `../`, `C:\…`, `/etc/…` pro zápis i čtení selže (`mcp/R1`, `projects/R4`).
+3. `edit_file` s nejednoznačným úsekem nechá soubor bajtově beze změny (`mcp/R12`).
+4. Odpověď s milionem řádků je oříznutá a návod v ní vede ke zbytku (`mcp/R13`).
+5. Připojení a `tools/list` Linux nespustí; první `run_command` vrátí `linux_starting` bez příznaku chyby a po naběhnutí projde (`sandbox/R9`, `sandbox/R10`).
+6. `get_environment` nikdy neobsahuje hodnotu tajemství (`mcp/R17`, `projects/R9`).

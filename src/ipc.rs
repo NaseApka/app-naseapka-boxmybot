@@ -1,0 +1,391 @@
+//! Single instance and the pipe between the core and window processes
+//! (SPEC.md §Běh na pozadí s ikonou). The protocol is one JSON message per
+//! line. The core holds a lock file; the endpoint file next to it carries the
+//! random pipe name, so nobody else can guess and occupy it in advance.
+
+use std::fs::{File, TryLockError};
+use std::hash::{BuildHasher, RandomState};
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use interprocess::local_socket::{GenericNamespaced, ListenerOptions, Stream, prelude::*};
+use serde::{Deserialize, Serialize};
+
+use crate::i18n::{tr, tr_args};
+use crate::update::UpdateStatus;
+
+const LOCK_FILE: &str = "core.lock";
+const ENDPOINT_FILE: &str = "core.endpoint";
+
+/// Messages between processes. The app adds its own variants.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Message {
+    // --- to the core ---
+    /// Another start of the app: open or focus the window.
+    Open,
+    /// The installer or uninstaller needs the app to quit.
+    Shutdown,
+    /// The window process introduces itself.
+    WindowReady,
+    /// The window saved settings; the core loads them again.
+    SettingsChanged,
+    InstallUpdate,
+    /// First closing of the window: tell the user the app keeps running.
+    CloseHint,
+    // --- from the core ---
+    /// Answer to `Open` and `WindowReady`.
+    Accepted,
+    /// Answer to `WindowReady` when another window is already open.
+    Rejected,
+    Focus,
+    /// The app is quitting, the window must close.
+    Quit,
+    Update(UpdateStatus),
+}
+
+/// The running core; the lock is held until the value is dropped.
+#[derive(Debug)]
+pub struct Primary {
+    _lock: File,
+    dir: PathBuf,
+}
+
+/// Tries to become the only core of this user. `None`: another one runs.
+pub fn acquire(dir: &Path) -> Result<Option<Primary>, String> {
+    let path = dir.join(LOCK_FILE);
+    let describe = |e: io::Error| {
+        tr_args(
+            "lock-failed",
+            &[
+                ("path", path.display().to_string().into()),
+                ("reason", e.to_string().into()),
+            ],
+        )
+    };
+    let lock = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .map_err(describe)?;
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => return Ok(None),
+        Err(TryLockError::Error(e)) => return Err(describe(e)),
+    }
+    // A crashed core may have left its endpoint behind.
+    match std::fs::remove_file(dir.join(ENDPOINT_FILE)) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(describe(e)),
+        _ => {}
+    }
+    Ok(Some(Primary {
+        _lock: lock,
+        dir: dir.to_path_buf(),
+    }))
+}
+
+impl Drop for Primary {
+    fn drop(&mut self) {
+        // A leftover endpoint is harmless: the next core removes it.
+        let _ = std::fs::remove_file(self.dir.join(ENDPOINT_FILE));
+    }
+}
+
+pub type ConnId = u64;
+
+/// What happened on a connection to the core.
+#[derive(Debug)]
+pub enum ConnEvent {
+    Opened(Sender),
+    Message(Message),
+    Closed,
+}
+
+/// Sending side of a connection, usable from any thread.
+#[derive(Debug, Clone)]
+pub struct Sender {
+    stream: Arc<Stream>,
+    /// Messages of different threads must not mix within a line.
+    writing: Arc<Mutex<()>>,
+}
+
+impl Sender {
+    pub fn send(&self, message: &Message) -> io::Result<()> {
+        let mut line = serde_json::to_vec(message)?;
+        line.push(b'\n');
+        let _writing = self.writing.lock().unwrap();
+        (&*self.stream).write_all(&line)
+    }
+}
+
+/// Receiving side of a connection.
+pub struct Receiver(BufReader<ReadSide>);
+
+struct ReadSide(Arc<Stream>);
+
+impl Read for ReadSide {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        (&*self.0).read(buf)
+    }
+}
+
+impl Receiver {
+    /// Next message; `None` when the other side closed the connection.
+    pub fn receive(&mut self) -> io::Result<Option<Message>> {
+        let mut line = String::new();
+        match self.0.read_line(&mut line) {
+            Ok(0) => Ok(None),
+            Ok(_) => Ok(Some(serde_json::from_str(&line)?)),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset
+                ) =>
+            {
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
+    }
+}
+
+fn split(stream: Stream) -> (Sender, Receiver) {
+    let stream = Arc::new(stream);
+    (
+        Sender {
+            stream: stream.clone(),
+            writing: Arc::new(Mutex::new(())),
+        },
+        Receiver(BufReader::new(ReadSide(stream))),
+    )
+}
+
+fn random_name() -> String {
+    let part = || RandomState::new().hash_one(std::process::id());
+    format!("{}-{:016x}{:016x}", crate::APP_NAME, part(), part())
+}
+
+/// Only the owner (the signed-in user) may use the pipe.
+#[cfg(windows)]
+fn owner_only(options: ListenerOptions<'_>) -> io::Result<ListenerOptions<'_>> {
+    use interprocess::os::windows::local_socket::ListenerOptionsExt;
+    use interprocess::os::windows::security_descriptor::SecurityDescriptor;
+    use widestring::u16cstr;
+    let sd = SecurityDescriptor::deserialize(u16cstr!("D:P(A;;GA;;;OW)"))?;
+    Ok(options.security_descriptor(sd))
+}
+
+/// The core runs only on Windows; elsewhere this serves the tests.
+#[cfg(not(windows))]
+fn owner_only(options: ListenerOptions<'_>) -> io::Result<ListenerOptions<'_>> {
+    Ok(options)
+}
+
+/// Accepts connections on background threads and reports them to `on_event`.
+pub fn serve<F>(primary: &Primary, on_event: F) -> io::Result<()>
+where
+    F: Fn(ConnId, ConnEvent) + Send + Sync + 'static,
+{
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let name = random_name();
+    let options = ListenerOptions::new().name(name.as_str().to_ns_name::<GenericNamespaced>()?);
+    let listener = owner_only(options)?.create_sync()?;
+    // Write and rename: a client never reads a half-written name.
+    let endpoint = primary.dir.join(ENDPOINT_FILE);
+    let temp = endpoint.with_extension("tmp");
+    std::fs::write(&temp, &name)?;
+    std::fs::rename(&temp, &endpoint)?;
+
+    let on_event = Arc::new(on_event);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let stream = match stream {
+                Ok(stream) => stream,
+                Err(e) => {
+                    eprintln!("core: connection failed: {e}");
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    continue;
+                }
+            };
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            let on_event = on_event.clone();
+            std::thread::spawn(move || {
+                let (sender, mut receiver) = split(stream);
+                on_event(id, ConnEvent::Opened(sender));
+                loop {
+                    match receiver.receive() {
+                        Ok(Some(message)) => on_event(id, ConnEvent::Message(message)),
+                        Ok(None) => break,
+                        Err(e) => {
+                            eprintln!("core: invalid message: {e}");
+                            break;
+                        }
+                    }
+                }
+                on_event(id, ConnEvent::Closed);
+            });
+        }
+    });
+    Ok(())
+}
+
+/// Connects to the running core.
+pub fn connect(dir: &Path) -> io::Result<(Sender, Receiver)> {
+    let name = std::fs::read_to_string(dir.join(ENDPOINT_FILE))?;
+    let stream = Stream::connect(name.to_ns_name::<GenericNamespaced>()?)?;
+    Ok(split(stream))
+}
+
+/// Asks the running core to open its window; `Ok` only after it confirmed.
+pub fn request_open(dir: &Path) -> io::Result<()> {
+    let (sender, mut receiver) = connect(dir)?;
+    sender.send(&Message::Open)?;
+    match receiver.receive()? {
+        Some(Message::Accepted) => Ok(()),
+        other => Err(io::Error::other(format!("unexpected answer {other:?}"))),
+    }
+}
+
+/// Asks the running core to quit and waits until it is gone. No running core
+/// is a success.
+pub fn request_quit(dir: &Path, timeout: Duration) -> Result<(), String> {
+    if !dir.exists() {
+        return Ok(()); // the app has never run
+    }
+    let deadline = Instant::now() + timeout;
+    let mut asked = None;
+    loop {
+        // Taking the lock proves that the core has ended.
+        if acquire(dir)?.is_some() {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(tr("core-still-running"));
+        }
+        // Keep the connection: a closed one could lose the message. A core
+        // that is just starting does not listen yet, so keep trying.
+        if asked.is_none()
+            && let Ok(connection) = connect(dir)
+            && connection.0.send(&Message::Shutdown).is_ok()
+        {
+            asked = Some(connection);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("ipc-{name}-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn only_one_primary_and_released_after_drop() {
+        let dir = TempDir::new("lock");
+        let first = acquire(&dir.0).unwrap().unwrap();
+        assert!(acquire(&dir.0).unwrap().is_none());
+        drop(first);
+        assert!(acquire(&dir.0).unwrap().is_some());
+    }
+
+    #[test]
+    fn stale_endpoint_is_removed() {
+        let dir = TempDir::new("stale");
+        std::fs::write(dir.0.join(ENDPOINT_FILE), "gone").unwrap();
+        let _primary = acquire(&dir.0).unwrap().unwrap();
+        let err = connect(&dir.0).err().unwrap();
+        assert_eq!(err.kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn second_start_is_confirmed_by_the_core() {
+        let dir = TempDir::new("open");
+        let primary = acquire(&dir.0).unwrap().unwrap();
+        let sender = Mutex::new(None);
+        serve(&primary, move |_, event| match event {
+            ConnEvent::Opened(s) => *sender.lock().unwrap() = Some(s),
+            ConnEvent::Message(Message::Open) => {
+                let guard = sender.lock().unwrap();
+                guard.as_ref().unwrap().send(&Message::Accepted).unwrap();
+            }
+            _ => {}
+        })
+        .unwrap();
+        request_open(&dir.0).unwrap();
+    }
+
+    #[test]
+    fn quit_request_waits_for_the_core_to_end() {
+        let dir = TempDir::new("quit");
+        request_quit(&dir.0.join("missing"), Duration::ZERO).unwrap();
+        let primary = acquire(&dir.0).unwrap().unwrap();
+        let (tx, rx) = mpsc::channel();
+        serve(&primary, move |_, event| {
+            if let ConnEvent::Message(message) = event {
+                tx.send(message).unwrap();
+            }
+        })
+        .unwrap();
+        let core = std::thread::spawn(move || {
+            assert_eq!(rx.recv().unwrap(), Message::Shutdown);
+            std::thread::sleep(Duration::from_millis(200));
+            drop(primary);
+        });
+        request_quit(&dir.0, Duration::from_secs(5)).unwrap();
+        core.join().unwrap();
+    }
+
+    #[test]
+    fn quit_request_reports_a_stuck_core() {
+        let dir = TempDir::new("stuck");
+        let _primary = acquire(&dir.0).unwrap().unwrap();
+        assert!(request_quit(&dir.0, Duration::from_millis(150)).is_err());
+    }
+
+    #[test]
+    fn both_directions_work_while_reading_and_close_is_reported() {
+        let dir = TempDir::new("duplex");
+        let primary = acquire(&dir.0).unwrap().unwrap();
+        let (tx, rx) = mpsc::channel();
+        serve(&primary, move |_, event| tx.send(event).unwrap()).unwrap();
+        let (client, mut receiver) = connect(&dir.0).unwrap();
+        let wait = Duration::from_secs(5);
+        let ConnEvent::Opened(core) = rx.recv_timeout(wait).unwrap() else {
+            panic!("expected Opened");
+        };
+        // The core's reader thread is blocked in a read during this send.
+        core.send(&Message::Update(UpdateStatus::default()))
+            .unwrap();
+        assert!(matches!(
+            receiver.receive().unwrap(),
+            Some(Message::Update(_))
+        ));
+        client.send(&Message::SettingsChanged).unwrap();
+        assert!(matches!(
+            rx.recv_timeout(wait).unwrap(),
+            ConnEvent::Message(Message::SettingsChanged)
+        ));
+        drop((client, receiver));
+        assert!(matches!(rx.recv_timeout(wait).unwrap(), ConnEvent::Closed));
+    }
+}

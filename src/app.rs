@@ -1,39 +1,107 @@
-//! The window (eframe/egui). Default content is a placeholder for the app
-//! to replace; keep logic in plain modules, not here.
+//! The window (eframe/egui): draws the state, logic is in plain modules.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 
+use crate::backend::{Backend, Running};
 use crate::changelog::{self, Entry};
+use crate::i18n::{self, tr, tr_args};
+use crate::list_count::counted_title;
+use crate::root_choice::{self, RootChoice};
+use crate::root_dir::RootProblem;
+use crate::settings::{self, Settings, Theme};
+
+/// How often the list of projects is read again.
+const REFRESH: Duration = Duration::from_secs(2);
+
+struct Projects {
+    read_at: Instant,
+    names: Result<Vec<String>, RootProblem>,
+}
 
 pub struct App {
-    name: String,
+    /// Folders the root directory must not touch.
+    app_dirs: Vec<PathBuf>,
+    /// The folder being chosen; `None` when one is set and available.
+    choice: Option<RootChoice>,
+    projects: Option<Projects>,
     about_open: bool,
+    settings_open: bool,
     changelog: Vec<Entry>,
+    settings: Settings,
+    error: Option<String>,
+    backend: Box<dyn Backend>,
+    /// Start after sign-in; read from the registry when the window opens.
+    #[cfg(all(windows, feature = "tray"))]
+    autostart: bool,
 }
 
 impl App {
-    pub fn new(_cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(ctx: &egui::Context, settings: Settings, backend: Box<dyn Backend>) -> Self {
+        // The system does not say: light.
+        ctx.options_mut(|options| options.fallback_theme = egui::Theme::Light);
+        ctx.set_theme(theme_preference(settings.theme));
+        #[cfg(all(windows, feature = "tray"))]
+        let (autostart, error) = match crate::autostart::system::enabled() {
+            Ok(enabled) => (enabled, None),
+            Err(e) => (false, Some(e)),
+        };
+        #[cfg(not(all(windows, feature = "tray")))]
+        let error = None;
+        let (app_dirs, error) = match root_choice::app_dirs() {
+            Ok(dirs) => (dirs, error),
+            Err(e) => (Vec::new(), Some(e)),
+        };
+        let choice = match settings.root_dir {
+            None => root_choice::default_folder().map(|f| RootChoice::new(f, &app_dirs)),
+            Some(_) => None,
+        };
         Self {
-            name: String::new(),
+            app_dirs,
+            choice,
+            projects: None,
             about_open: false,
+            settings_open: false,
             changelog: changelog::entries(),
+            settings,
+            error,
+            backend,
+            #[cfg(all(windows, feature = "tray"))]
+            autostart,
+        }
+    }
+
+    fn save_settings(&mut self) {
+        match settings::save(&self.settings) {
+            Ok(()) => self.backend.settings_changed(&self.settings),
+            Err(e) => self.error = Some(e),
         }
     }
 
     fn about_window(&mut self, ctx: &egui::Context) {
         let mut open = self.about_open;
-        egui::Window::new("O aplikaci")
+        egui::Window::new(tr("about"))
+            .id(egui::Id::new("about"))
+            // Below the top bar. Without a size egui first reserves 600x400,
+            // which a small window pushes over the bar.
+            .default_pos([40.0, 70.0])
+            .default_size([300.0, 160.0])
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
             .show(ctx, |ui| {
-                ui.heading(crate::APP_NAME);
-                ui.label(format!("Verze {}", crate::VERSION));
-                ui.hyperlink_to("Vytvořila NašeApka", "https://naseapka.cz");
+                ui.heading(crate::DISPLAY_NAME);
+                ui.label(tr_args(
+                    "about-version",
+                    &[("version", crate::VERSION.into())],
+                ));
+                ui.hyperlink_to(tr("about-author"), "https://naseapka.cz");
                 ui.separator();
-                ui.strong("Co je nového");
+                ui.strong(tr("about-news"));
                 if self.changelog.is_empty() {
-                    ui.label("Zatím žádné změny");
+                    ui.label(tr("about-no-news"));
                 }
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     for entry in &self.changelog {
@@ -45,25 +113,463 @@ impl App {
             });
         self.about_open = open;
     }
+
+    /// Choices of the user; every change applies and is saved at once. The
+    /// app adds its own below.
+    fn settings_window(&mut self, ctx: &egui::Context) {
+        let mut open = self.settings_open;
+        let before = self.settings.clone();
+        egui::Window::new(tr("settings"))
+            .id(egui::Id::new("settings"))
+            .default_pos([20.0, 50.0])
+            .default_size([300.0, 160.0])
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(tr("settings-theme"));
+                    for theme in Theme::ALL {
+                        ui.radio_value(&mut self.settings.theme, theme, theme.label());
+                    }
+                });
+                if i18n::languages().count() > 1 {
+                    ui.horizontal(|ui| {
+                        ui.label(tr("settings-language"));
+                        let chosen = &mut self.settings.language;
+                        ui.radio_value(chosen, None, tr("language-system"));
+                        for code in i18n::languages() {
+                            ui.radio_value(
+                                chosen,
+                                Some(code.to_owned()),
+                                i18n::language_name(code),
+                            );
+                        }
+                    });
+                }
+                if cfg!(feature = "auto-update") {
+                    ui.checkbox(&mut self.settings.update_check, tr("settings-update-check"));
+                }
+                #[cfg(all(windows, feature = "tray"))]
+                if ui
+                    .checkbox(&mut self.autostart, tr("settings-autostart"))
+                    .changed()
+                    && let Err(e) = crate::autostart::system::set(self.autostart)
+                {
+                    self.autostart = !self.autostart;
+                    self.error = Some(e);
+                }
+            });
+        self.settings_open = open;
+        if self.settings != before {
+            i18n::apply(self.settings.language.as_deref());
+            ctx.set_theme(theme_preference(self.settings.theme));
+            self.save_settings();
+        }
+    }
+
+    fn update_bar(&mut self, ui: &mut egui::Ui) {
+        let status = self.backend.update_status();
+        if let Some(available) = &status.available {
+            ui.horizontal(|ui| {
+                ui.label(tr_args(
+                    "update-available",
+                    &[("version", available.version.to_string().into())],
+                ));
+                if cfg!(windows) && available.installer.is_some() {
+                    if status.installing {
+                        ui.spinner();
+                    } else if ui.button(tr("update-install")).clicked() {
+                        self.backend.install_update();
+                    }
+                } else {
+                    ui.hyperlink_to(tr("update-download"), &available.page_url);
+                }
+            });
+        }
+        if let Some(e) = &status.error {
+            ui.colored_label(ui.visuals().error_fg_color, e);
+        }
+    }
+
+    /// Follows the rest of the app; `false` when it is gone and the window
+    /// shows only the error.
+    fn check_running(&mut self, ctx: &egui::Context) -> bool {
+        if ctx.input(|i| i.viewport().close_requested()) && self.backend.closing(&mut self.settings)
+        {
+            self.save_settings();
+        }
+        match self.backend.running() {
+            Running::Yes => true,
+            Running::Quit => {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                true
+            }
+            Running::Lost(message) => {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.colored_label(ui.visuals().error_fg_color, message);
+                    if ui.button(tr("close")).clicked() {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                });
+                false
+            }
+        }
+    }
+}
+
+/// Opens the folder in the file manager.
+fn open_folder(folder: &Path) -> std::io::Result<()> {
+    let program = if cfg!(windows) {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(program)
+        .arg(folder)
+        .spawn()
+        .map(|mut child| {
+            // Explorer returns a nonzero code even on success; only reap it.
+            std::thread::spawn(move || child.wait());
+        })
+}
+
+fn theme_preference(theme: Theme) -> egui::ThemePreference {
+    match theme {
+        Theme::System => egui::ThemePreference::System,
+        Theme::Light => egui::ThemePreference::Light,
+        Theme::Dark => egui::ThemePreference::Dark,
+    }
 }
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.show(ctx);
+    }
+}
+
+impl App {
+    #[cfg(windows)]
+    fn pick_folder(&mut self) {
+        let mut dialog = rfd::FileDialog::new().set_title(tr("root-choose"));
+        if let Some(home) = directories::UserDirs::new() {
+            dialog = dialog.set_directory(home.home_dir());
+        }
+        if let Some(folder) = dialog.pick_folder() {
+            self.choice = Some(RootChoice::new(folder, &self.app_dirs));
+        }
+    }
+
+    /// Linux is only for development: offers the default folder again.
+    #[cfg(not(windows))]
+    fn pick_folder(&mut self) {
+        self.choice = root_choice::default_folder().map(|f| RootChoice::new(f, &self.app_dirs));
+    }
+
+    /// The first start, or another folder instead of an unavailable one.
+    fn root_content(&mut self, ui: &mut egui::Ui) {
+        ui.heading(tr("root-title"));
+        ui.label(tr("root-intro"));
+        ui.add_space(8.0);
+        let mut usable = false;
+        if let Some(choice) = &self.choice {
+            ui.label(tr("root-chosen"));
+            ui.strong(choice.folder.display().to_string());
+            match &choice.projects {
+                Ok(names) => {
+                    usable = true;
+                    if !names.is_empty() {
+                        ui.add_space(8.0);
+                        ui.label(tr("root-becomes-projects"));
+                        for name in names {
+                            ui.label(format!("• {name}"));
+                        }
+                    }
+                }
+                Err(problem) => {
+                    ui.colored_label(ui.visuals().error_fg_color, problem.to_string());
+                }
+            }
+        }
+        ui.add_space(8.0);
+        if self.settings.root_dir.is_some() {
+            ui.label(tr("root-change-note"));
+        }
+        ui.horizontal(|ui| {
+            let use_it = egui::Button::new(tr("root-use"));
+            if ui.add_enabled(usable, use_it).clicked() {
+                self.confirm_root();
+            }
+            if ui.button(tr("root-choose")).clicked() {
+                self.pick_folder();
+            }
+            if self.settings.root_dir.is_some() && ui.button(tr("root-cancel")).clicked() {
+                self.choice = None;
+            }
+        });
+    }
+
+    fn confirm_root(&mut self) {
+        let Some(root) = self
+            .choice
+            .as_mut()
+            .and_then(|choice| choice.confirm(&self.app_dirs))
+        else {
+            return;
+        };
+        let before = self.settings.root_dir.replace(root);
+        match settings::save(&self.settings) {
+            Ok(()) => {
+                self.choice = None;
+                self.projects = None;
+                self.error = None;
+                self.backend.settings_changed(&self.settings);
+            }
+            Err(e) => {
+                self.settings.root_dir = before;
+                self.error = Some(e);
+            }
+        }
+    }
+
+    fn main_content(&mut self, ui: &mut egui::Ui, root: &Path) {
+        if self
+            .projects
+            .as_ref()
+            .is_none_or(|p| p.read_at.elapsed() >= REFRESH)
+        {
+            self.projects = Some(Projects {
+                read_at: Instant::now(),
+                names: root_choice::projects(root),
+            });
+        }
+        ui.ctx().request_repaint_after(REFRESH);
+        let Some(projects) = &self.projects else {
+            return;
+        };
+        let (mut retry, mut choose, mut open) = (false, false, false);
+        ui.label(tr("root-label"));
+        ui.strong(root.display().to_string());
+        match &projects.names {
+            Err(problem) => {
+                let color = ui.visuals().error_fg_color;
+                ui.colored_label(color, tr("root-lost"));
+                ui.colored_label(color, problem.to_string());
+                ui.horizontal(|ui| {
+                    retry = ui.button(tr("root-retry")).clicked();
+                    choose = ui.button(tr("root-choose")).clicked();
+                });
+            }
+            Ok(names) => {
+                ui.horizontal(|ui| {
+                    open = ui.button(tr("root-open")).clicked();
+                    choose = ui.button(tr("root-change")).clicked();
+                });
+                ui.separator();
+                ui.heading(counted_title(&tr("projects"), Some(names.len())));
+                if names.is_empty() {
+                    ui.label(tr("projects-empty"));
+                }
+                for name in names {
+                    ui.label(name);
+                }
+            }
+        }
+        if retry {
+            self.projects = None;
+        }
+        if choose {
+            self.pick_folder();
+        }
+        if open && let Err(e) = open_folder(root) {
+            self.error = Some(tr_args(
+                "root-open-failed",
+                &[("reason", e.to_string().into())],
+            ));
+        }
+    }
+
+    /// The whole content of the window; tests draw it without a display.
+    fn show(&mut self, ctx: &egui::Context) {
+        if !self.check_running(ctx) {
+            return;
+        }
         egui::TopBottomPanel::top("menu").show(ctx, |ui| {
             ui.horizontal(|ui| {
-                if ui.button("O aplikaci").clicked() {
+                if ui.button(tr("settings")).clicked() {
+                    self.settings_open = true;
+                }
+                if ui.button(tr("about")).clicked() {
                     self.about_open = true;
                 }
             });
+            self.update_bar(ui);
+            if let Some(e) = &self.error {
+                ui.colored_label(ui.visuals().error_fg_color, e);
+            }
         });
         egui::CentralPanel::default().show(ctx, |ui| {
-            ui.heading(crate::APP_NAME);
-            ui.horizontal(|ui| {
-                ui.label("Jméno:");
-                ui.text_edit_singleline(&mut self.name);
+            egui::ScrollArea::vertical().show(ui, |ui| match self.settings.root_dir.clone() {
+                Some(root) if self.choice.is_none() => self.main_content(ui, &root),
+                _ => self.root_content(ui),
             });
-            ui.label(crate::greeting(&self.name));
         });
+        self.settings_window(ctx);
         self.about_window(ctx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::update::UpdateStatus;
+
+    struct Fake(Running);
+
+    impl Backend for Fake {
+        fn update_status(&self) -> UpdateStatus {
+            UpdateStatus::default()
+        }
+        fn install_update(&self) {}
+        fn settings_changed(&self, _: &Settings) {}
+        fn closing(&self, _: &mut Settings) -> bool {
+            false
+        }
+        fn running(&self) -> Running {
+            self.0.clone()
+        }
+    }
+
+    /// Draws the window twice (the first frame only measures) and returns
+    /// every text on it.
+    fn draw(ctx: &egui::Context, app: &mut App) -> String {
+        let _ = ctx.run(egui::RawInput::default(), |ctx| app.show(ctx));
+        let output = ctx.run(egui::RawInput::default(), |ctx| app.show(ctx));
+        let mut texts = String::new();
+        for clipped in output.shapes {
+            collect(&clipped.shape, &mut texts);
+        }
+        texts
+    }
+
+    fn collect(shape: &egui::Shape, texts: &mut String) {
+        match shape {
+            egui::Shape::Text(text) => {
+                texts.push_str(text.galley.text());
+                texts.push('\n');
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| collect(s, texts)),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn window_with_settings_and_about_is_drawn_in_every_theme() {
+        for (theme, dark) in [
+            (Theme::System, false), // the system does not say
+            (Theme::Light, false),
+            (Theme::Dark, true),
+        ] {
+            let ctx = egui::Context::default();
+            let settings = Settings {
+                theme,
+                ..Settings::default()
+            };
+            let mut app = App::new(&ctx, settings, Box::new(Fake(Running::Yes)));
+            app.settings_open = true;
+            app.about_open = true;
+            let texts = draw(&ctx, &mut app);
+            for key in [tr("root-use"), tr("settings-theme"), tr("about-author")] {
+                assert!(texts.contains(&key), "{key} is missing in {texts}");
+            }
+            assert_eq!(ctx.style().visuals.dark_mode, dark);
+        }
+    }
+
+    #[test]
+    fn windows_do_not_cover_the_top_bar() {
+        let ctx = egui::Context::default();
+        let mut app = App::new(&ctx, Settings::default(), Box::new(Fake(Running::Yes)));
+        app.settings_open = true;
+        app.about_open = true;
+        // The size `main.rs` opens the window with.
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, [480.0, 320.0].into());
+        for _ in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| app.show(ctx));
+        }
+        for id in ["settings", "about"] {
+            let rect = ctx.memory(|m| m.area_rect(egui::Id::new(id))).unwrap();
+            assert!(rect.top() >= 40.0, "{id}: {rect:?}");
+        }
+    }
+
+    #[test]
+    fn lost_core_leaves_only_the_error() {
+        let ctx = egui::Context::default();
+        let lost = Running::Lost(tr("core-lost"));
+        let mut app = App::new(&ctx, Settings::default(), Box::new(Fake(lost)));
+        let texts = draw(&ctx, &mut app);
+        assert!(texts.contains(&tr("core-lost")));
+        assert!(!texts.contains(&tr("root-use")));
+    }
+
+    fn app_with_root(root: &Path) -> (egui::Context, App) {
+        let ctx = egui::Context::default();
+        let settings = Settings {
+            root_dir: Some(root.to_path_buf()),
+            ..Settings::default()
+        };
+        let app = App::new(&ctx, settings, Box::new(Fake(Running::Yes)));
+        (ctx, app)
+    }
+
+    #[test]
+    fn subfolders_are_shown_before_the_folder_is_confirmed() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir(home.path().join("muj-web")).unwrap();
+        let ctx = egui::Context::default();
+        let mut app = App::new(&ctx, Settings::default(), Box::new(Fake(Running::Yes)));
+        app.choice = Some(RootChoice::new(home.path().into(), &[]));
+        let texts = draw(&ctx, &mut app);
+        assert!(texts.contains("muj-web") && texts.contains(&tr("root-becomes-projects")));
+        assert_eq!(app.settings.root_dir, None);
+    }
+
+    #[test]
+    fn projects_are_listed_with_their_count() {
+        let home = tempfile::tempdir().unwrap();
+        let (ctx, mut app) = app_with_root(home.path());
+        assert!(draw(&ctx, &mut app).contains(&tr("projects-empty")));
+        std::fs::create_dir(home.path().join("web")).unwrap();
+        app.projects = None;
+        let texts = draw(&ctx, &mut app);
+        assert!(texts.contains("web") && texts.contains("(1)"), "{texts}");
+    }
+
+    #[test]
+    fn changing_the_root_can_be_cancelled() {
+        let home = tempfile::tempdir().unwrap();
+        let (ctx, mut app) = app_with_root(home.path());
+        assert!(draw(&ctx, &mut app).contains(&tr("root-change")));
+        app.choice = Some(RootChoice::new(home.path().join("new"), &[]));
+        let texts = draw(&ctx, &mut app);
+        for key in [tr("root-cancel"), tr("root-change-note")] {
+            assert!(texts.contains(&key), "{key} is missing in {texts}");
+        }
+        assert_eq!(app.settings.root_dir.as_deref(), Some(home.path()));
+    }
+
+    #[test]
+    fn missing_root_offers_retry_and_another_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let (ctx, mut app) = app_with_root(&home.path().join("gone"));
+        let texts = draw(&ctx, &mut app);
+        for key in [tr("root-lost"), tr("root-retry"), tr("root-choose")] {
+            assert!(texts.contains(&key), "{key} is missing in {texts}");
+        }
     }
 }

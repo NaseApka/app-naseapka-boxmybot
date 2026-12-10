@@ -1,28 +1,60 @@
-<!-- KOSTRA: tenhle dokument ještě nikdo nevyplnil; implementátor appky tuhle značku odstraní -->
-<!--
-Tenhle dokument je určený zákazníkovi, ne nám. Píše ho implementátor appky
-ze specifikace a deklarací appky (architecture.md §Provozní dokumentace appky);
-ručně se do něj nedopisuje. Fakta se neopisují — mají zdroj v deklaracích.
--->
-
-# naseapka-mcp-buddy — pojmy a souvislosti
+# MCP Buddy — pojmy a souvislosti
 
 Tenhle dokument vysvětluje, **co appka dělá a jakými pojmy o tom mluvíme**.
 Není to návod k obsluze: rozhraní se časem mění, pojmy ne.
 
 ## K čemu appka je
 
-_Jaký problém řeší a komu. Zdroj: `req/`._
+MCP Buddy dovolí agentovi (např. Claude nebo ChatGPT/Codex) pracovat se
+soubory v jedné složce počítače a spouštět příkazy v odděleném Linuxu.
+Agentovi stačí povolit jen MCP Buddy; přístup k celému počítači nepotřebuje.
 
 ## Pojmy
 
-_Co v appce existuje a co to znamená ve světě zákazníka. Zdroj: `spec/`._
+- **Kořenový adresář** — jediná složka ve Windows, se kterou smí agent přes
+  appku pracovat.
+- **Projekt** — každá přímá podsložka kořenového adresáře. Soubory ležící
+  přímo v kořenu a odkazy na jiné složky projekty nejsou.
+- **Linux** — malý systém běžící v emulátoru, ve kterém se spouštějí příkazy
+  agenta. Nemá vlastní síť ani přímý přístup na disk počítače.
+- **Domov projektu** — složka projektu v Linuxu pro nástroje a prostředí
+  Pythonu. Není to složka projektu: při obnově prostředí se maže.
+- **Povolená doména** — adresa na internetu, na kterou se smějí příkazy
+  připojit. Několik zdrojů balíčků je povolených vždy, ostatní jsou
+  **výjimky** jednotlivých projektů.
+- **Zamítnutá doména** — doména, na kterou se příkaz pokusil připojit a appka
+  mu to nedovolila.
+- **Tajemství projektu** — pojmenovaná hodnota (např. heslo ke službě), kterou
+  dostávají příkazy projektu. Agent zná jen její jméno a ve výstupu příkazů je
+  nahrazená hvězdičkami.
+- **Propojení** — spárování appky s jedním agentem. Bez něj appka žádný
+  požadavek nepřijme.
+- **Zpřístupněný server** — webový server spuštěný v Linuxu, který jde otevřít
+  v prohlížeči na tomto počítači.
+- **Záloha projektu** — vazba projektu na soukromý repozitář na GitHubu.
+- **Chráněný soubor** — soubor, podle kterého programy ve Windows samy
+  spouštějí příkazy (nastavení agentů a editorů, konfigurace gitu). Agent ho
+  smí jen číst.
+
+- **Chybějící projekt** — projekt, ke kterému má appka data, ale jeho složka
+  zmizela nebo se přejmenovala.
 
 ## Jak spolu věci souvisejí
 
-_Vztahy mezi pojmy — co k čemu patří, co na čem závisí._
+Projekt je základ všeho ostatního: výjimky domén, tajemství, domov v Linuxu,
+zpřístupněné servery i záloha patří vždy jednomu projektu a v jiném neplatí.
+Společný všem projektům je Linux, výchozí seznam domén, propojení s agenty
+a připojený účet GitHub.
 
-## Slovníček
+Data projektu patří ke složce na konkrétním místě, ne k jejímu názvu.
+Přejmenovaná složka je proto nový projekt bez tajemství a výjimek, dokud ji
+uživatel nepřipojí k původním datům. Po změně kořenového adresáře zůstanou
+data dosavadních projektů uložená a po návratu zase platí.
 
-_Jedno slovo pro jednu věc. Když se ve specifikaci objeví víc jmen pro totéž,
-nesjednocuje se to tady, ale nahlásí editorovi specifikace._
+Trvalé a uživatelovy jsou soubory ve složce projektu. Domov v Linuxu přežije
+restart i aktualizaci appky, ale při obnově prostředí nebo smazání projektu
+zmizí.
+
+Výjimka, jejíž jméno navrhl agent, nikdy nevede do místní sítě, ani když ji
+uživatel potvrdil. Přístup k zařízení v místní síti povolí jen doména, kterou
+uživatel zapíše sám.

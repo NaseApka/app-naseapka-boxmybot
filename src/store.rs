@@ -1,0 +1,876 @@
+//! YAML files of the core (spec entities.md): atomic writes, the
+//! user-editable `projects.yaml` and the app's own `state.yaml`.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+use crate::domains::{self, BlockedList, DomainPattern};
+use crate::i18n::{tr, tr_args};
+use crate::projects::{self, ProjectError, fold};
+use crate::secrets::random_hex;
+
+/// Writes through a temporary file in the same directory and a rename, so a
+/// crash leaves either the old or the new content.
+pub fn write_atomic(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    let dir = path
+        .parent()
+        .ok_or_else(|| std::io::Error::other("path has no parent directory"))?;
+    std::fs::create_dir_all(dir)?;
+    let mut name = path.file_name().unwrap_or_default().to_owned();
+    name.push(format!(".{:016x}.tmp", random_u64()?));
+    let temp = dir.join(name);
+    let result = (|| {
+        let mut file = std::fs::File::create_new(&temp)?;
+        file.write_all(content)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&temp, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result
+}
+
+pub(crate) fn random_u64() -> std::io::Result<u64> {
+    getrandom::u64().map_err(std::io::Error::other)
+}
+
+fn read_yaml<T: DeserializeOwned + Default>(path: &Path) -> Result<T, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) if text.trim().is_empty() => Ok(T::default()),
+        // The message of serde_yaml_ng carries the line and column.
+        Ok(text) => serde_yaml_ng::from_str(&text).map_err(|e| format!("{}: {e}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(T::default()),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
+fn write_yaml<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
+    let text = serde_yaml_ng::to_string(value).map_err(|e| e.to_string())?;
+    write_atomic(path, text.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// User-editable settings of one project (`network/R6`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ProjectConfig {
+    pub agent_manages_domains: bool,
+    pub allowed_domains: Vec<DomainPattern>,
+}
+
+/// Key: full path of the project folder (`projects/R17`).
+type ProjectConfigs = BTreeMap<PathBuf, ProjectConfig>;
+
+/// Whether two paths name the same folder, the way Windows compares them.
+pub fn same_folder(a: &Path, b: &Path) -> bool {
+    let key = |p: &Path| {
+        p.components()
+            .map(|c| fold(&c.as_os_str().to_string_lossy()))
+            .collect::<Vec<_>>()
+    };
+    key(a) == key(b)
+}
+
+/// `projects.yaml` with the last valid content. An invalid file grants
+/// nothing new and is never overwritten.
+#[derive(Debug)]
+pub struct ProjectsFile {
+    path: PathBuf,
+    valid: ProjectConfigs,
+    error: Option<String>,
+}
+
+impl ProjectsFile {
+    pub fn open(path: PathBuf) -> Self {
+        let mut file = Self {
+            path,
+            valid: ProjectConfigs::new(),
+            error: None,
+        };
+        file.reload();
+        file
+    }
+
+    /// Reads the file again after a change on disk.
+    pub fn reload(&mut self) {
+        match read_yaml(&self.path).and_then(|c| check_keys(&self.path, c)) {
+            Ok(configs) => {
+                self.valid = configs;
+                self.error = None;
+            }
+            Err(e) => self.error = Some(e),
+        }
+    }
+
+    /// Why the file on disk is invalid, with the line.
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
+    pub fn get(&self, folder: &Path) -> ProjectConfig {
+        self.find(folder).cloned().unwrap_or_default()
+    }
+
+    fn find(&self, folder: &Path) -> Option<&ProjectConfig> {
+        self.valid
+            .iter()
+            .find(|(path, _)| same_folder(path, folder))
+            .map(|(_, config)| config)
+    }
+
+    /// Changes one project and saves.
+    pub fn update(
+        &mut self,
+        folder: &Path,
+        change: impl FnOnce(&mut ProjectConfig),
+    ) -> Result<(), String> {
+        self.edit(|configs| {
+            let key = configs
+                .keys()
+                .find(|path| same_folder(path, folder))
+                .cloned()
+                .unwrap_or_else(|| folder.to_owned());
+            change(configs.entry(key).or_default());
+        })
+    }
+
+    /// Reads the file first, so an edit made by the user a moment ago is
+    /// kept; fails when the file is invalid.
+    fn edit(&mut self, change: impl FnOnce(&mut ProjectConfigs)) -> Result<(), String> {
+        self.reload();
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
+        let mut next = self.valid.clone();
+        change(&mut next);
+        if next != self.valid {
+            write_yaml(&self.path, &next)?;
+            self.valid = next;
+        }
+        Ok(())
+    }
+
+    /// Takes the settings of a folder out of the file.
+    fn remove(&mut self, folder: &Path) -> Result<(), String> {
+        self.edit(|configs| configs.retain(|path, _| !same_folder(path, folder)))
+    }
+
+    /// The settings of `from` now belong to `to`.
+    fn rename(&mut self, from: &Path, to: &Path) -> Result<(), String> {
+        self.edit(|configs| {
+            let key = configs.keys().find(|p| same_folder(p, from)).cloned();
+            if let Some(config) = key.and_then(|key| configs.remove(&key)) {
+                configs.insert(to.to_owned(), config);
+            }
+        })
+    }
+}
+
+/// A key must be a full path and name each folder once.
+fn check_keys(file: &Path, configs: ProjectConfigs) -> Result<ProjectConfigs, String> {
+    let problem = |folder: &Path, duplicate: bool| {
+        let path = file.display().to_string();
+        let name = folder.display().to_string();
+        if duplicate {
+            tr_args(
+                "projects-duplicate",
+                &[("path", path.into()), ("name", name.into())],
+            )
+        } else {
+            tr_args(
+                "projects-not-full-path",
+                &[("path", path.into()), ("name", name.into())],
+            )
+        }
+    };
+    let keys: Vec<&PathBuf> = configs.keys().collect();
+    for (i, folder) in keys.iter().enumerate() {
+        if !folder.is_absolute() {
+            return Err(problem(folder, false));
+        }
+        if keys[..i].iter().any(|other| same_folder(other, folder)) {
+            return Err(problem(folder, true));
+        }
+    }
+    Ok(configs)
+}
+
+/// State of one project the user does not edit. A project has data in the
+/// app exactly when it has this record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectState {
+    /// Random; secrets in the credential store are kept under it.
+    pub project_id: String,
+    /// Full path of the folder the data belong to.
+    pub path: PathBuf,
+    #[serde(default)]
+    pub linux_user: Option<String>,
+    #[serde(default)]
+    pub ports: Vec<u16>,
+    #[serde(default)]
+    pub blocked_domains: BlockedList,
+    /// Exceptions whose name came from the agent: `request_domain`, also
+    /// when confirmed by the user, and a ticked blocked domain.
+    #[serde(default)]
+    pub agent_originated_domains: Vec<DomainPattern>,
+}
+
+/// Who chose the name of an exception (entities.md §DomainException).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    User,
+    Agent,
+}
+
+/// `state.yaml`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct State {
+    pub projects: Vec<ProjectState>,
+    /// Linux users whose homes are to be removed at the next start of Linux.
+    pub pending_home_removals: BTreeSet<String>,
+    pub installed_packages: BTreeSet<String>,
+    /// Start after sign-in was turned on once after the installation.
+    pub autostart_initialized: bool,
+}
+
+/// `state.yaml` belongs to the Linux disks of this computer.
+pub fn state_path() -> Result<PathBuf, String> {
+    crate::paths::dir(crate::paths::Kind::LocalData)
+        .map(|dir| dir.join("state.yaml"))
+        .map_err(|e| e.to_string())
+}
+
+impl State {
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let state: Self = read_yaml(path)?;
+        for (i, project) in state.projects.iter().enumerate() {
+            let same = |p: &ProjectState| same_folder(&p.path, &project.path);
+            if state.projects[..i].iter().any(same) {
+                return Err(format!(
+                    "{}: {} is there twice",
+                    path.display(),
+                    project.path.display()
+                ));
+            }
+        }
+        Ok(state)
+    }
+
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        write_yaml(path, self)
+    }
+
+    pub fn project(&self, folder: &Path) -> Option<&ProjectState> {
+        self.projects.iter().find(|p| same_folder(&p.path, folder))
+    }
+
+    /// Creates the record on the first use or the first saved setting.
+    pub fn project_mut(&mut self, folder: &Path) -> Result<&mut ProjectState, String> {
+        let at = self
+            .projects
+            .iter()
+            .position(|p| same_folder(&p.path, folder));
+        let at = match at {
+            Some(at) => at,
+            None => {
+                self.projects.push(ProjectState {
+                    project_id: random_hex().map_err(|e| e.to_string())?,
+                    path: folder.to_owned(),
+                    linux_user: None,
+                    ports: Vec::new(),
+                    blocked_domains: BlockedList::default(),
+                    agent_originated_domains: Vec::new(),
+                });
+                self.projects.len() - 1
+            }
+        };
+        Ok(&mut self.projects[at])
+    }
+
+    /// Linux user of the project, assigned on first use and then fixed. The
+    /// name of a user still waiting for removal is not given out.
+    pub fn linux_user(&mut self, folder: &Path) -> Result<String, String> {
+        if let Some(user) = self.project(folder).and_then(|p| p.linux_user.clone()) {
+            return Ok(user);
+        }
+        let taken = self
+            .projects
+            .iter()
+            .filter_map(|p| p.linux_user.clone())
+            .chain(self.pending_home_removals.iter().cloned())
+            .collect();
+        let name = folder.file_name().unwrap_or_default().to_string_lossy();
+        let user = projects::linux_user(&name, &taken);
+        self.project_mut(folder)?.linux_user = Some(user.clone());
+        Ok(user)
+    }
+
+    /// Records a blocked access; never causes a question (`network/R11`).
+    pub fn record_blocked(&mut self, folder: &Path, domain: &str, now: u64) -> Result<(), String> {
+        self.project_mut(folder)?
+            .blocked_domains
+            .record(domain, now);
+        Ok(())
+    }
+
+    /// Projects of this root with data in the app but without a folder
+    /// (`projects/R17`). An unavailable root is an error, not missing
+    /// projects; records from other roots are left out.
+    pub fn missing(&self, root: &Path) -> Result<Vec<PathBuf>, ProjectError> {
+        let names = projects::list(root)?;
+        Ok(self
+            .projects
+            .iter()
+            .filter(|p| p.path.parent().is_some_and(|dir| same_folder(dir, root)))
+            .filter(|p| !names.iter().any(|n| same_folder(&root.join(n), &p.path)))
+            .map(|p| p.path.clone())
+            .collect())
+    }
+
+    /// The project an agent named. A missing one has its own error.
+    pub fn find_project(&self, root: &Path, name: &str) -> Result<(String, PathBuf), ProjectError> {
+        projects::find(root, name).map_err(|e| match e {
+            ProjectError::Unknown(name)
+                if projects::windows_name_problem(&name).is_none()
+                    && self.project(&root.join(&name)).is_some() =>
+            {
+                ProjectError::FolderMissing(name)
+            }
+            e => e,
+        })
+    }
+}
+
+/// Folders of the root a missing project can be attached to: those without
+/// their own data.
+pub fn attachable(
+    projects: &ProjectsFile,
+    state: &State,
+    root: &Path,
+) -> Result<Vec<PathBuf>, ProjectError> {
+    Ok(projects::list(root)?
+        .into_iter()
+        .map(|name| root.join(name))
+        .filter(|f| state.project(f).is_none() && projects.find(f).is_none())
+        .collect())
+}
+
+/// Moves the data of a missing project to another folder of the same root;
+/// the Linux user, home and secrets stay. Saves both files, or neither.
+pub fn attach(
+    projects: &mut ProjectsFile,
+    state: &mut State,
+    state_path: &Path,
+    missing: &Path,
+    folder: &Path,
+) -> Result<(), String> {
+    let root = missing.parent().unwrap_or(missing);
+    let is_in = |list: Vec<PathBuf>, path: &Path| list.iter().any(|p| same_folder(p, path));
+    projects.reload();
+    let gone = state.missing(root).map_err(|e| e.to_string())?;
+    let free = attachable(projects, state, root).map_err(|e| e.to_string())?;
+    if !is_in(gone, missing) || !is_in(free, folder) {
+        return Err(tr("project-attach-changed"));
+    }
+    projects.rename(missing, folder)?;
+    let mut next = state.clone();
+    next.project_mut(missing)?.path = folder.to_owned();
+    if let Err(e) = next.save(state_path) {
+        // Nothing else has changed: give the settings back to the old path.
+        return Err(match projects.rename(folder, missing) {
+            Ok(()) => e,
+            Err(second) => format!("{e}; {second}"),
+        });
+    }
+    *state = next;
+    Ok(())
+}
+
+/// Permanently removes the data of a project: after its folder went to the
+/// recycle bin, or of a missing one. The home waits for Linux in
+/// `pending_home_removals`. Returns the id whose secrets the caller deletes;
+/// `None` when the project has no data. Safe to repeat after a failure.
+pub fn delete_data(
+    projects: &mut ProjectsFile,
+    state: &mut State,
+    state_path: &Path,
+    folder: &Path,
+) -> Result<Option<String>, String> {
+    projects.remove(folder)?;
+    let mut next = state.clone();
+    let Some(at) = next
+        .projects
+        .iter()
+        .position(|p| same_folder(&p.path, folder))
+    else {
+        return Ok(None);
+    };
+    let removed = next.projects.remove(at);
+    next.pending_home_removals.extend(removed.linux_user);
+    next.save(state_path)?;
+    *state = next;
+    Ok(Some(removed.project_id))
+}
+
+/// Whether the project may reach `host` (already normalized).
+pub fn project_allows(projects: &ProjectsFile, project: &Path, host: &str) -> bool {
+    domains::is_allowed(host, &projects.get(project).allowed_domains)
+}
+
+/// Whether `host` may lead to the local network: an exact name entered by
+/// the user.
+pub fn local_network_allowed(
+    projects: &ProjectsFile,
+    state: &State,
+    project: &Path,
+    host: &str,
+) -> bool {
+    let from_agent = state.project(project).is_some_and(|p| {
+        p.agent_originated_domains
+            .iter()
+            .any(|d| d.as_str() == host)
+    });
+    !from_agent
+        && projects
+            .get(project)
+            .allowed_domains
+            .iter()
+            .any(|d| d.as_str() == host)
+}
+
+/// Adds an exception and keeps the origin and blocked domains consistent.
+/// The caller saves `state`.
+pub fn allow_domain(
+    projects: &mut ProjectsFile,
+    state: &mut State,
+    project: &Path,
+    pattern: &DomainPattern,
+    origin: Origin,
+) -> Result<(), String> {
+    // Reads the file again, so it sees an edit the user made a moment ago.
+    projects.reload();
+    let existed = projects.get(project).allowed_domains.contains(pattern);
+    // The origin goes first: if saving the file fails, nothing is allowed.
+    let agent = &mut state.project_mut(project)?.agent_originated_domains;
+    match origin {
+        Origin::User => agent.retain(|d| d != pattern),
+        Origin::Agent if !existed => {
+            domains::add_exception(agent, pattern.clone());
+        }
+        // Already entered by the user: the agent does not take it over.
+        Origin::Agent => {}
+    }
+    if !existed {
+        projects.update(project, |c| {
+            domains::add_exception(&mut c.allowed_domains, pattern.clone());
+        })?;
+    }
+    sync_domains(projects, state, project)
+}
+
+/// Removes an exception; the caller saves `state`.
+pub fn remove_domain(
+    projects: &mut ProjectsFile,
+    state: &mut State,
+    project: &Path,
+    pattern: &DomainPattern,
+) -> Result<(), String> {
+    projects.update(project, |c| c.allowed_domains.retain(|d| d != pattern))?;
+    sync_domains(projects, state, project)
+}
+
+/// Drops origins of removed exceptions and blocked domains allowed since.
+/// Call also after `projects.yaml` was changed by the user.
+pub fn sync_domains(
+    projects: &ProjectsFile,
+    state: &mut State,
+    project: &Path,
+) -> Result<(), String> {
+    if projects.error().is_some() {
+        return Ok(()); // the last valid content is not what the user will end up with
+    }
+    // Settings written by hand are data of the project too; a project
+    // without any gets no record.
+    let Some(config) = projects.find(project) else {
+        if let Some(i) = state
+            .projects
+            .iter()
+            .position(|p| same_folder(&p.path, project))
+        {
+            state.projects[i].agent_originated_domains.clear();
+        }
+        return Ok(());
+    };
+    let state = state.project_mut(project)?;
+    state
+        .agent_originated_domains
+        .retain(|d| config.allowed_domains.contains(d));
+    state
+        .blocked_domains
+        .forget_allowed(&config.allowed_domains);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    const ROOT: &str = "/root";
+    #[cfg(windows)]
+    const ROOT: &str = "C:/root";
+
+    /// Folder of a project that need not exist.
+    fn f(name: &str) -> PathBuf {
+        Path::new(ROOT).join(name)
+    }
+
+    fn d(s: &str) -> DomainPattern {
+        DomainPattern::parse(s).unwrap()
+    }
+
+    #[test]
+    fn exception_of_one_project_does_not_apply_to_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut file = ProjectsFile::open(dir.path().join("projects.yaml"));
+        file.update(&f("A"), |c| c.allowed_domains.push(d("github.com")))
+            .unwrap();
+        assert!(project_allows(&file, &f("a"), "github.com"));
+        assert!(!project_allows(&file, &f("B"), "github.com"));
+        assert!(project_allows(&file, &f("B"), "pypi.org"));
+    }
+
+    #[test]
+    fn user_edit_applies_and_broken_file_grants_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("projects.yaml");
+        let mut file = ProjectsFile::open(path.clone());
+        std::fs::write(
+            &path,
+            format!("{ROOT}/Web:\n  allowed_domains: ['*.Example.com']\n"),
+        )
+        .unwrap();
+        file.reload();
+        assert!(project_allows(&file, &f("web"), "www.example.com"));
+
+        let broken = format!("{ROOT}/Web:\n  allowed_domains: ['*.example.com', '*']\n");
+        std::fs::write(&path, &broken).unwrap();
+        file.reload();
+        assert!(file.error().unwrap().contains("line"), "{:?}", file.error());
+        assert!(project_allows(&file, &f("web"), "www.example.com"));
+        assert!(!project_allows(&file, &f("web"), "evil.org"));
+        // The app does not overwrite what the user is editing.
+        assert!(file.update(&f("web"), |_| {}).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
+
+        // Started with a broken file: only the default domains.
+        let fresh = ProjectsFile::open(path);
+        assert!(!project_allows(&fresh, &f("web"), "www.example.com"));
+        assert!(project_allows(&fresh, &f("web"), "pypi.org"));
+    }
+
+    #[test]
+    fn unknown_key_and_duplicate_project_are_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("projects.yaml");
+        for text in ["{ROOT}/Web:\n  allow: []\n", "{ROOT}/Web: {}\nweb: {}\n"] {
+            std::fs::write(&path, text).unwrap();
+            assert!(ProjectsFile::open(path.clone()).error().is_some(), "{text}");
+        }
+    }
+
+    #[test]
+    fn update_keeps_concurrent_user_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("projects.yaml");
+        let mut file = ProjectsFile::open(path.clone());
+        std::fs::write(&path, format!("{ROOT}/X:\n  agent_manages_domains: true\n")).unwrap();
+        file.update(&f("Y"), |c| c.allowed_domains.push(d("a.cz")))
+            .unwrap();
+        let again = ProjectsFile::open(path);
+        assert!(again.get(&f("x")).agent_manages_domains);
+        assert!(project_allows(&again, &f("Y"), "a.cz"));
+    }
+
+    #[test]
+    fn state_round_trip_and_stable_user() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.yaml");
+        let mut state = State::load(&path).unwrap();
+        assert_eq!(state.linux_user(&f("Můj web")).unwrap(), "muj-web");
+        assert_eq!(state.linux_user(&f("muj web")).unwrap(), "muj-web-2");
+        assert_eq!(state.linux_user(&f("MŮJ WEB")).unwrap(), "muj-web");
+        state.record_blocked(&f("Můj web"), "evil.org", 5).unwrap();
+        state.project_mut(&f("můj web")).unwrap().ports.push(6020);
+        state.save(&path).unwrap();
+        assert_eq!(State::load(&path).unwrap(), state);
+        assert_eq!(state.projects.len(), 2);
+    }
+
+    #[test]
+    fn local_network_only_for_exact_name_entered_by_user() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("projects.yaml");
+        let mut file = ProjectsFile::open(path.clone());
+        let mut state = State::default();
+        let nas = d("nas.home.cz");
+        state.record_blocked(&f("Web"), "nas.home.cz", 1).unwrap();
+
+        allow_domain(&mut file, &mut state, &f("Web"), &nas, Origin::Agent).unwrap();
+        assert!(project_allows(&file, &f("Web"), "nas.home.cz"));
+        assert!(!local_network_allowed(
+            &file,
+            &state,
+            &f("web"),
+            "nas.home.cz"
+        ));
+        assert!(
+            state
+                .project_mut(&f("Web"))
+                .unwrap()
+                .blocked_domains
+                .is_empty()
+        );
+
+        // Entering the same name by the user takes the origin over for good.
+        allow_domain(&mut file, &mut state, &f("Web"), &nas, Origin::User).unwrap();
+        assert!(local_network_allowed(
+            &file,
+            &state,
+            &f("web"),
+            "nas.home.cz"
+        ));
+        allow_domain(&mut file, &mut state, &f("Web"), &nas, Origin::Agent).unwrap();
+        assert!(local_network_allowed(
+            &file,
+            &state,
+            &f("web"),
+            "nas.home.cz"
+        ));
+        assert_eq!(file.get(&f("Web")).allowed_domains.len(), 1);
+
+        allow_domain(
+            &mut file,
+            &mut state,
+            &f("Web"),
+            &d("*.lan.cz"),
+            Origin::User,
+        )
+        .unwrap();
+        assert!(!local_network_allowed(&file, &state, &f("Web"), "a.lan.cz"));
+        assert!(!local_network_allowed(&file, &state, &f("Web"), "pypi.org"));
+    }
+
+    #[test]
+    fn origin_disappears_with_the_exception() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("projects.yaml");
+        let mut file = ProjectsFile::open(path.clone());
+        let mut state = State::default();
+        let nas = d("nas.home.cz");
+        allow_domain(&mut file, &mut state, &f("Web"), &nas, Origin::Agent).unwrap();
+        remove_domain(&mut file, &mut state, &f("Web"), &nas).unwrap();
+        assert!(!project_allows(&file, &f("Web"), "nas.home.cz"));
+        assert!(
+            state
+                .project_mut(&f("Web"))
+                .unwrap()
+                .agent_originated_domains
+                .is_empty()
+        );
+        // Written to the file by hand it counts as entered by the user.
+        std::fs::write(
+            &path,
+            format!("{ROOT}/Web:\n  allowed_domains: [nas.home.cz]\n"),
+        )
+        .unwrap();
+        file.reload();
+        sync_domains(&file, &mut state, &f("Web")).unwrap();
+        assert!(local_network_allowed(
+            &file,
+            &state,
+            &f("Web"),
+            "nas.home.cz"
+        ));
+    }
+
+    #[test]
+    fn failed_atomic_write_leaves_no_temp_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("occupied");
+        std::fs::create_dir_all(target.join("child")).unwrap();
+        assert!(write_atomic(&target, b"x").is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    struct Files {
+        dir: tempfile::TempDir,
+        projects: ProjectsFile,
+        state: State,
+    }
+
+    impl Files {
+        /// Root with the folder `web` holding data of every kind.
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let projects = ProjectsFile::open(dir.path().join("projects.yaml"));
+            let mut files = Self {
+                dir,
+                projects,
+                state: State::default(),
+            };
+            let web = files.folder("web");
+            std::fs::create_dir_all(&web).unwrap();
+            let (projects, state) = (&mut files.projects, &mut files.state);
+            allow_domain(projects, state, &web, &d("nas.home.cz"), Origin::Agent).unwrap();
+            state.linux_user(&web).unwrap();
+            state.record_blocked(&web, "evil.org", 1).unwrap();
+            state.project_mut(&web).unwrap().ports.push(6020);
+            files
+        }
+
+        fn root(&self) -> PathBuf {
+            self.dir.path().join("root")
+        }
+
+        fn folder(&self, name: &str) -> PathBuf {
+            self.root().join(name)
+        }
+
+        fn state_path(&self) -> PathBuf {
+            self.dir.path().join("state.yaml")
+        }
+
+        fn attach(&mut self, from: &str, to: &str) -> Result<(), String> {
+            let (from, to, path) = (self.folder(from), self.folder(to), self.state_path());
+            attach(&mut self.projects, &mut self.state, &path, &from, &to)
+        }
+    }
+
+    #[test]
+    fn renamed_folder_has_no_data_until_attached() {
+        let mut f = Files::new();
+        let (web, new) = (f.folder("web"), f.folder("Nový web"));
+        assert!(f.attach("web", "web").is_err(), "the folder still exists");
+        std::fs::rename(&web, &new).unwrap();
+
+        assert!(!project_allows(&f.projects, &new, "nas.home.cz"));
+        assert!(f.state.project(&new).is_none());
+        assert_eq!(
+            f.state.missing(&f.root()).unwrap(),
+            std::slice::from_ref(&web)
+        );
+        assert!(matches!(
+            f.state.find_project(&f.root(), "WEB"),
+            Err(ProjectError::FolderMissing(_))
+        ));
+
+        let before = f.state.project(&web).unwrap().clone();
+        f.attach("web", "Nový web").unwrap();
+        assert!(project_allows(&f.projects, &new, "nas.home.cz"));
+        assert!(!local_network_allowed(
+            &f.projects,
+            &f.state,
+            &new,
+            "nas.home.cz"
+        ));
+        let after = State::load(&f.state_path()).unwrap();
+        let expected = ProjectState {
+            path: new.clone(),
+            ..before
+        };
+        assert_eq!(after.projects, [expected]);
+        assert!(f.state.missing(&f.root()).unwrap().is_empty());
+        assert!(f.projects.find(&web).is_none());
+    }
+
+    #[test]
+    fn folder_with_its_own_data_cannot_take_over_another() {
+        let mut f = Files::new();
+        for name in ["used", "by-hand", "free"] {
+            std::fs::create_dir(f.folder(name)).unwrap();
+        }
+        f.state.linux_user(&f.folder("used")).unwrap();
+        let by_hand = f.folder("by-hand");
+        f.projects.update(&by_hand, |_| {}).unwrap();
+        std::fs::remove_dir(f.folder("web")).unwrap();
+        assert_eq!(
+            attachable(&f.projects, &f.state, &f.root()).unwrap(),
+            [f.folder("free")]
+        );
+        for name in ["used", "by-hand", "nowhere"] {
+            assert!(f.attach("web", name).is_err(), "{name}");
+        }
+        assert!(project_allows(&f.projects, &f.folder("web"), "nas.home.cz"));
+    }
+
+    #[test]
+    fn failed_attach_changes_nothing() {
+        let mut f = Files::new();
+        std::fs::rename(f.folder("web"), f.folder("new")).unwrap();
+        // A folder in place of the file: saving the state fails.
+        std::fs::create_dir_all(f.state_path().join("x")).unwrap();
+        let before = f.state.clone();
+        assert!(f.attach("web", "new").is_err());
+        assert_eq!(f.state, before);
+        let again = ProjectsFile::open(f.dir.path().join("projects.yaml"));
+        assert!(project_allows(&again, &f.folder("web"), "nas.home.cz"));
+        assert!(!project_allows(&again, &f.folder("new"), "nas.home.cz"));
+    }
+
+    #[test]
+    fn deleted_data_do_not_return_with_the_folder() {
+        let mut f = Files::new();
+        let (web, path) = (f.folder("web"), f.state_path());
+        let id = f.state.project(&web).unwrap().project_id.clone();
+        let mut delete = || delete_data(&mut f.projects, &mut f.state, &path, &web);
+        assert_eq!(delete().unwrap(), Some(id.clone()));
+        assert_eq!(delete().unwrap(), None);
+
+        assert!(!project_allows(&f.projects, &web, "nas.home.cz"));
+        let mut state = State::load(&path).unwrap();
+        assert!(state.projects.is_empty());
+        assert!(state.pending_home_removals.contains("web"));
+        // The old home may still exist, so its user is not given out again.
+        assert_eq!(state.linux_user(&web).unwrap(), "web-2");
+        let new = state.project(&web).unwrap();
+        assert!(new.ports.is_empty() && new.project_id != id);
+    }
+
+    #[test]
+    fn data_of_another_root_are_kept_and_not_shown() {
+        let f = Files::new();
+        let other = f.dir.path().join("other");
+        std::fs::create_dir_all(other.join("web")).unwrap();
+        assert!(f.state.missing(&other).unwrap().is_empty());
+        assert!(!project_allows(
+            &f.projects,
+            &other.join("web"),
+            "nas.home.cz"
+        ));
+        assert!(f.state.missing(&f.root()).unwrap().is_empty());
+        assert!(project_allows(&f.projects, &f.folder("web"), "nas.home.cz"));
+        // An unavailable root does not make its projects missing.
+        assert!(matches!(
+            f.state.missing(&f.dir.path().join("gone")),
+            Err(ProjectError::RootUnavailable(_))
+        ));
+    }
+
+    #[test]
+    fn looking_at_a_project_creates_no_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = ProjectsFile::open(dir.path().join("projects.yaml"));
+        let mut state = State::default();
+        sync_domains(&file, &mut state, &f("Web")).unwrap();
+        assert!(!local_network_allowed(&file, &state, &f("Web"), "a.cz"));
+        assert!(state.projects.is_empty());
+    }
+}

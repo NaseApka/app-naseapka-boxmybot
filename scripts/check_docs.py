@@ -7,7 +7,8 @@ dokumentace appky):
 1. tři dokumenty existují a nejsou jen kostra ze šablony,
 2. každá povinná proměnná z `configuration.yaml` je v `doc/operations.md`
    popsaná,
-3. v `doc/` neleží nic, co vypadá jako hodnota tajemství.
+3. v `doc/` neleží nic, co vypadá jako hodnota tajemství,
+4. `LICENSE` v kořeni repa existuje a není prázdný (§Licence appky).
 
 Posouzení srozumitelnosti a shody se skutečností dělá implementátor, ne
 tenhle skript.
@@ -70,6 +71,11 @@ def required_variables() -> list[str]:
 
 def main() -> int:
     problems = 0
+
+    license_file = Path("LICENSE")
+    if not license_file.is_file() or not license_file.read_text(encoding="utf-8").strip():
+        fail("LICENSE v kořeni repa chybí nebo je prázdný")
+        problems += 1
 
     if not DOC_DIR.is_dir():
         fail("chybí adresář doc/")

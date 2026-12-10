@@ -1,0 +1,43 @@
+# Izolovaný Linux
+
+## Obraz
+
+Alpine x86_64, sestavený automaticky při buildu ze zamčených verzí balíčků a uložený jen pro čtení. Obsahuje Python, `uv`, `git`, `bash`, `sed`, `awk`, `grep`, `ripgrep`, `curl`, `jq`, `xmlstarlet`, `sshd`, `sshfs`, nástroje pro síťové prostory a šifrovaný swap (`sandbox/R4`). Konkrétní verze určuje build.
+
+Disky: obraz (jen čtení); `data.qcow2` s domovy a doinstalovanými balíčky, roste podle potřeby, nejvýš 32 GB; `swap.qcow2` (níže). Smazané místo se vrací hostiteli.
+
+## Emulátor
+
+QEMU jen se softwarovou emulací (`sandbox/R2`), bez sítě, sdílení složek, USB, zvuku a obrazovky. Paměť podle nastavení, procesorů polovina logických jader hostitele, 1 až 4. Běží v AppContaineru bez schopností (`sandbox/R7`); přístup dostane jen ke svým souborům. Aktualizace instalační adresář vymění, proto jádro oprávnění ověří a doplní před každým spuštěním. Jádro před předáním prvního požadavku ověří, že proces v AppContaineru opravdu je; jinak ho ukončí. Spuštění bez izolace neexistuje ani jako volba.
+
+Projekty jsou od sebe oddělené jen uživateli a síťovými prostory Linuxu; root v Linuxu by viděl všechny projekty, ale nic dalšího ve Windows. Je to přijatý známý limit (`sandbox/R8`) a patří do `doc/operations.md`.
+
+## Životní cyklus
+
+`stopped → starting → running → stopping`, navíc `failed` s důvodem.
+
+- **Start:** první volání nástroje agentem nebo akce uživatele, která Linux potřebuje (`sandbox/R9`). Souběžné požadavky sdílejí jeden start. Pevný limit doby není (`sandbox/R10`); selháním je konec procesu, pád jádra Linuxu nebo chyba hlášená init skriptem. Další požadavek po selhání zkusí start znovu.
+- **Vypnutí:** po 30 minutách bez volání nástroje, když neběží příkaz ani akce appky; příkaz na pozadí vypnutí brání (`sandbox/R11`). Dále ručně z ikony. Nejdřív řádně, po 20 s násilně. Při ukončení appky, odhlášení a aktualizaci platí kratší limit z `runtime.md` §Ukončení; souborový systém to musí přežít.
+- **Neočekávaný konec:** rozpracovaná volání skončí chybou „Linux se neočekávaně ukončil“, další požadavek ho spustí.
+- Čas v Linuxu se po uspání počítače srovná s hostitelem.
+
+## Nedostatek paměti (`sandbox/R12`, `platform/R8`)
+
+Swap je při každém startu nový soubor do 2 GB. Šifruje ho Linux (dm-crypt, náhodný klíč jen v jeho paměti). Po vypnutí se smaže; zbylý po pádu se smaže při startu jádra. Příkaz ukončený pro nedostatek paměti vrátí srozumitelnou chybu s radou zvýšit paměť v nastavení. Dojde-li místo na disku Windows, platí totéž.
+
+## Systémové balíčky (`sandbox/R5`)
+
+`install_package` přijme jméno balíčku Alpine (`[a-z0-9][a-z0-9+_.-]*`, žádné volby ani adresy) a nainstaluje ho řídicím spojením z oficiálního repozitáře verze obrazu. Balíček je společný všem projektům a zapíše se do `installed_packages`. Nainstalovaný se hlásí jako úspěch. Po výměně obrazu se balíčky nainstalují znovu; co nejde, zkusí se při dalším startu a agent se to dozví z `get_environment`.
+
+## Python (`sandbox/R6`)
+
+Verze a prostředí spravuje `uv` v domově projektu bez roota. Domluvené prostředí je `~/venv`, jeho `bin` je první v `PATH`. Verze se stahují z výchozího zdroje `uv` mimo GitHub (`features/network/domains.md`).
+
+## Akceptační kritéria
+
+1. Proces QEMU nemá přístup k síti ani k souboru v profilu uživatele a ke kořenové složce; ověřuje test spuštěný ve stejném AppContaineru (`sandbox/R7`).
+2. Nejde-li AppContainer vytvořit, emulátor neběží a okno i agent dostanou důvod (`sandbox/R7`).
+3. Po 30 minutách nečinnosti proces i swap zmizí; s běžícím serverem na pozadí ne (`sandbox/R11`, `sandbox/R12`).
+4. Agent nezíská roota nástroji appky; `install_package` odmítne volby a adresy (`sandbox/R5`).
+5. Dva projekty používají dvě různé verze Pythonu (`sandbox/R6`).
+6. Náhodný blok swapu na hostiteli neobsahuje známé tajemství z paměti Linuxu (`sandbox/R12`).

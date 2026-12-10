@@ -1,0 +1,80 @@
+' title: Hlavní okno appky
+' type: wireframe
+' req: ui/R1, ui/R2, ui/R4, ui/R5, ui/R6, ui/R8, ui/R10, network/R12, platform/R4, platform/R8, platform/R10, github/R2, github/R6, projects/R17
+@startsalt
+{
+{^"<b>1 · Seznam projektů</b>"
+  Kořenový adresář | "C:\Users\jana\MCP Buddy" | [Změnit]
+  Agent | <color:#27AE60>propojen</color> | [Návod k propojení]
+  --
+  Projekt A | [Detail ›]
+  Projekt B | [Detail ›]
+  Projekt C | [Detail ›]
+  Projekt D | <color:#E67E22>složka nenalezena</color> | [Připojit k jiné složce] | [Smazat data]
+  --
+  [Nastavení] | [Diagnostika]
+}
+{
+{^"<b>2 · Zatím žádný projekt</b>"
+  Zatím tu nejsou žádné projekty.
+  Projektem se stane každá podsložka kořenového
+  adresáře. Založit ho může i agent.
+  [Vybrat adresář] | [Stáhnout z GitHubu]
+} | {^"<b>3 · Agent žádá o doménu</b>"
+  Agent v projektu <b>Projekt A</b>
+  žádá o povolení domény:
+  <b>api.example.com</b>
+  [<color:#E67E22><b>Povolit</b></color>] | [<color:#E67E22><b>Zamítnout</b></color>]
+}
+}
+{
+{^"<b>4 · Chyba</b>"
+  <color:#C0392B><b>Kořenový adresář není dostupný</b></color>
+  Adresář: "D:\MCP Buddy"
+  Co dělat: zkontrolujte, že disk nebo
+  flash disk je připojený a složka existuje.
+  Pak vyberte adresář znovu.
+  [Vybrat jiný adresář]
+} | {^"<b>5 · Část appky nejspíš zablokoval antivirus</b>"
+  Něco se nespustilo a příčinou je
+  pravděpodobně antivirus.
+  Zkopírovaný text popíše, co selhalo,
+  jaký antivirus máte a kde appka leží.
+  AI pak poradí, jak povolit jen MCP Buddy.
+  Celý antivirus se nevypíná.
+  [Zkopírovat text pro AI]
+}
+}
+{
+{^"<b>6 · Diagnostika</b>"
+  Linux | <color:#27AE60>OK</color>
+  Čtení a zápis souborů | <color:#27AE60>OK</color>
+  Příkaz | <color:#C0392B><b>CHYBA</b></color>
+  Webový server a prohlížeč | <color:#27AE60>OK</color>
+  Otevření stránky v prohlížeči | <color:#27AE60>OK</color>
+  Proxy: povolená a odmítnutá doména | <color:#27AE60>OK</color>
+  Připojení agenta | <color:#27AE60>OK</color>
+  --
+  <color:#C0392B>Krok Příkaz selhal.</color>
+  [Zkopírovat text pro AI] | [Spustit znovu]
+} | {^"<b>7 · Nastavení</b>"
+  [X] Spouštět po přihlášení do Windows
+  Paměť pro Linux | "512" | MB
+  --
+  GitHub | <color:#27AE60>připojen</color>
+  [Odpojit GitHub]
+  [Stáhnout projekty z GitHubu]
+}
+}
+{
+{^"<b>8 · Nová verze</b>"
+  Je k dispozici nová verze appky.
+  Aktualizace proběhne po potvrzení.
+  [Aktualizovat] | [Později]
+} | {^"<b>9 · Ikona v oznamovací oblasti</b>"
+  [Otevřít okno]
+  [Vypnout Linux]
+}
+}
+}
+@endsalt

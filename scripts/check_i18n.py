@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Checks the texts for the user (template-rust-desktop SPEC.md §Překlady).
+
+1. every key used by the code exists and gets exactly its variables,
+2. no text is unused,
+3. all languages have the same keys and variables,
+4. no Czech text is written directly in the code outside tests and comments.
+
+Text without diacritics is not recognised as Czech; code review covers that.
+
+Run from the app root: `python3 scripts/check_i18n.py`
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+LOCALES = Path("locales")
+FALLBACK = "cs"
+CZECH = re.compile(r"[áčďéěíňóřšťúůýž]", re.IGNORECASE)
+TOKEN = re.compile(
+    r"""//[^\n]*|/\*.*?\*/|r(?P<h>#*)".*?"(?P=h)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\\n])'""",
+    re.DOTALL,
+)
+TESTS = re.compile(r"^#\[cfg\(test\)\]\nmod \w+ \{.*?^\}", re.MULTILINE | re.DOTALL)
+CALL = re.compile(r"(?<![\w.])(?:i18n::)?(tr|tr_args)\(\s*")
+# Used by i18n.rs itself through its private function.
+INTERNAL_KEYS = {"language-name"}
+
+
+def blank(text: str) -> str:
+    """The same number of lines, so that reported line numbers stay right."""
+    return "\n" * text.count("\n")
+
+
+def load(path: Path) -> dict[str, set[str]]:
+    """Key -> names of its variables."""
+    texts: dict[str, set[str]] = {}
+    key = None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        match = re.match(r"([a-zA-Z][\w-]*)\s*=", line)
+        if match:
+            key = match[1]
+            texts[key] = set()
+        elif line and not line[0].isspace() and line[0] != "}":
+            key = None
+        if key:
+            texts[key] |= set(re.findall(r"\$([\w-]+)", line))
+    return texts
+
+
+def line_of(text: str, position: int) -> int:
+    return text.count("\n", 0, position) + 1
+
+
+def call_text(source: str, start: int) -> str:
+    """Arguments of the call whose opening bracket ends at `start`."""
+    depth, i = 1, start
+    while i < len(source) and depth:
+        token = TOKEN.match(source, i)
+        if token:
+            i = token.end()
+            continue
+        depth += {"(": 1, ")": -1}.get(source[i], 0)
+        i += 1
+    return source[start : i - 1]
+
+
+def main() -> int:
+    problems: list[str] = []
+    languages = {p.parent.name: load(p) for p in sorted(LOCALES.glob("*/app.ftl"))}
+    if FALLBACK not in languages:
+        print(f"CHYBA: chybí {LOCALES / FALLBACK / 'app.ftl'}", file=sys.stderr)
+        return 1
+    texts = languages[FALLBACK]
+    for code, other in languages.items():
+        for key in sorted(texts.keys() ^ other.keys()):
+            problems.append(f"{code}: klíč {key} není ve všech jazycích")
+        for key in sorted(texts.keys() & other.keys()):
+            if texts[key] != other[key]:
+                problems.append(f"{code}: {key} má jiné proměnné než {FALLBACK}")
+
+    used = set(INTERNAL_KEYS)
+    for path in sorted(Path("src").rglob("*.rs")):
+        source = TESTS.sub(lambda m: blank(m[0]), path.read_text(encoding="utf-8"))
+        for token in TOKEN.finditer(source):
+            if token[0].startswith(("//", "/*")) or not CZECH.search(token[0]):
+                continue
+            # Values of a data format (CHANGELOG.yaml), not texts for the user.
+            if source[: token.start()].endswith("rename = "):
+                continue
+            problems.append(
+                f"{path}:{line_of(source, token.start())}: český text patří do {LOCALES}/"
+            )
+
+        code = TOKEN.sub(
+            lambda m: blank(m[0]) if m[0].startswith(("//", "/*")) else m[0], source
+        )
+        for call in CALL.finditer(code):
+            if code[: call.start()].endswith("fn "):
+                continue
+            where = f"{path}:{line_of(code, call.start())}"
+            arguments = call_text(code, call.end())
+            key = re.match(r'"([^"]*)"', arguments)
+            if not key:
+                problems.append(f"{where}: klíč musí být napsaný přímo ve volání")
+                continue
+            used.add(key[1])
+            if key[1] not in texts:
+                problems.append(f"{where}: neznámý klíč {key[1]}")
+                continue
+            given = set(re.findall(r'\(\s*"([\w-]+)"\s*,', arguments[key.end() :]))
+            if given != texts[key[1]]:
+                problems.append(
+                    f"{where}: {key[1]} čeká proměnné {sorted(texts[key[1]])},"
+                    f" dostává {sorted(given)}"
+                )
+    for key in sorted(texts.keys() - used):
+        problems.append(f"nepoužitý klíč {key}")
+
+    for problem in problems:
+        print(f"CHYBA: {problem}", file=sys.stderr)
+    if problems:
+        return 1
+    print(f"Texty prošly kontrolou ({len(texts)} klíčů, {len(languages)} jazyků).")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

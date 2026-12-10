@@ -1,3 +1,13 @@
 title: MCP Buddy
 description: Appka pro NašeApka — appka ze šablony template-rust-desktop, verze v1.
 customer: NašeApka
+artifacts: []
+agent_context:
+- agents:
+  - app-requirements-editor
+  injected_repos: []
+  allowed_domains:
+  - code.claude.com
+  - claude.com
+  - developers.openai.com
+  - learn.chatgpt.com
