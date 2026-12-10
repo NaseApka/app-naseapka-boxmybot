@@ -1,0 +1,32 @@
+' title: Seznam projektů
+' type: wireframe
+' req: ui/R1, ui/R2, ui/R4, github/R6, projects/R17
+@startsalt
+{
+{^"<b>1 · Seznam projektů</b>"
+  Kořenový adresář | "C:\Users\jana\MCP Buddy" | [Změnit]
+  Agent | <color:#27AE60>propojen</color> | [Návod k propojení]
+  --
+  Projekt A | [Detail ›]
+  Projekt B | [Detail ›]
+  Projekt C | [Detail ›]
+  Projekt D | <color:#E67E22>složka nenalezena</color> | [Připojit k jiné složce] | [Smazat data]
+  --
+  [Nastavení] | [Diagnostika]
+}
+{^"<b>2 · Zatím žádný projekt</b>"
+  Zatím tu nejsou žádné projekty.
+  Projektem se stane každá podsložka kořenového
+  adresáře. Založit ho může i agent.
+  [Vybrat adresář] | [Stáhnout z GitHubu]
+}
+{^"<b>3 · Chyba</b>"
+  <color:#C0392B><b>Kořenový adresář není dostupný</b></color>
+  Adresář: "D:\MCP Buddy"
+  Co dělat: zkontrolujte, že disk nebo
+  flash disk je připojený a složka existuje.
+  Pak vyberte adresář znovu.
+  [Vybrat jiný adresář]
+}
+}
+@endsalt

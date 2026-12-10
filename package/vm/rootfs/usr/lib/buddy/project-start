@@ -1,0 +1,13 @@
+#!/bin/sh
+# project-start <port> <user>: user, home and a network namespace with
+# nothing but loopback; then SSH for this user only on the port.
+set -e
+id "$2" >/dev/null 2>&1 || adduser -D -h "/home/$2" -s /bin/bash "$2"
+# An account without a password, not a locked one, or sshd refuses the key.
+sed -i "s/^$2:!/$2:*/" /etc/shadow
+mkdir -p "/home/$2/project" "/home/$2/tmp"
+chown "$2:$2" "/home/$2" "/home/$2/project" "/home/$2/tmp"
+chmod 700 "/home/$2"
+ip netns add "$2"
+ip netns exec "$2" ip link set lo up
+setsid ip netns exec "$2" /usr/lib/buddy/serve-port "$1" "$2" >/dev/null 2>&1 </dev/null &

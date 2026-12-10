@@ -251,6 +251,47 @@ impl Collector {
     }
 }
 
+/// `type size time name` of everything in a folder, one per line.
+pub fn list_directory(fs: &ProjectFs, path: &str) -> Result<Listing> {
+    let mut found = Collector::default();
+    for entry in fs.list(path)? {
+        let kind = match entry.kind {
+            Kind::File => "file",
+            Kind::Dir => "dir",
+            Kind::Link => "link",
+        };
+        let time = entry.modified.map_or_else(|| "-".to_owned(), timestamp);
+        found.add(&format!("{kind}\t{}\t{time}\t{}", entry.size, entry.name));
+    }
+    Ok(found.finish("use find_files with a pattern"))
+}
+
+/// `2026-12-10T09:30:00Z`
+fn timestamp(time: std::time::SystemTime) -> String {
+    let seconds = match time.duration_since(std::time::UNIX_EPOCH) {
+        Ok(d) => d.as_secs(),
+        Err(_) => return "-".to_owned(),
+    };
+    let (days, rest) = (seconds / 86_400, seconds % 86_400);
+    // Days to a date in the Gregorian calendar; the year starts in March.
+    let shifted = days + 719_468;
+    let era = shifted / 146_097;
+    let day_of_era = shifted % 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month + 2) / 5 + 1;
+    let month = if month < 10 { month + 3 } else { month - 9 };
+    let year = year_of_era + era * 400 + u64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        rest / 3_600,
+        rest / 60 % 60,
+        rest % 60
+    )
+}
+
 fn glob(pattern: &str) -> Result<GlobMatcher> {
     GlobBuilder::new(pattern)
         .literal_separator(true)
@@ -377,6 +418,14 @@ mod tests {
             FileContent::Text(t) => t,
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn time_is_a_date() {
+        let at = |s| timestamp(std::time::UNIX_EPOCH + std::time::Duration::from_secs(s));
+        assert_eq!(at(0), "1970-01-01T00:00:00Z");
+        assert_eq!(at(951_782_400), "2000-02-29T00:00:00Z");
+        assert_eq!(at(1_796_860_799), "2026-12-09T23:59:59Z");
     }
 
     #[test]

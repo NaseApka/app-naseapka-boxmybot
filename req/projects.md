@@ -45,11 +45,11 @@ Odkaz ve složce projektu (symlink, junction) appka následuje jen tehdy, když 
 @schváleno: zákazník
 
 ## R15 · omezení · konzultant
-Appka do složky projektu neukládá žádné vlastní soubory, kromě souborů potřebných pro zálohu na GitHub ([[github/R3]]). Nastavení projektu včetně výjimek domén ([[network/R6]]) a oprávnění agenta ([[network/R9]]) drží ve svých datech, kam agent nemá přístup.
+Appka do složky projektu neukládá žádné vlastní soubory, kromě gitu a `.gitignore` ([[github/R3]], [[github/R12]]). Nastavení projektu včetně výjimek domén ([[network/R6]]) a oprávnění agenta ([[network/R9]]) drží ve svých datech, kam agent nemá přístup.
 @schváleno: zákazník
 
 ## R16 · omezení · konzultant
-Agent přes appku ani příkazem v Linuxu nevytvoří, nezmění, nepřejmenuje ani nesmaže ve složce projektu ([[R3]]) soubory, podle kterých programy ve Windows samy spouštějí příkazy: nastavení agentů (`.claude`, `.mcp.json`, `.codex`, `.agents`), nastavení editorů (`.vscode`, `.idea`, `.devcontainer`) a v gitu háčky a konfiguraci (`.git/hooks`, `.git/config`). Číst je smí. Appka pokus odmítne s chybou, která vysvětlí důvod. Konfiguraci gitu potřebnou pro zálohu ([[github/R3]]) nastavuje appka sama. Uživatel může tyto soubory měnit ve Windows bez omezení. Seznam se udržuje s novými verzemi appky. Splněno, když v automatických testech selže každý pokus o zápis, včetně jiné velikosti písmen, přejmenování nadřazené složky a odkazu ([[R14]]).
+Agent přes appku ani příkazem v Linuxu nevytvoří, nezmění, nepřejmenuje ani nesmaže ve složce projektu ([[R3]]) soubory, podle kterých programy ve Windows samy spouštějí příkazy: nastavení agentů (`.claude`, `.mcp.json`, `.codex`, `.agents`), nastavení editorů (`.vscode`, `.idea`, `.devcontainer`) a v gitu háčky a konfiguraci (`.git/hooks`, `.git/config`). Číst je smí. Appka pokus odmítne s chybou, která vysvětlí důvod. Konfiguraci gitu ([[github/R3]], [[github/R12]]) nastavuje appka sama. Uživatel může tyto soubory měnit ve Windows bez omezení. Seznam se udržuje s novými verzemi appky. Splněno, když v automatických testech selže každý pokus o zápis, včetně jiné velikosti písmen, přejmenování nadřazené složky a odkazu ([[R14]]).
 @schváleno: zákazník
 
 ## R17 · funkční · konzultant

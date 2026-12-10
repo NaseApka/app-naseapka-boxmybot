@@ -38,7 +38,7 @@ rectangle "Internet" as NET #ECEFF1 {
 
 ' --- povolené toky (zelená) ---
 U -[#2E7D32,bold]-> BUDDY : 1 · vybere složku,\npovoluje domény, vkládá tajemství
-AG -[#2E7D32,bold]-> BUDDY : 2 · požadavek s tokenem a projektem\n(bez tokenu odmítnut); výsledek zpět stejnou cestou
+AG -[#2E7D32,bold]-> BUDDY : 2 · požadavek s projektem;\njen z tohoto počítače a účtu Windows,\nne po síti; výsledek zpět stejnou cestou
 BUDDY -[#2E7D32,bold]-> LINUX : 3 · spustí Linux při prvním požadavku;\npředá příkaz a tajemství projektu;\nvýstup zpět, tajemství v něm zamaskovaná
 LINUX -[#2E7D32,bold]-> BUDDY : 4 · čtení a zápis\nsouborů projektu
 BUDDY -[#2E7D32,bold]-> PROJ : 5 · jen uvnitř složky;\nsoubory, které ve Windows\nsamy spouštějí příkazy, jen ke čtení

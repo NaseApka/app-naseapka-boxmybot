@@ -11,3 +11,9 @@ agent_context:
   - claude.com
   - developers.openai.com
   - learn.chatgpt.com
+- agents:
+  - rust-desktop-implementer
+  injected_repos: []
+  allowed_domains:
+  - dl-cdn.alpinelinux.org
+  - qemu.weilnetz.de

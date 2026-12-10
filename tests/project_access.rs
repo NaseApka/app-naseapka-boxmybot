@@ -174,6 +174,8 @@ mod links {
         w.put("dir/secret", "inside");
         symlink("dir", w.web("good")).unwrap();
         symlink("../other", w.web("evil")).unwrap();
+        // Exists before the first write, which would create a folder instead.
+        symlink("dir", w.web("swap")).unwrap();
         let stop = AtomicBool::new(false);
         std::thread::scope(|s| {
             s.spawn(|| {

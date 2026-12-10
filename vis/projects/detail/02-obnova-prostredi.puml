@@ -1,0 +1,12 @@
+' title: Potvrzení obnovy prostředí
+' type: wireframe
+' req: projects/R7
+@startsalt
+{
+{^"<b>Potvrzení obnovy prostředí</b>"
+  Obnovit prostředí projektu?
+  Smaže se domov a prostředí projektu. Soubory projektu zůstanou beze změny.
+  [ Zrušit ] | [ Obnovit prostředí ]
+}
+}
+@endsalt

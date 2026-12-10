@@ -17,6 +17,18 @@ path = "src/lib.rs"
 name = "naseapka-mcp-buddy"
 path = "src/main.rs"
 
+# Connector for AI agents (SPEC.md §Místní MCP server).
+[[bin]]
+name = "naseapka-mcp-buddy-connect"
+path = "src/bin/naseapka-mcp-buddy-connect.rs"
+required-features = ["mcp"]
+
+# `make prototype`: tries Linux in the virtual machine, not in the package.
+[[bin]]
+name = "naseapka-mcp-buddy-prototype"
+path = "src/bin/naseapka-mcp-buddy-prototype.rs"
+required-features = ["vm"]
+
 [dependencies]
 eframe = "0.32"
 serde = { version = "1", features = ["derive"] }
@@ -41,8 +53,19 @@ idna = "1"
 regex = "1"
 unicode-normalization = "0.1"
 
+# MCP server in the core (SPEC.md §Místní MCP server).
+rmcp = { version = "3", optional = true, default-features = false, features = ["macros", "server", "transport-async-rw"] }
+base64 = { version = "0.23", optional = true }
+# Linux in the virtual machine (spec/runtime.md), feature `vm`. `ring`: the
+# default cryptography needs NASM to build for Windows.
+tokio = { version = "1", optional = true, features = ["io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+russh = { version = "0.66", optional = true, default-features = false, features = ["ring"] }
+russh-sftp = { version = "4", optional = true }
+rand = { version = "0.10", optional = true }
+
 [dev-dependencies]
 tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 # The core process exists only on Windows (SPEC.md §Běh na pozadí s ikonou).
 [target.'cfg(windows)'.dependencies]
@@ -53,12 +76,20 @@ png = { version = "0.18", optional = true }
 winit = { version = "0.30", optional = true, default-features = false }
 winreg = { version = "0.56", optional = true }
 widestring = { version = "1", optional = true }
+# Credential Manager (spec/entities.md).
+keyring-core = "1"
+windows-native-keyring-store = { version = "1", features = ["search"] }
+# The emulator in an AppContainer and a job (spec features/sandbox/linux.md).
+rappct = { version = "0.13", optional = true }
 # Native folder picker (spec/ui.md §První spuštění).
 rfd = { version = "0.18", default-features = false }
 
 [features]
 # An app turns capabilities on here, e.g. default = ["auto-update", "tray"].
-default = ["tray"]
+default = ["mcp"]
+# Off until the prototype passes on Windows (spec/runtime.md §Co ověřit).
+vm = ["dep:rand", "dep:rappct", "dep:russh", "dep:russh-sftp", "dep:tokio"]
+mcp = ["tray", "dep:base64", "dep:rmcp", "dep:tokio"]
 auto-update = ["dep:ureq", "dep:serde_json"]
 tray = [
     "dep:interprocess",

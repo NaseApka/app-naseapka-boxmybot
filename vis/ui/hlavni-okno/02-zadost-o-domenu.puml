@@ -1,0 +1,13 @@
+' title: Žádost agenta o doménu
+' type: wireframe
+' req: network/R12
+@startsalt
+{
+{^"<b>Agent žádá o doménu</b>"
+  Agent v projektu <b>Projekt A</b>
+  žádá o povolení domény:
+  <b>api.example.com</b>
+  [<color:#E67E22><b>Povolit</b></color>] | [<color:#E67E22><b>Zamítnout</b></color>]
+}
+}
+@endsalt

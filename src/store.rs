@@ -236,6 +236,9 @@ pub struct State {
     /// Linux users whose homes are to be removed at the next start of Linux.
     pub pending_home_removals: BTreeSet<String>,
     pub installed_packages: BTreeSet<String>,
+    /// Agents that have connected, the last one first.
+    #[cfg(feature = "mcp")]
+    pub agent_clients: Vec<crate::agents::AgentClient>,
     /// Start after sign-in was turned on once after the installation.
     pub autostart_initialized: bool,
 }
@@ -245,6 +248,23 @@ pub fn state_path() -> Result<PathBuf, String> {
     crate::paths::dir(crate::paths::Kind::LocalData)
         .map(|dir| dir.join("state.yaml"))
         .map_err(|e| e.to_string())
+}
+
+/// Changes the saved state. All writers of the core go through here, so
+/// none overwrites what another has just saved.
+pub fn change_state<T>(
+    path: &Path,
+    change: impl FnOnce(&mut State) -> Result<T, String>,
+) -> Result<T, String> {
+    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _writing = WRITING.lock().expect("state lock");
+    let mut state = State::load(path)?;
+    let before = state.clone();
+    let result = change(&mut state)?;
+    if state != before {
+        state.save(path)?;
+    }
+    Ok(result)
 }
 
 impl State {

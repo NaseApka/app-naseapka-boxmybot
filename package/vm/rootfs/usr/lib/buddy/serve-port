@@ -1,0 +1,48 @@
+#!/bin/sh
+# serve-port <port> <user>: one SSH connection after another on a serial
+# port. The core repeats "BUDDY <nonce>" until it is answered, then sends
+# "GO <nonce>"; everything else before it is a remainder of the previous
+# connection.
+port=/dev/vport$(echo /sys/class/virtio-ports/vport*p"$1" | sed 's/.*vport//')
+config=/run/buddy/sshd-$1
+cat > "$config" <<EOF
+HostKey /run/buddy/host_key
+AuthorizedKeysFile /run/buddy/client_key
+AllowUsers $2
+PermitRootLogin prohibit-password
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+StrictModes no
+PermitTTY no
+AllowAgentForwarding no
+X11Forwarding no
+AllowTcpForwarding yes
+PermitUserEnvironment no
+AcceptEnv *
+MaxSessions 100
+UseDNS no
+PrintMotd no
+EOF
+exec 3<>"$port"
+input=/run/buddy/input-$1
+[ -p "$input" ] || mkfifo -m 600 "$input"
+greeted=
+while :; do
+    # Without the other side a read ends at once.
+    read -r word nonce <&3 || { sleep 0.2; continue; }
+    case $word in
+        BUDDY)
+            [ "$nonce" = "$greeted" ] || echo "BUDDY $nonce" >&3
+            greeted=$nonce
+            ;;
+        GO)
+            [ -n "$greeted" ] && [ "$nonce" = "$greeted" ] || continue
+            greeted=
+            # A program waiting for the port in poll() sometimes is not woken
+            # by new data, so sshd gets pipes and only cat reads the port.
+            cat <&3 >"$input" &
+            /usr/sbin/sshd -i -f "$config" <"$input" 2>>"/run/buddy/sshd-$1.log" | cat >&3
+            kill $! 2>/dev/null
+            ;;
+    esac
+done

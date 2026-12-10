@@ -10,7 +10,7 @@ WINDOWS_TARGET_aarch64 := aarch64-pc-windows-gnullvm
 DIST := dist
 # More binaries in the package (SPEC.md §Další binárky): names without .exe.
 EXTRA_BINS_LINUX :=
-EXTRA_BINS_WINDOWS :=
+EXTRA_BINS_WINDOWS := naseapka-mcp-buddy-connect
 # Windows installer (SPEC.md §Instalátor pro Windows): set to 1 to build it.
 WINDOWS_INSTALLER := 1
 
@@ -20,7 +20,7 @@ $(foreach arch,$(WINDOWS_ARCHS),$(if $(WINDOWS_TARGET_$(arch)),,$(error unknown 
 LLVM_MINGW := $(abspath $(TARGET_DIR))/llvm-mingw-$(shell sed -n 's/^version="\(.*\)"/\1/p' scripts/install_llvm_mingw.sh)
 export PATH := $(PATH):$(LLVM_MINGW)/bin
 
-.PHONY: check check-unsafe fmt linux windows dist clean-dist toolchain-x86_64 toolchain-aarch64
+.PHONY: prototype check check-unsafe fmt linux windows dist clean-dist toolchain-x86_64 toolchain-aarch64
 
 # `unsafe` may be allowed only in src/win32.rs or src/win32/ (SPEC.md §Volání
 # Windows API).
@@ -84,3 +84,18 @@ dist: linux windows
 
 clean-dist:
 	rm -rf $(DIST)
+
+# Linux in the virtual machine to be tried on Windows by a person
+# (spec/runtime.md §Co ověřit prototypem jako první). Not a part of `dist`.
+PROTOTYPE := $(APP)-prototype
+VM_WORK := $(TARGET_DIR)/vm-image
+# rappct names system libraries with a capital letter; mingw on Linux has
+# them in lower case only.
+prototype: export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS = -L native=$(abspath package/vm/mingw-case)
+prototype:
+	cargo build --release --locked --features vm --bin $(PROTOTYPE) --target $(WINDOWS_TARGET_x86_64)
+	rm -rf $(DIST)/$(PROTOTYPE) && mkdir -p $(DIST)/$(PROTOTYPE)/vm
+	package/vm/build.sh $(VM_WORK) $(DIST)/$(PROTOTYPE)/vm
+	package/vm/qemu-windows.sh $(VM_WORK) $(DIST)/$(PROTOTYPE)/vm/qemu
+	cp $(TARGET_DIR)/$(WINDOWS_TARGET_x86_64)/release/$(PROTOTYPE).exe $(DIST)/$(PROTOTYPE)/
+	cd $(DIST) && rm -f $(PROTOTYPE).zip && zip -qr $(PROTOTYPE).zip $(PROTOTYPE)

@@ -18,6 +18,15 @@ Verze knihoven zamyká `Cargo.lock`. Licence, které smějí mít, určuje
 `.cargo/deny.toml` a hlídá je CI (`cargo deny check licenses`): nic, co by
 vyžadovalo zveřejnit kód appky.
 
+## Prototyp Linuxu
+
+`make prototype` sestaví `dist/naseapka-mcp-buddy-prototype.zip`: QEMU pro
+Windows, obraz Linuxu z balíčků Alpine a program, který ve Windows vyzkouší,
+co appka od Linuxu potřebuje, a zapíše výsledek do `vm/report.txt`. Do
+balíčku appky se nedostane. Obraz staví `package/vm/build.sh` na Linuxu bez
+práv správce; stahuje z `dl-cdn.alpinelinux.org` a `qemu.weilnetz.de`
+v pevných verzích s kontrolním součtem. Kód je za featurou `vm`.
+
 ## Uspořádání kódu
 
 Pravidla (co je povoleno) leží v samostatných modulech knihovny `src/` bez

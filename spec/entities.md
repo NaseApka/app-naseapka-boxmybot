@@ -26,8 +26,7 @@ Zápis YAML je atomický (dočasný soubor a přejmenování). Žádná data app
 | žádost o doménu | `DomainRequest` | výslovná žádost agenta čekající na uživatele (`network/R12`) |
 | agent řídí výjimky sám | `agent_manages_domains` | nastavení projektu (`network/R9`) |
 | tajemství projektu | `ProjectSecret` | pojmenovaná hodnota předávaná příkazům (`projects/R9`) |
-| propojení | `Connection` | jeden spárovaný klient s vlastním tokenem (`mcp/R5`) |
-| párovací kód | `pairing_code` | jednorázový kód, za který klient dostane token |
+| připojený agent | `AgentClient` | agent, který se k appce aspoň jednou připojil (`mcp/R4`) |
 | spojka | `connector` (binárka `<app-id>-connect`) | malý program, který agent spouští; předává MCP mezi agentem a jádrem |
 | jádro | `core` | trvale běžící proces s ikonou a MCP serverem |
 | okno | `window` | samostatný proces s uživatelským rozhraním |
@@ -68,7 +67,7 @@ Projekty se zjišťují z disku: projekt je každá přímá podsložka `root_di
 
 Soubor smí upravit i uživatel. Appka jeho změnu načte za běhu. Neplatný soubor nepřepíše, dál používá poslední platnou verzi a v okně ukáže chybu s řádkem; při startu bez platné verze platí jen výchozí domény a žádné výjimky.
 
-`state.yaml` u projektu: `project_id`, `path`, `linux_user`, `ports` (seřazený seznam čísel portů, `network/R1`), `blocked_domains`, `agent_originated_domains` (§DomainException), `backup` (zapnuto, repozitář, název vzdáleného repozitáře, čas posledního odeslání), `withheld_files`. Dále globálně `pending_home_removals` (linuxoví uživatelé čekající na úklid), `connections`, `installed_packages`, `github_account` (login, číselné id; bez tokenu), `autostart_initialized` (`ui.md` §Nastavení).
+`state.yaml` u projektu: `project_id`, `path`, `linux_user`, `ports` (seřazený seznam čísel portů, `network/R1`), `blocked_domains`, `agent_originated_domains` (§DomainException), `backup` (zapnuto, repozitář, název vzdáleného repozitáře, čas posledního odeslání), `withheld_files`. Dále globálně `pending_home_removals` (linuxoví uživatelé čekající na úklid), `agent_clients`, `installed_packages`, `github_account` (login, číselné id; bez tokenu), `autostart_initialized` (`ui.md` §Nastavení).
 
 ## DomainException
 
@@ -84,9 +83,9 @@ Původ výjimky: `agent_originated_domains` v `state.yaml` obsahuje vzory, jejic
 
 Jméno `[A-Z_][A-Z0-9_]*`, jedinečné v projektu; jména, kterými appka řídí prostředí (`PATH`, `HOME`, `USER`, `SHELL`, `LD_*`, `GIT_*`, `*_PROXY`, `UV_*`), odmítne. Hodnota má nejméně 4 znaky (kratší nejde bezpečně maskovat) a nejvýš 2 560 bajtů v UTF-8, což je limit jedné položky úložiště pověření Windows; ukládá se jako bajty UTF-8, ne jako text UTF-16, který by limit zmenšil na polovinu. Delší hodnotu okno odmítne s vysvětlením, že je příliš dlouhá, a nic neuloží; na více položek se nedělí. Jména i hodnoty jsou v úložišti pověření; po uložení se hodnota už nezobrazí, jde jen nahradit nebo smazat.
 
-## Connection
+## AgentClient
 
-`id` (náhodné), `kind` (`claude_desktop`, `codex`), `created_at`, `last_seen_at`, jméno a verze klienta z MCP `initialize`. Token je jen v úložišti pověření.
+`name` (klíč) a `version` z MCP `initialize`, `last_seen_at`. Drží se 10 naposledy připojených.
 
 ## Životní cyklus vztahů projektu
 

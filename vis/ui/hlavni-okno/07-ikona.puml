@@ -1,0 +1,11 @@
+' title: Ikona v oznamovací oblasti
+' type: wireframe
+' req: ui/R6
+@startsalt
+{
+{^"<b>Ikona v oznamovací oblasti</b>"
+  [Otevřít okno]
+  [Vypnout Linux]
+}
+}
+@endsalt

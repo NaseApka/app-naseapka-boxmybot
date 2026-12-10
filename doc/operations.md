@@ -1,66 +1,85 @@
-<!-- KOSTRA: tenhle dokument ještě nikdo nevyplnil; implementátor appky tuhle značku odstraní -->
-<!--
-Tenhle dokument je určený zákazníkovi, ne nám. Píše ho implementátor appky
-ze specifikace a deklarací appky (architecture.md §Provozní dokumentace appky);
-ručně se do něj nedopisuje. Fakta se neopisují — mají zdroj v deklaracích.
--->
 # MCP Buddy — provoz
 
-Desktopová appka s oknem pro Linux a Windows. Běží na stroji uživatele, ne na
-serveru.
+Desktopová appka pro Windows. Běží na počítači uživatele, ne na serveru.
+Linuxový balíček slouží jen vývoji a testům.
+
+Appka je ve vývoji. Zatím umí vybrat složku pro projekty, ukázat jejich seznam
+a běžet na pozadí s ikonou. Návod k propojení s agentem, Linux pro příkazy ani
+záloha na GitHub v ní ještě nejsou. Tenhle dokument popisuje současný stav.
 
 ## Instalace
-
-Appka se předává jako archiv s binárkou:
-
-- Windows: instalátor `naseapka-mcp-buddy-<verze>-x86_64-windows-setup.exe`,
-  nebo `naseapka-mcp-buddy-<verze>-x86_64-windows.zip`
-- Linux: `naseapka-mcp-buddy-<verze>-x86_64-linux.tar.gz`
-
-Archiv se rozbalí kamkoli a binárka spustí; instalátor appku nainstaluje
-pro aktuálního uživatele bez práv správce. Verzi ukáže okno „O aplikaci“
-nebo `naseapka-mcp-buddy --version`.
 
 Appka potřebuje Windows 10 (sestavení 17763 a novější) nebo 11, procesor
 x86-64 se 4 jádry a 8 GB paměti. Instalátor vyjmenuje, co počítač nesplňuje,
 a nechá na uživateli, zda pokračovat.
 
-Po instalaci se appka spouští po přihlášení na pozadí jako ikona v oznamovací
-oblasti; vypíná se to v okně Nastavení. Zavřením okna appka neskončí, ukončí ji
-položka „Ukončit“ v nabídce ikony.
+- Instalátor `naseapka-mcp-buddy-<verze>-x86_64-windows-setup.exe` nainstaluje
+  appku pro aktuálního uživatele bez práv správce do
+  `%LOCALAPPDATA%\Programs\naseapka-mcp-buddy\`.
+- Archiv `naseapka-mcp-buddy-<verze>-x86_64-windows.zip` stačí rozbalit
+  a spustit `naseapka-mcp-buddy.exe`.
 
-_Jak se k uživateli soubor dostane a jak se aktualizuje (ručně, nebo
-automaticky, pokud ji appka má)._
+Programy nejsou digitálně podepsané, postup při varování Windows je
+v `README.md`. Verzi ukáže okno „O aplikaci“.
+
+## Běh na pozadí
+
+Appka běží jako ikona v oznamovací oblasti. Zavřením okna neskončí, ukončí ji
+položka „Ukončit“ v nabídce ikony. Při prvním startu po instalaci si zapne
+spouštění po přihlášení; uživatel ho vypne v okně Nastavení.
+
+## Nová verze
+
+Appka se sama neaktualizuje. Novější instalátor se spustí přes nainstalovanou
+verzi: běžící appku ukončí a vymění, nastavení a data nechá být.
+
+## Odinstalace
+
+Odinstaluje se v nastavení Windows mezi nainstalovanými aplikacemi. Nastavení
+a data zůstanou, pokud uživatel nezaškrtne „Smazat i moje data a nastavení“.
+Spouštění po
+přihlášení se zruší vždy. Složka s projekty se nemaže nikdy.
 
 ## Kde má appka svoje
 
-Nastavení, data, místní data a cache leží v uživatelských adresářích, ne vedle binárky:
-na Windows `%APPDATA%\naseapka\naseapka-mcp-buddy\` (nastavení a data) a
-`%LOCALAPPDATA%\naseapka\naseapka-mcp-buddy\` (místní data a cache), na Linuxu
-`$XDG_CONFIG_HOME/naseapka-mcp-buddy/`, `$XDG_DATA_HOME/naseapka-mcp-buddy/` a
-`$XDG_CACHE_HOME/naseapka-mcp-buddy/`. Odinstalace je ponechá.
+| Co | Kde ve Windows |
+|---|---|
+| `settings.yaml`: složka pro projekty, vzhled a další volby | `%APPDATA%\naseapka\naseapka-mcp-buddy\config\` |
+| `state.yaml`: vnitřní stav appky na tomto počítači | `%LOCALAPPDATA%\naseapka\naseapka-mcp-buddy\data\` |
+| pomocné soubory běžící appky, jdou kdykoli vytvořit znovu | `%LOCALAPPDATA%\naseapka\naseapka-mcp-buddy\cache\` |
+| spouštění po přihlášení | registr, `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
 
-_Co v nich appka drží; u místních dat i jak velká mohou být a zda se zálohují._
+Soubory projektů jsou jen ve složce, kterou uživatel vybral. Appka si do ní
+nic svého neukládá. Git a výchozí `.gitignore` v ní založí jen na žádost
+agenta. Soubory appky mají řádově kilobajty.
 
 ## Přístupové údaje
 
-_Které jsou potřeba, k čemu a **kde se každý získá**. Hodnoty tady nikdy
-nejsou._
+Appka zatím žádné nepotřebuje a žádné neukládá.
 
 ## Co appka volá ven
 
-_Které cizí služby a proč._
+Nic. Odkaz na web NašíApky v okně „O aplikaci“ otevře až uživatel ve svém
+prohlížeči.
 
 ## Zálohy
 
-_Co z adresářů výš má smysl zálohovat a jak se to vrací zpátky._
+Appka sama nic nezálohuje. Zálohovat má smysl složku s projekty a případně
+`settings.yaml`. Nastavení se obnoví tak, že se appka ukončí a soubor se vrátí
+na původní místo. Bez něj appka jen znovu nabídne výběr složky. `state.yaml`
+patří k jednomu počítači a na jiný se nepřenáší.
+
+Poškozený `settings.yaml` appka nepřepíše, nespustí se s ním a řekne to
+v okénku s chybou. Pomůže soubor opravit, nebo smazat a složku vybrat znovu.
 
 ## Známé limity
 
+- Appka nerozlišuje programy téhož uživatele Windows: připojit se a pracovat
+  s projekty smí každý program, který přihlášený uživatel spustí. Po síti ani
+  z jiného účtu se připojit nejde.
 - Instalátor počítá logické procesory, takže dvoujádrový procesor se čtyřmi
   vlákny neohlásí.
-- Ve složce projektu nejde z Linuxu vytvořit odkaz (symlink), jen v domově.
 - Upozornění appky se zobrazují pod odesílatelem „Windows PowerShell“.
 - Zákaz spouštění ve Správci úloh Windows appka nevidí.
-
-_Co appka vědomě neumí. Známý limit není vada, pokud je pojmenovaný._
+- Složka pro projekty nesmí být na síti ani obsahovat soubory appky, tedy ani
+  celá domovská složka uživatele.

@@ -1,0 +1,21 @@
+' title: Připojení agenta
+' type: wireframe
+' req: mcp/R4, ui/R4
+@startsalt
+{
+{^"<b>1 · Čekání na připojení agenta</b>"
+  Čekám, až se agent připojí…
+  "<color:#9e9e9e>░░░░░░░░░░░░░░░░░░░░░░░░░░░░</color>"
+}
+{^"<b>2 · Agent připojen</b>"
+  "<color:#2e7d32><b>Agent je připojen.</b></color>"
+  "<color:#9e9e9e>░░░░░░░░░░░░░░░░░░░░░░░░</color>"
+}
+{^"<b>3 · Agent se nepřipojil</b>"
+  "<color:#c62828><b>Agent se nepřipojil.</b></color>"
+  Co udělat: podle návodu zkontrolujte nastavení v agentovi
+  a zkuste to znovu.
+  [Zkusit znovu]
+}
+}
+@endsalt

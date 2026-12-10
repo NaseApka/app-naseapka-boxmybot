@@ -8,8 +8,9 @@ Stránku v běžném prohlížeči otevírá jen uživatel tlačítkem Otevřít
 
 - První zpřístupnění přidělí projektu nejnižší číslo od 6020, které nemá žádný projekt a je zrovna volné. Uloží se natrvalo.
 - Další souběžný server dostane nejnižší právě nepoužité číslo z uložených čísel projektu, jinak se přidělí a zapamatuje nové.
-- Opakované zpřístupnění téhož portu Linuxu vrátí stejnou adresu.
-- Je-li číslo projektu ve Windows obsazené jiným programem, použije se dočasné volné mimo přidělená čísla; odpověď i okno to řeknou. Uložené číslo se nemění.
+- Opakované zpřístupnění téhož portu Linuxu vrátí stejnou adresu. Jen běží-li na dočasném čísle a stálé se mezitím uvolnilo, přejde na stálé a dočasná adresa skončí.
+- Je-li číslo projektu ve Windows obsazené jiným programem, použije se dočasné volné mimo přidělená čísla; odpověď to řekne. Uložené číslo se nemění a další zpřístupnění ho zkusí znovu.
+- Detail projektu u dočasné adresy ukáže, že stálý port je obsazený, a jde-li to zjistit bez správce, i název programu: „Stálý port 6020 je obsazený programem priklad.exe. Web je dočasně na jiné adrese.“ Jinak název vynechá.
 
 Zpřístupnění končí vypnutím v okně, zastavením příkazu, který na portu naslouchal, nebo vypnutím Linuxu. Po novém spuštění serveru ho agent zpřístupní znovu a adresa je stejná.
 
@@ -19,4 +20,5 @@ Zpřístupnění končí vypnutím v okně, zastavením příkazu, který na por
 2. Dva projekty se serverem na stejném portu Linuxu mají dvě funkční adresy (`mcp/R9`).
 3. Z jiného zařízení v síti se server neotevře a dotaz Windows Firewallu se neobjeví (`network/R13`).
 4. Žádný nástroj MCP neotevře běžný prohlížeč (`network/R14`).
-5. Port bez serveru vrátí chybu, ne adresu.
+5. S obsazeným stálým portem server běží na dočasné adrese a detail ukáže, který program port drží; po uvolnění vrátí další zpřístupnění stálou adresu (`network/R1`).
+6. Port bez serveru vrátí chybu, ne adresu.

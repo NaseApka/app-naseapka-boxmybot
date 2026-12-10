@@ -26,6 +26,8 @@ Agent je smí číst, ne vytvořit, změnit, přejmenovat ani smazat. Porovnáv�
 
 Odmítne se i přejmenování nebo smazání složky, která chráněnou cestu obsahuje, a přejmenování, kterým by vznikla. Chyba řekne, která cesta je chráněná a že ji může změnit jen uživatel ve Windows. Seznam je v kódu na jednom místě a vychází s novou verzí appky.
 
+Založit repozitář ve složce projektu proto z Linuxu nejde: `git init`, `git clone` i `git submodule add` a `update --init` do ní skončí chybou. Git v projektu zakládá jádro na žádost agenta nebo při zapnutí zálohy (`features/github/backup.md`), případně uživatel ve Windows. V domově a `~/tmp` tyto příkazy fungují (`github/R13`).
+
 ## Změny provedené ve Windows (`projects/R12`)
 
 Dokud projekt používá Linux, jádro sleduje jeho složku (oznámení od Windows, ne opakované procházení).
@@ -40,4 +42,4 @@ Dokud projekt používá Linux, jádro sleduje jeho složku (oznámení od Windo
 2. Každý zápis do chráněné cesty selže, i s jinou velikostí písmen, krátkým názvem, přes přejmenování nadřazené složky, odkaz a holý repozitář; čtení projde (`projects/R16`).
 3. `README.md` vedle `readme.md` nevznikne a původní obsah zůstane (`projects/R13`).
 4. Uložení souboru ve Windows zaznamená `inotifywait` i vývojový server v Linuxu do 1 s; 10 000 změn najednou se zaznamená všech (`projects/R12`). Soubor vytvořený, smazaný a přejmenovaný ve Windows je do 1 s vidět ve výpisu a zaznamená ho Vite; po restartu jiného sledujícího programu odpovídá stav skutečnosti.
-5. Appka po použití projektu v jeho složce nezanechá žádný vlastní soubor (`projects/R15`).
+5. Appka po použití projektu v jeho složce nezanechá žádný vlastní soubor kromě gitu a `.gitignore`, pokud se git zakládal (`projects/R15`).

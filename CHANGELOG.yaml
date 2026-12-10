@@ -10,3 +10,6 @@
 - type: novinka
   title: Nastavení vzhledu
   text: V Nastavení si zvolíte světlý nebo tmavý vzhled, nebo vzhled podle systému.
+- type: novinka
+  title: Přehled připojených agentů
+  text: Hlavní okno ukazuje, kteří agenti se k appce připojili a kdy to bylo naposledy.

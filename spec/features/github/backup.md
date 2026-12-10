@@ -1,4 +1,4 @@
-# Záloha na GitHub
+# Git a záloha na GitHub
 
 ## Připojení účtu (`github/R2`)
 
@@ -6,12 +6,18 @@ Přihlášení v prohlížeči postupem GitHubu pro zařízení (device flow): o
 
 Odpojení token smaže; projekty a repozitáře zůstanou, odesílání hlásí, že GitHub není připojený. Appka uvede odkaz, kde jde oprávnění zrušit i na GitHubu. Neplatný token se projeví výzvou k novému připojení.
 
+## Git bez zálohy (`github/R12`)
+
+`init_git` funguje bez účtu GitHub i bez spuštěného Linuxu. Jádro založí prázdný repozitář s větví `main` a výchozí `.gitignore` podle kroků 2 a 3 níže, ale bez vzdáleného repozitáře. Verzi neukládá a nic neodesílá, to dělá agent příkazy `git`. Má-li projekt `.git` (složku i soubor), nezmění se v něm nic a nástroj vrátí `already_exists`.
+
+Detail projektu dál ukazuje, že projekt zálohovaný není. Pozdější zapnutí zálohy je zapnutí projektu s vlastním gitem.
+
 ## Zapnutí zálohy (`github/R3`)
 
 Z detailu projektu nebo `enable_backup`. Bez připojeného účtu skončí návodem připojit ho v okně. Projekt bez vlastního gitu se zapne hned, i na žádost agenta. Kroky (každý jde bezpečně zopakovat):
 
 1. Založit **soukromý** repozitář podle názvu projektu převedeného na povolené znaky; existuje-li název na účtu, přidat číslo. Existující repozitář se nikdy nepoužije bez uživatele.
-2. Chybí-li `.git`, jádro založí ve složce projektu prázdný repozitář s větví `main`, vzdáleným `origin` (běžná adresa `https://github.com/…`) a jejím sledováním. Zapisuje přímo, protože `.git/config` je pro Linux chráněný (`projects/R16`).
+2. Chybí-li `.git` (nebo je to jen neúplný zbytek po nezdařeném `git init`, tedy složka bez `HEAD`, objektů i větví), jádro založí ve složce projektu prázdný repozitář s větví `main`, vzdáleným `origin` (běžná adresa `https://github.com/…`) a jejím sledováním. Zapisuje přímo, protože `.git/config` je pro Linux chráněný (`projects/R16`).
 3. Chybí-li `.gitignore`, vytvořit výchozí: `.env*` (kromě `.env.example`), `*.pem`, `*.key`, `*.pfx`, `id_rsa*`, `credentials*.json`, `node_modules/`, `.venv/`, `venv/`, `__pycache__/`, `dist/`, `build/`, `tmp/`, `*.log`, `.DS_Store`, `Thumbs.db`.
 4. V Linuxu pod uživatelem projektu uložit první verzi a odeslat ji.
 
@@ -38,16 +44,16 @@ V detailu projektu. Kopie v Linuxu pak odeslání odmítne s textem, že zálohu
 
 Příkazy `git` projektu nemluví s GitHubem přímo a v Linuxu nikdy není token:
 
-1. Konfigurace gitu spravovaná appkou (mimo složku projektu a domov, jen pro čtení) přesměruje adresu zálohy projektu na kopii repozitáře v Linuxu, kterou vlastní služební uživatel `gitsvc`. Tatáž konfigurace nastavuje autora, `core.fileMode=false` a `core.symlinks=false`.
+1. Konfigurace gitu spravovaná appkou (mimo složku projektu a domov, jen pro čtení) přesměruje adresu zálohy projektu na kopii repozitáře v Linuxu, kterou vlastní služební uživatel `gitsvc`. Jiných adres se přesměrování netýká. Tatáž konfigurace nastavuje autora a jen pro repozitář v `~/project` také `core.fileMode=false` a `core.symlinks=false`; v domově odkazy a práva fungují běžně. Platí i pro projekt bez zálohy, jen bez přesměrování.
 2. Kopie má standardní volby gitu `receive.denyDeletes`, `receive.denyNonFastForwards` a `receive.fsckObjects`. Smazání větve a přepsání historie tak odmítne sám git (`github/R7`).
 3. Před stažením se kopie aktualizuje z GitHubu; při odeslání se přijaté změny v háčku kopie odešlou na GitHub, vždy bez vynucení, a příkaz uspěje jen tehdy, když uspělo i odeslání. Chyba GitHubu (např. soubor nad 100 MB) se ukáže agentovi.
 4. Spojení `gitsvc` vede do jádra. To propustí jen protokol gitu k repozitáři projektu, přidá přihlášení a spojí se s GitHubem.
 
-Na jiné repozitáře se přihlášení nikdy nepoužije. Git LFS se nepodporuje. Uživatel může ve Windows používat vlastní git beze změny.
+Na jiné repozitáře se přihlášení nikdy nepoužije. Cizí veřejné repozitáře stahuje git přímo přes proxy projektu bez přihlášení, jen z povolené domény (`github/R13`, `features/network/domains.md`); místo dotazu na přihlášení skončí hned chybou. Git LFS se nepodporuje. Uživatel může ve Windows používat vlastní git beze změny.
 
 ## Autor (`github/R8`)
 
-Jméno z účtu (jinak login), adresa `<id>+<login>@users.noreply.github.com`. Bez podpisu verzí.
+Jméno z účtu (jinak login), adresa `<id>+<login>@users.noreply.github.com`. Bez připojeného účtu jméno `MCP Buddy user` a adresa `user@mcp-buddy.invalid` (`github/R12`). Po připojení nebo odpojení účtu platí nový autor pro další verze, starší se nepřepisují. Bez podpisu verzí.
 
 ## Stav zálohy (`github/R5`, `github/R9`)
 
@@ -79,4 +85,6 @@ Neprojde-li bod 3 v prototypu, stažení změn skončí srozumitelnou chybou bez
 6. Projekt s vlastním gitem se na žádost agenta bez potvrzení neodešle; u veřejného `origin` vznikne nový soukromý repozitář a `origin` zůstane (`github/R10`).
 7. Mělce stažená historie zálohu nezapne, uvede důvod a na GitHubu nic nevznikne (`github/R10`).
 8. Po vypnutí zálohy `git push` nic neodešle a agent ji sám nezapne (`github/R9`).
-9. Repozitář je soukromý a verze nesou adresu `noreply` (`github/R3`, `github/R8`).
+9. Bez účtu GitHub `init_git` založí git, agent uloží verzi a nic se neodešle; druhé volání ani volání nad existujícím gitem nic nezmění. Po pozdějším zapnutí zálohy je na GitHubu celá historie (`github/R12`, `github/R10`).
+10. `git clone` veřejného repozitáře do domova projde jen s povolenou doménou a bez přihlášení; soukromý repozitář připojeného účtu se tak stáhnout nedá a `git clone` do `~/project` selže (`github/R13`, `github/R7`).
+11. Repozitář je soukromý a verze nesou adresu `noreply` (`github/R3`, `github/R8`).

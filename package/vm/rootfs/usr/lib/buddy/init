@@ -1,0 +1,29 @@
+#!/bin/sh
+# Process 1. The core starts everything else through the control connection.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t tmpfs -o mode=1777 tmp /tmp
+mount -t tmpfs -o mode=755 run /run
+mkdir -p /dev/pts /dev/shm /run/buddy /run/sshd /var/empty
+mount -t devpts devpts /dev/pts
+mount -t tmpfs -o mode=1777 shm /dev/shm
+chmod 666 /dev/fuse
+ip link set lo up
+hostname buddy
+for m in ext4 dm-crypt; do modprobe "$m" || echo "BUDDY-FAIL module $m"; done
+
+fw=/sys/firmware/qemu_fw_cfg/by_name/opt/buddy
+(umask 077; cat $fw/host_key/raw > /run/buddy/host_key)
+cat $fw/client_key/raw > /run/buddy/client_key || { echo "BUDDY-FAIL keys"; poweroff -f; }
+
+if [ -b /dev/vdb ]; then
+    blkid /dev/vdb | grep -q ext4 || mkfs.ext4 -q -E discard,lazy_itable_init=1 /dev/vdb
+    mount -o discard,noatime /dev/vdb /home || { echo "BUDDY-FAIL data disk"; poweroff -f; }
+fi
+
+/usr/lib/buddy/serve-port 1 root &
+echo "BUDDY-READY"
+# Reaps orphans of finished commands.
+trap 'sync; umount /home; poweroff -f' TERM
+while :; do wait; sleep 1 & wait $!; done

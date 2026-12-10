@@ -27,8 +27,8 @@ Agentovi stačí povolit jen MCP Buddy; přístup k celému počítači nepotře
 - **Tajemství projektu** — pojmenovaná hodnota (např. heslo ke službě), kterou
   dostávají příkazy projektu. Agent zná jen její jméno a ve výstupu příkazů je
   nahrazená hvězdičkami.
-- **Propojení** — spárování appky s jedním agentem. Bez něj appka žádný
-  požadavek nepřijme.
+- **Připojený agent** — agent, který se k appce aspoň jednou připojil. Připojit
+  se smí jen programy, které na tomto počítači spustil přihlášený uživatel.
 - **Zpřístupněný server** — webový server spuštěný v Linuxu, který jde otevřít
   v prohlížeči na tomto počítači.
 - **Záloha projektu** — vazba projektu na soukromý repozitář na GitHubu.
@@ -43,7 +43,7 @@ Agentovi stačí povolit jen MCP Buddy; přístup k celému počítači nepotře
 
 Projekt je základ všeho ostatního: výjimky domén, tajemství, domov v Linuxu,
 zpřístupněné servery i záloha patří vždy jednomu projektu a v jiném neplatí.
-Společný všem projektům je Linux, výchozí seznam domén, propojení s agenty
+Společný všem projektům je Linux, výchozí seznam domén, připojení agenti
 a připojený účet GitHub.
 
 Data projektu patří ke složce na konkrétním místě, ne k jejímu názvu.

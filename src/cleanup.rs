@@ -11,6 +11,7 @@ pub fn run(delete_data: bool) -> Result<(), String> {
     #[cfg(all(windows, feature = "tray"))]
     {
         crate::autostart::system::set(false)?;
+        crate::vault::open()?.clear()?;
         crate::autostart::forget_initialized(&crate::store::state_path()?)?;
     }
     Ok(())

@@ -5,6 +5,8 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 
+#[cfg(feature = "mcp")]
+use crate::agents::{self, AgentClient};
 use crate::backend::{Backend, Running};
 use crate::changelog::{self, Entry};
 use crate::i18n::{self, tr, tr_args};
@@ -19,6 +21,8 @@ const REFRESH: Duration = Duration::from_secs(2);
 struct Projects {
     read_at: Instant,
     names: Result<Vec<String>, RootProblem>,
+    #[cfg(feature = "mcp")]
+    agents: Result<Vec<AgentClient>, String>,
 }
 
 pub struct App {
@@ -218,6 +222,32 @@ impl App {
     }
 }
 
+/// Who has connected and when (`ui/R1`).
+#[cfg(feature = "mcp")]
+fn show_agents(ui: &mut egui::Ui, agents: &Result<Vec<AgentClient>, String>, now: u64) {
+    ui.heading(tr("agents"));
+    match agents {
+        Err(e) => {
+            ui.colored_label(ui.visuals().error_fg_color, e);
+        }
+        Ok(agents) => {
+            if agents.is_empty() {
+                ui.label(tr("agents-empty"));
+            }
+            for agent in agents {
+                ui.label(tr_args(
+                    "agent-seen",
+                    &[
+                        ("name", agent.display_name().into()),
+                        ("when", agents::ago(agent.last_seen_at, now).into()),
+                    ],
+                ));
+            }
+        }
+    }
+    ui.separator();
+}
+
 /// Opens the folder in the file manager.
 fn open_folder(folder: &Path) -> std::io::Result<()> {
     let program = if cfg!(windows) {
@@ -341,6 +371,8 @@ impl App {
             self.projects = Some(Projects {
                 read_at: Instant::now(),
                 names: root_choice::projects(root),
+                #[cfg(feature = "mcp")]
+                agents: agents::load(),
             });
         }
         ui.ctx().request_repaint_after(REFRESH);
@@ -348,6 +380,8 @@ impl App {
             return;
         };
         let (mut retry, mut choose, mut open) = (false, false, false);
+        #[cfg(feature = "mcp")]
+        show_agents(ui, &projects.agents, agents::now());
         ui.label(tr("root-label"));
         ui.strong(root.display().to_string());
         match &projects.names {
@@ -515,6 +549,32 @@ mod tests {
         let texts = draw(&ctx, &mut app);
         assert!(texts.contains(&tr("core-lost")));
         assert!(!texts.contains(&tr("root-use")));
+    }
+
+    #[cfg(feature = "mcp")]
+    #[test]
+    fn connected_agents_are_shown_with_the_time() {
+        let ctx = egui::Context::default();
+        let mut agent = AgentClient::new("claude-ai", "1");
+        agent.last_seen_at = 1_000;
+        let mut texts = String::new();
+        for agents in [Ok(vec![agent]), Ok(Vec::new()), Err("broken".to_owned())] {
+            let output = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| show_agents(ui, &agents, 1_300));
+            });
+            output
+                .shapes
+                .iter()
+                .for_each(|s| collect(&s.shape, &mut texts));
+        }
+        for expected in [
+            "Claude",
+            &tr_args("ago-minutes", &[("count", 5.into())]),
+            &tr("agents-empty"),
+            "broken",
+        ] {
+            assert!(texts.contains(expected), "{expected} is missing in {texts}");
+        }
     }
 
     fn app_with_root(root: &Path) -> (egui::Context, App) {

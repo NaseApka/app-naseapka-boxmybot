@@ -13,7 +13,7 @@ Appka se zatím vydává nepodepsaná a varování Windows jsou přijatelná ([[
 Appka sama zjistí, že je k dispozici nová verze, upozorní uživatele ([[ui/R6]]) a na jeho potvrzení se aktualizuje bez ruční instalace. Splněno, když po vydání nové verze stačí uživateli jedno potvrzení.
 
 ## R5 · kvalitativní · konzultant
-Aktualizace ([[R4]]) nesmaže ani nepoškodí nastavení appky, výjimky domén ([[network/R6]]) ani data projektů ([[projects/R3]]).
+Aktualizace ([[R4]]) nesmaže ani nepoškodí nastavení appky, výjimky domén ([[network/R6]]) ani data projektů ([[projects/R3]]). Agent propojený před aktualizací ([[mcp/R3]]) funguje po ní dál bez nového propojení; nejvýš je potřeba agentní aplikaci restartovat. Nejde-li starší propojení výjimečně použít, uživatel i agent dostanou srozumitelnou zprávu, jak ho obnovit.
 
 ## R6 · omezení · zákazník
 Balíček appky u přibaleného emulátoru QEMU ([[sandbox/R1]]) uvádí jeho verzi a odkud pochází (adresu, ze které je sestavení převzaté) a odkaz na oficiální zdrojový kód QEMU (jeho zrcadlo na GitHubu). Vlastní kopii zdrojového kódu QEMU appka nezpřístupňuje.
@@ -34,4 +34,8 @@ Když se některá část appky nespustí a příčinou je pravděpodobně antiv
 
 ## R11 · funkční · konzultant
 Minimální požadavky na počítač ([[R1]], [[R8]]) jsou uvedené v návodu ke stažení. Instalátor je ověří a srozumitelně řekne, co počítač nesplňuje.
+@schváleno: zákazník
+
+## R13 · funkční · konzultant
+Odinstalace ukončí appku i její Linux ([[sandbox/R1]]) a vždy odstraní program, spouštění po přihlášení a přihlašovací údaje uložené appkou, včetně připojení GitHubu ([[github/R2]]) a tajemství projektů ([[projects/R10]]). Nastavení, Linux a domovy projektů ([[projects/R6]]) smaže, jen když to uživatel v odinstalátoru zaškrtne; vidí u toho, kolik místa zabírají. Složky projektů s uživatelovými soubory ([[projects/R1]]) ani zálohy na GitHubu ([[github/R3]]) odinstalace nikdy nesmaže. Propojení nastavené v agentní aplikaci si uživatel odebere sám, odinstalátor mu to připomene.
 @schváleno: zákazník

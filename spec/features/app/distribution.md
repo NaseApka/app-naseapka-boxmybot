@@ -20,17 +20,18 @@ Windows 10 (sestavení 17763 a novější) nebo 11, x86-64, 8 GB paměti, 4 jád
 
 Nad rámec šablony: potvrzení upozorní na běžící příkazy na pozadí; Linux a Chromium se ukončí podle `runtime.md` §Ukončení. Po spuštění nové verze se propojení agentů obnoví. Formát `settings.yaml`, `projects.yaml`, `state.yaml` a datového disku nová verze převede; před převodem souborů uloží jejich kopii. Při neúspěchu převodu se appka nespustí nad poškozenými daty a chybu vysvětlí.
 
-## Odinstalace
+## Odinstalace (`platform/R13`)
 
-Úklid appky (`cleanup::run`) nad rámec šablony:
+Úklid appky (`cleanup::run`) nad rámec šablony provede **vždy**, bez ohledu na volbu „Smazat i moje data a nastavení“:
 
-| Co | Kdy |
-|---|---|
-| profil AppContaineru | vždy |
-| `autostart_initialized` v `state.yaml` | vždy, aby nová instalace spouštění po přihlášení zase zapnula |
-| všechny položky appky v úložišti pověření (tokeny, tajemství, GitHub) | jen s volbou „Smazat i moje data“ |
+- smaže všechny položky appky v úložišti pověření: připojení GitHubu, tajemství projektů. Hledá je podle společné předpony názvu, ne podle `state.yaml`, aby nezbyly ani při poškozeném stavu;
+- ukončí procesy spuštěné přesně z kopie spojky pro Codex (i z přejmenované staré) a kopii smaže;
+- smaže profil AppContaineru;
+- v `state.yaml`, pokud zůstává, vymaže `github_account` a `autostart_initialized` (nová instalace tak spouštění po přihlášení zase zapne). Poškozený nebo chybějící soubor úklidu nebrání.
 
-Disky Linuxu maže s daty odinstalátor šablony. Kořenový adresář s projekty se nemaže nikdy. Nastavení agentů appka nemění (`mcp/R2`); odinstalace proto nechá propojení v Claude a Codexu a návod ke stažení popíše, jak ho odebrat.
+Nastavení, disky Linuxu a domovy maže odinstalátor šablony jen s volbou a ukazuje jejich velikost. Složky projektů ani repozitáře na GitHubu se nemažou nikdy. Po nové instalaci se zachovanými daty fungují domovy, výjimky i nastavení; agenta, GitHub a tajemství uživatel zadá znovu.
+
+Nastavení agentů appka nemění (`mcp/R2`). Odinstalátor proto na konci připomene, že propojení v Claude (rozšíření MCP Buddy) a Codexu (část `mcp_servers` v `config.toml`) si uživatel odebere sám; postup je i v návodu ke stažení. Bezpečné nastavení agentů doporučí ponechat.
 
 ## Podpis a SmartScreen (`platform/R3`, `platform/R7`)
 
@@ -54,5 +55,6 @@ Obsah: kde vzít instalátor, k čemu appka je, požadavky na počítač, návod
 2. Po instalaci nové verze přes starou nastavení, výjimky, propojení, domovy i tajemství zůstanou (`platform/R5`). Jedno potvrzení v appce se ověří, až bude určen zdroj aktualizací (`platform/R4`).
 3. Na počítači s 8 GB a 4 jádry platí limity paměti (`platform/R8`).
 4. Aktualizace i odinstalace projdou při běžícím Linuxu a připojeném agentovi (`platform/R4`).
-5. Odinstalace bez smazání dat a nová instalace zachovají propojení, domovy i tajemství; se smazáním dat nezůstane žádná položka appky v úložišti pověření ani v místních datech.
-6. Smazaný soubor QEMU vede k hlášce s textem pro AI, ne k obecné chybě (`platform/R10`).
+5. Po odinstalaci, s volbou i bez ní, není v úložišti pověření žádná položka appky, neběží žádný její proces včetně spojky pro Codex a neexistuje její spouštění po přihlášení (`platform/R13`).
+6. Odinstalace bez smazání dat a nová instalace zachovají nastavení a domovy; se smazáním dat nezůstane nic v adresářích appky. Složky projektů jsou v obou případech beze změny (`platform/R13`).
+7. Smazaný soubor QEMU vede k hlášce s textem pro AI, ne k obecné chybě (`platform/R10`).

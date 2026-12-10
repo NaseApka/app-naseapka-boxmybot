@@ -1,0 +1,12 @@
+' title: Volba agenta
+' type: wireframe
+' req: ui/R1, mcp/R3
+@startsalt
+{
+{^"<b>Volba agenta</b>"
+  ( ) Claude Desktop
+  ( ) ChatGPT / Codex
+  [Pokračovat]
+}
+}
+@endsalt

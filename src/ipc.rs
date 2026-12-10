@@ -36,7 +36,18 @@ pub enum Message {
     InstallUpdate,
     /// First closing of the window: tell the user the app keeps running.
     CloseHint,
+    /// A connector introduces itself; after `ConnectorAccepted` the pipe
+    /// carries MCP messages (SPEC.md §Místní MCP server). Connectors may be
+    /// older than the core: the three messages must not change.
+    ConnectorHello {
+        version: String,
+        protocol: u32,
+    },
     // --- from the core ---
+    ConnectorAccepted,
+    ConnectorRejected {
+        reason: String,
+    },
     /// Answer to `Open` and `WindowReady`.
     Accepted,
     /// Answer to `WindowReady` when another window is already open.
@@ -102,7 +113,20 @@ pub type ConnId = u64;
 pub enum ConnEvent {
     Opened(Sender),
     Message(Message),
+    /// The connection now belongs to the MCP server; `Closed` follows.
+    #[cfg(feature = "mcp")]
+    Connector(Connector),
     Closed,
+}
+
+/// Connection of a connector that waits for an answer.
+#[cfg(feature = "mcp")]
+#[derive(Debug)]
+pub struct Connector {
+    pub sender: Sender,
+    pub receiver: Receiver,
+    pub version: String,
+    pub protocol: u32,
 }
 
 /// Sending side of a connection, usable from any thread.
@@ -115,16 +139,22 @@ pub struct Sender {
 
 impl Sender {
     pub fn send(&self, message: &Message) -> io::Result<()> {
-        let mut line = serde_json::to_vec(message)?;
-        line.push(b'\n');
+        self.send_line(&serde_json::to_string(message)?)
+    }
+
+    /// One line as it is; the line end is added.
+    pub fn send_line(&self, line: &str) -> io::Result<()> {
+        let line = format!("{}\n", line.trim_end());
         let _writing = self.writing.lock().unwrap();
-        (&*self.stream).write_all(&line)
+        (&*self.stream).write_all(line.as_bytes())
     }
 }
 
 /// Receiving side of a connection.
+#[derive(Debug)]
 pub struct Receiver(BufReader<ReadSide>);
 
+#[derive(Debug)]
 struct ReadSide(Arc<Stream>);
 
 impl Read for ReadSide {
@@ -136,10 +166,18 @@ impl Read for ReadSide {
 impl Receiver {
     /// Next message; `None` when the other side closed the connection.
     pub fn receive(&mut self) -> io::Result<Option<Message>> {
+        match self.receive_line()? {
+            Some(line) => Ok(Some(serde_json::from_str(&line)?)),
+            None => Ok(None),
+        }
+    }
+
+    /// Next line as it is; `None` when the other side closed the connection.
+    pub fn receive_line(&mut self) -> io::Result<Option<String>> {
         let mut line = String::new();
         match self.0.read_line(&mut line) {
             Ok(0) => Ok(None),
-            Ok(_) => Ok(Some(serde_json::from_str(&line)?)),
+            Ok(_) => Ok(Some(line)),
             Err(e)
                 if matches!(
                     e.kind(),
@@ -215,9 +253,24 @@ where
             let on_event = on_event.clone();
             std::thread::spawn(move || {
                 let (sender, mut receiver) = split(stream);
+                #[cfg(feature = "mcp")]
+                let connector = sender.clone();
                 on_event(id, ConnEvent::Opened(sender));
                 loop {
                     match receiver.receive() {
+                        #[cfg(feature = "mcp")]
+                        Ok(Some(Message::ConnectorHello { version, protocol })) => {
+                            on_event(
+                                id,
+                                ConnEvent::Connector(Connector {
+                                    sender: connector,
+                                    receiver,
+                                    version,
+                                    protocol,
+                                }),
+                            );
+                            break;
+                        }
                         Ok(Some(message)) => on_event(id, ConnEvent::Message(message)),
                         Ok(None) => break,
                         Err(e) => {

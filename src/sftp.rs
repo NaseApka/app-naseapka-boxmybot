@@ -1,0 +1,443 @@
+//! SFTP server for the project folder mounted in Linux (spec
+//! features/projects/files.md). Translates the protocol to `ProjectFs`; all
+//! rules are there. One server sees one project.
+
+use std::collections::HashMap;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use russh_sftp::protocol::{
+    Attrs, Data, File as Item, FileAttributes, Handle, Name, OpenFlags, Packet, SftpHandle, Status,
+    StatusCode, Version,
+};
+use russh_sftp::server::{Handler, StatusReply};
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::task::block_in_place;
+
+use crate::project_fs::{Entry, FsError, Kind, ProjectFs, WriteMode};
+
+/// Atomic replacement; without it programs lose a file between two steps.
+const POSIX_RENAME: &str = "posix-rename@openssh.com";
+const FSYNC: &str = "fsync@openssh.com";
+/// Entries in one answer to a directory listing.
+const LIST_BATCH: usize = 200;
+const READ_MAX: u32 = 255 * 1024;
+
+enum Open {
+    File(std::fs::File),
+    Dir(std::vec::IntoIter<Entry>),
+}
+
+struct Server {
+    fs: Arc<ProjectFs>,
+    open: HashMap<u64, Open>,
+    next: u64,
+}
+
+/// Serves one mounted folder until the stream ends.
+pub async fn serve(
+    stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    fs: Arc<ProjectFs>,
+) {
+    let server = Server {
+        fs,
+        open: HashMap::new(),
+        next: 0,
+    };
+    russh_sftp::server::run(stream, server).await;
+}
+
+type Reply<T> = Result<T, StatusReply>;
+
+fn refused(e: FsError) -> StatusReply {
+    let code = match &e {
+        FsError::Outside | FsError::Protected(_) => StatusCode::PermissionDenied,
+        FsError::NotSupported(_) => StatusCode::OpUnsupported,
+        FsError::Io(e) => return io(e),
+        _ => StatusCode::Failure,
+    };
+    code.with_message(e.to_string())
+}
+
+fn io(e: &std::io::Error) -> StatusReply {
+    let code = match e.kind() {
+        std::io::ErrorKind::NotFound => StatusCode::NoSuchFile,
+        std::io::ErrorKind::PermissionDenied => StatusCode::PermissionDenied,
+        _ => StatusCode::Failure,
+    };
+    code.with_message(e.to_string())
+}
+
+fn ok(id: u32) -> Status {
+    Status {
+        id,
+        status_code: StatusCode::Ok,
+        error_message: String::new(),
+        language_tag: String::new(),
+    }
+}
+
+fn relative(path: &str) -> &str {
+    match path.trim_start_matches('/') {
+        "" => ".",
+        relative => relative,
+    }
+}
+
+fn seconds(time: Option<SystemTime>) -> u32 {
+    time.and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .and_then(|d| u32::try_from(d.as_secs()).ok())
+        .unwrap_or(0)
+}
+
+/// Everything is shown with rights 755, so that scripts can be started.
+fn attributes(entry: &Entry) -> FileAttributes {
+    let kind = match entry.kind {
+        Kind::File => 0o100_000,
+        Kind::Dir => 0o040_000,
+        Kind::Link => 0o120_000,
+    };
+    let modified = seconds(entry.modified);
+    let mut attributes = FileAttributes::empty();
+    attributes.size = Some(entry.size);
+    attributes.permissions = Some(kind | 0o755);
+    attributes.atime = Some(modified);
+    attributes.mtime = Some(modified);
+    attributes
+}
+
+/// Size and time of the change are applied; rights and owner succeed
+/// without an effect.
+fn apply(file: &std::fs::File, wanted: &FileAttributes) -> std::io::Result<()> {
+    if let Some(size) = wanted.size {
+        file.set_len(size)?;
+    }
+    if let Some(modified) = wanted.mtime {
+        file.set_modified(UNIX_EPOCH + Duration::from_secs(modified.into()))?;
+    }
+    Ok(())
+}
+
+impl Server {
+    fn remember(&mut self, id: u32, item: Open) -> Handle {
+        self.next += 1;
+        self.open.insert(self.next, item);
+        Handle {
+            id,
+            handle: self.next.to_string().into(),
+        }
+    }
+
+    fn find(&mut self, handle: &SftpHandle) -> Reply<&mut Open> {
+        key(handle)
+            .and_then(|key| self.open.get_mut(&key))
+            .ok_or_else(|| StatusCode::Failure.with_message("unknown handle"))
+    }
+
+    fn file(&mut self, handle: &SftpHandle) -> Reply<&mut std::fs::File> {
+        match self.find(handle)? {
+            Open::File(file) => Ok(file),
+            Open::Dir(_) => Err(StatusCode::Failure.with_message("not a file")),
+        }
+    }
+
+    fn attributes_of(&self, id: u32, path: &str, follow: bool) -> Reply<Attrs> {
+        let path = relative(path);
+        let entry = block_in_place(|| self.fs.metadata(path, follow)).map_err(refused)?;
+        Ok(Attrs {
+            id,
+            attrs: attributes(&entry),
+        })
+    }
+}
+
+fn key(handle: &SftpHandle) -> Option<u64> {
+    std::str::from_utf8(handle.as_bytes()).ok()?.parse().ok()
+}
+
+impl Handler for Server {
+    type Error = StatusReply;
+
+    fn unimplemented(&self) -> StatusReply {
+        StatusCode::OpUnsupported.into()
+    }
+
+    async fn init(&mut self, _: u32, _: HashMap<String, String>) -> Reply<Version> {
+        let mut version = Version::new();
+        for extension in [POSIX_RENAME, FSYNC] {
+            version
+                .extensions
+                .insert(extension.to_owned(), "1".to_owned());
+        }
+        Ok(version)
+    }
+
+    async fn open(
+        &mut self,
+        id: u32,
+        path: String,
+        flags: OpenFlags,
+        _: FileAttributes,
+    ) -> Reply<Handle> {
+        let path = relative(&path);
+        let has = |flag| flags.contains(flag);
+        let file = block_in_place(|| {
+            if !has(OpenFlags::WRITE) && !has(OpenFlags::APPEND) {
+                return self.fs.open_read(path);
+            }
+            let exclusive = has(OpenFlags::CREATE) && has(OpenFlags::EXCLUDE);
+            let mode = WriteMode {
+                read: has(OpenFlags::READ),
+                // Every write carries its offset, so appending is up to Linux.
+                append: false,
+                truncate: has(OpenFlags::TRUNCATE) && !exclusive,
+                create: has(OpenFlags::CREATE) && !exclusive,
+                create_new: exclusive,
+            };
+            self.fs.open_write(path, mode)
+        })
+        .map_err(refused)?;
+        Ok(self.remember(id, Open::File(file.into_std())))
+    }
+
+    async fn close(&mut self, id: u32, handle: SftpHandle) -> Reply<Status> {
+        let item = key(&handle).and_then(|key| self.open.remove(&key));
+        block_in_place(|| drop(item));
+        Ok(ok(id))
+    }
+
+    async fn read(&mut self, id: u32, handle: SftpHandle, offset: u64, len: u32) -> Reply<Data> {
+        let file = self.file(&handle)?;
+        let data = block_in_place(|| {
+            file.seek(SeekFrom::Start(offset))?;
+            let mut data = Vec::new();
+            file.take(len.min(READ_MAX).into()).read_to_end(&mut data)?;
+            Ok(data)
+        })
+        .map_err(|e| io(&e))?;
+        if data.is_empty() {
+            return Err(StatusCode::Eof.into());
+        }
+        Ok(Data { id, data })
+    }
+
+    async fn write(
+        &mut self,
+        id: u32,
+        handle: SftpHandle,
+        offset: u64,
+        data: Vec<u8>,
+    ) -> Reply<Status> {
+        let file = self.file(&handle)?;
+        block_in_place(|| {
+            file.seek(SeekFrom::Start(offset))?;
+            file.write_all(&data)
+        })
+        .map_err(|e| io(&e))?;
+        Ok(ok(id))
+    }
+
+    async fn lstat(&mut self, id: u32, path: String) -> Reply<Attrs> {
+        self.attributes_of(id, &path, false)
+    }
+
+    async fn stat(&mut self, id: u32, path: String) -> Reply<Attrs> {
+        self.attributes_of(id, &path, true)
+    }
+
+    async fn fstat(&mut self, id: u32, handle: SftpHandle) -> Reply<Attrs> {
+        let meta = self.file(&handle)?.metadata().map_err(|e| io(&e))?;
+        let entry = Entry {
+            name: String::new(),
+            kind: Kind::File,
+            size: meta.len(),
+            modified: meta.modified().ok(),
+        };
+        Ok(Attrs {
+            id,
+            attrs: attributes(&entry),
+        })
+    }
+
+    async fn setstat(&mut self, id: u32, path: String, wanted: FileAttributes) -> Reply<Status> {
+        let path = relative(&path);
+        block_in_place(|| {
+            let entry = self.fs.metadata(path, true).map_err(refused)?;
+            if entry.kind != Kind::File || (wanted.size.is_none() && wanted.mtime.is_none()) {
+                return Ok(());
+            }
+            let mode = WriteMode::default();
+            let file = self.fs.open_write(path, mode).map_err(refused)?;
+            apply(&file.into_std(), &wanted).map_err(|e| io(&e))
+        })?;
+        Ok(ok(id))
+    }
+
+    async fn fsetstat(
+        &mut self,
+        id: u32,
+        handle: SftpHandle,
+        wanted: FileAttributes,
+    ) -> Reply<Status> {
+        let file = self.file(&handle)?;
+        block_in_place(|| apply(file, &wanted)).map_err(|e| io(&e))?;
+        Ok(ok(id))
+    }
+
+    async fn opendir(&mut self, id: u32, path: String) -> Reply<Handle> {
+        let path = relative(&path);
+        let entries = block_in_place(|| self.fs.list(path)).map_err(refused)?;
+        Ok(self.remember(id, Open::Dir(entries.into_iter())))
+    }
+
+    async fn readdir(&mut self, id: u32, handle: SftpHandle) -> Reply<Name> {
+        let Open::Dir(entries) = self.find(&handle)? else {
+            return Err(StatusCode::Failure.with_message("not a folder"));
+        };
+        let files: Vec<Item> = entries
+            .take(LIST_BATCH)
+            .map(|entry| Item::new(entry.name.clone(), attributes(&entry)))
+            .collect();
+        if files.is_empty() {
+            return Err(StatusCode::Eof.into());
+        }
+        Ok(Name { id, files })
+    }
+
+    async fn remove(&mut self, id: u32, path: String) -> Reply<Status> {
+        let path = relative(&path);
+        block_in_place(|| self.fs.remove_file(path)).map_err(refused)?;
+        Ok(ok(id))
+    }
+
+    async fn mkdir(&mut self, id: u32, path: String, _: FileAttributes) -> Reply<Status> {
+        let path = relative(&path);
+        block_in_place(|| self.fs.create_dir(path)).map_err(refused)?;
+        Ok(ok(id))
+    }
+
+    async fn rmdir(&mut self, id: u32, path: String) -> Reply<Status> {
+        let path = relative(&path);
+        block_in_place(|| self.fs.remove_dir(path)).map_err(refused)?;
+        Ok(ok(id))
+    }
+
+    async fn realpath(&mut self, id: u32, path: String) -> Reply<Name> {
+        let path = match relative(&path) {
+            "." => "/".to_owned(),
+            path => format!("/{path}"),
+        };
+        Ok(Name {
+            id,
+            files: vec![Item::dummy(path)],
+        })
+    }
+
+    async fn rename(&mut self, id: u32, from: String, to: String) -> Reply<Status> {
+        let (from, to) = (relative(&from), relative(&to));
+        block_in_place(|| self.fs.rename(from, to)).map_err(refused)?;
+        Ok(ok(id))
+    }
+
+    async fn readlink(&mut self, id: u32, path: String) -> Reply<Name> {
+        let path = relative(&path);
+        let target = block_in_place(|| self.fs.read_link(path)).map_err(refused)?;
+        Ok(Name {
+            id,
+            files: vec![Item::dummy(target)],
+        })
+    }
+
+    async fn symlink(&mut self, _: u32, link: String, target: String) -> Reply<Status> {
+        Err(match self.fs.symlink(&target, relative(&link)) {
+            Err(e) => refused(e),
+            Ok(()) => StatusCode::OpUnsupported.into(),
+        })
+    }
+
+    async fn extended(&mut self, id: u32, request: String, data: Vec<u8>) -> Reply<Packet> {
+        let mut rest = data.as_slice();
+        let mut next = || string(&mut rest).ok_or(StatusReply::new(StatusCode::BadMessage));
+        match request.as_str() {
+            POSIX_RENAME => {
+                let (from, to) = (name(next()?)?, name(next()?)?);
+                self.rename(id, from, to).await.map(Packet::Status)
+            }
+            FSYNC => {
+                let handle = SftpHandle::from(next()?.to_vec());
+                let file = self.file(&handle)?;
+                block_in_place(|| file.sync_all()).map_err(|e| io(&e))?;
+                Ok(Packet::Status(ok(id)))
+            }
+            _ => Err(StatusCode::OpUnsupported.into()),
+        }
+    }
+}
+
+/// One length-prefixed string of an extended request.
+fn string<'a>(rest: &mut &'a [u8]) -> Option<&'a [u8]> {
+    let (len, tail) = rest.split_first_chunk::<4>()?;
+    let (value, tail) = tail.split_at_checked(u32::from_be_bytes(*len) as usize)?;
+    *rest = tail;
+    Some(value)
+}
+
+fn name(bytes: &[u8]) -> Reply<String> {
+    String::from_utf8(bytes.to_vec()).map_err(|_| StatusCode::BadMessage.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use russh_sftp::client::SftpSession;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    use super::*;
+
+    /// Through the protocol, the way `sshfs` reaches the folder.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn rules_of_the_project_folder_apply() {
+        let temp = tempfile::tempdir().unwrap();
+        let web = temp.path().join("web");
+        std::fs::create_dir_all(web.join(".git")).unwrap();
+        std::fs::write(web.join(".git/config"), "original").unwrap();
+        std::fs::write(temp.path().join("secret"), "secret").unwrap();
+        let (ours, theirs) = tokio::io::duplex(1 << 16);
+        tokio::spawn(serve(theirs, Arc::new(ProjectFs::open(&web).unwrap())));
+        let client = SftpSession::new(ours).await.unwrap();
+
+        let content = vec![7; 700_000];
+        let mut file = client.create("/a").await.unwrap();
+        file.write_all(&content).await.unwrap();
+        file.shutdown().await.unwrap();
+        assert_eq!(std::fs::read(web.join("a")).unwrap(), content);
+        let mut read = Vec::new();
+        let mut file = client.open("a").await.unwrap();
+        file.read_to_end(&mut read).await.unwrap();
+        assert_eq!(read, content);
+
+        client.rename("/a", "/b").await.unwrap();
+        client.create_dir("/dir").await.unwrap();
+        let names = client.read_dir("/").await.unwrap();
+        let mut names: Vec<String> = names.map(|e| e.file_name()).collect();
+        names.sort();
+        assert_eq!(names, [".git", "b", "dir"]);
+        let shown = client.metadata("/b").await.unwrap();
+        assert_eq!(shown.permissions.unwrap() & 0o777, 0o755);
+
+        assert_eq!(
+            client.read("/.git/config").await.unwrap(),
+            b"original",
+            "reading a protected file is allowed"
+        );
+        assert!(client.create("/.git/config").await.is_err());
+        assert!(client.remove_file("/.git/config").await.is_err());
+        assert!(client.read("/../secret").await.is_err());
+        assert!(client.symlink("/link", "b").await.is_err());
+        assert!(client.create("/B").await.is_err(), "differs only in case");
+        assert_eq!(
+            std::fs::read_to_string(web.join(".git/config")).unwrap(),
+            "original"
+        );
+    }
+}

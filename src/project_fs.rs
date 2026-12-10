@@ -140,6 +140,37 @@ pub struct WriteMode {
     pub create_new: bool,
 }
 
+/// What `git init` writes in Windows; Linux works with the same files.
+const GIT_CONFIG: &str = "\
+[core]
+\trepositoryformatversion = 0
+\tfilemode = false
+\tbare = false
+\tlogallrefupdates = true
+\tsymlinks = false
+\tignorecase = true
+";
+
+const GITIGNORE: &str = "\
+.env*
+!.env.example
+*.pem
+*.key
+*.pfx
+id_rsa*
+credentials*.json
+node_modules/
+.venv/
+venv/
+__pycache__/
+dist/
+build/
+tmp/
+*.log
+.DS_Store
+Thumbs.db
+";
+
 pub struct ProjectFs {
     dir: Dir,
     /// Canonical location, to recognize absolute links back into the project.
@@ -473,6 +504,68 @@ impl ProjectFs {
         Ok(())
     }
 
+    /// Starts an empty git repository (spec features/github/backup.md §Git bez
+    /// zálohy); `false` when there is one already. Written directly: agents
+    /// may not touch the configuration.
+    pub fn init_git(&self) -> Result<bool> {
+        let _guard = self.lock();
+        let git = Real(vec![".git".to_owned()]);
+        if let Some(stored) = self.stored_name(&git)? {
+            let stored = Real(vec![stored]);
+            if !self.is_unfinished_git(&stored)? {
+                return Ok(false);
+            }
+            self.check_case(&git)?;
+        }
+        for folder in ["objects/info", "objects/pack", "refs/heads", "refs/tags"] {
+            self.dir.create_dir_all(git.path().join(folder))?;
+        }
+        self.write_missing(&git.path().join("config"), GIT_CONFIG)?;
+        if self
+            .stored_name(&Real(vec![".gitignore".to_owned()]))?
+            .is_none()
+        {
+            self.write_missing(Path::new(".gitignore"), GITIGNORE)?;
+        }
+        // Last: without it the folder still counts as unfinished.
+        self.write_missing(&git.path().join("HEAD"), "ref: refs/heads/main\n")?;
+        Ok(true)
+    }
+
+    /// What a failed `git init` leaves: no HEAD, objects or branches.
+    fn is_unfinished_git(&self, git: &Real) -> Result<bool> {
+        if kind_of(&self.dir.symlink_metadata(git.path())?) != Kind::Dir {
+            return Ok(false);
+        }
+        let mut folders = Vec::new();
+        for name in self.names(git)? {
+            match fold(&name).as_str() {
+                "HEAD" | "PACKED-REFS" => return Ok(false),
+                "OBJECTS" | "REFS" => folders.push(git.path().join(name)),
+                _ => {}
+            }
+        }
+        while let Some(folder) = folders.pop() {
+            for item in self.dir.read_dir(&folder)? {
+                let item = item?;
+                if !item.file_type()?.is_dir() {
+                    return Ok(false);
+                }
+                folders.push(folder.join(item.file_name()));
+            }
+        }
+        Ok(true)
+    }
+
+    fn write_missing(&self, path: &Path, content: &str) -> Result<()> {
+        let options = OpenOptions::new().write(true).create_new(true).clone();
+        match self.dir.open_with(path, &options) {
+            Ok(mut file) => Ok(file.write_all(content.as_bytes())?),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
     /// New links are never created in the project folder (`projects/R14`);
     /// existing ones leading inside are followed.
     pub fn symlink(&self, _target: &str, _link: &str) -> Result<()> {
@@ -568,4 +661,60 @@ fn strip_root(root: &Path, target: &Path) -> Option<PathBuf> {
     };
     let inside = target.len() >= root.len() && root.iter().zip(&target).all(|(a, b)| same(a, b));
     inside.then(|| target[root.len()..].iter().collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t.invalid"])
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_CEILING_DIRECTORIES", dir.parent().unwrap())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    #[test]
+    fn started_git_works_and_is_left_alone_next_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let fs = ProjectFs::open(dir.path()).unwrap();
+        // The rest of a failed `git init`.
+        std::fs::create_dir_all(dir.path().join(".git/objects/info")).unwrap();
+        assert!(fs.init_git().unwrap());
+        assert_eq!(git(dir.path(), &["branch", "--show-current"]), "main\n");
+        for (name, ignored) in [(".env", true), (".env.example", false), ("a.txt", false)] {
+            std::fs::write(dir.path().join(name), "x").unwrap();
+            let status = git(dir.path(), &["status", "--porcelain", "--", name]);
+            assert_eq!(status.is_empty(), ignored, "{name}");
+        }
+        git(dir.path(), &["add", "."]);
+        git(dir.path(), &["commit", "-qm", "first"]);
+        std::fs::remove_file(dir.path().join(".gitignore")).unwrap();
+        assert!(!fs.init_git().unwrap());
+        assert!(!dir.path().join(".gitignore").exists());
+        assert_eq!(git(dir.path(), &["log", "--format=%s"]), "first\n");
+    }
+
+    #[test]
+    fn existing_git_and_gitignore_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let fs = ProjectFs::open(dir.path()).unwrap();
+        // A worktree or a submodule.
+        std::fs::write(dir.path().join(".git"), "gitdir: ../x").unwrap();
+        assert!(!fs.init_git().unwrap());
+        std::fs::remove_file(dir.path().join(".git")).unwrap();
+        std::fs::write(dir.path().join(".gitignore"), "mine").unwrap();
+        assert!(fs.init_git().unwrap());
+        let kept = std::fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+        assert_eq!(kept, "mine");
+        // Without HEAD but with history: damaged, not unfinished.
+        std::fs::write(dir.path().join(".git/refs/heads/main"), "x").unwrap();
+        std::fs::remove_file(dir.path().join(".git/HEAD")).unwrap();
+        assert!(!fs.init_git().unwrap());
+    }
 }

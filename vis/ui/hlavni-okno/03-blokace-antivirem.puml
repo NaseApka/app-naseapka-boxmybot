@@ -1,0 +1,16 @@
+' title: Část appky nejspíš zablokoval antivirus
+' type: wireframe
+' req: platform/R10, ui/R4
+@startsalt
+{
+{^"<b>Část appky nejspíš zablokoval antivirus</b>"
+  Něco se nespustilo a příčinou je
+  pravděpodobně antivirus.
+  Zkopírovaný text popíše, co selhalo,
+  jaký antivirus máte a kde appka leží.
+  AI pak poradí, jak povolit jen MCP Buddy.
+  Celý antivirus se nevypíná.
+  [Zkopírovat text pro AI]
+}
+}
+@endsalt

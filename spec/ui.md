@@ -23,12 +23,12 @@ Appka odmítne adresář, který obsahuje data nebo instalaci appky nebo v nich 
 
 ## Hlavní okno (`ui/R1`, `ui/R2`)
 
-Shora: čekající žádosti (doména, záloha); chyby s radou; pruh nové verze (šablona); propojení agenti se stavem; kořenový adresář s tlačítky Otevřít složku a Změnit; seznam projektů s počtem. Řádek projektu: název, běžící příkazy, upozornění na neodeslanou zálohu. Chybějící projekt je označený „složka nenalezena“ s tlačítky Připojit k jiné složce a Smazat data (`projects/R17`). Prázdný seznam vysvětlí, že projekt je podsložka a že ho umí založit i agent. Dále Nastavení, Zkontrolovat, že vše funguje (`features/app/diagnostics.md`) a Záloha na GitHub (`features/github/backup.md`).
+Shora: čekající žádosti (doména, záloha); chyby s radou; pruh nové verze (šablona); agenti, kteří se připojili, s časem posledního spojení, a odkaz na návod k propojení; kořenový adresář s tlačítky Otevřít složku a Změnit; seznam projektů s počtem. Řádek projektu: název, běžící příkazy, upozornění na neodeslanou zálohu. Chybějící projekt je označený „složka nenalezena“ s tlačítky Připojit k jiné složce a Smazat data (`projects/R17`). Prázdný seznam vysvětlí, že projekt je podsložka a že ho umí založit i agent. Dále Nastavení, Zkontrolovat, že vše funguje (`features/app/diagnostics.md`) a Záloha na GitHub (`features/github/backup.md`).
 
 ## Detail projektu (`ui/R3`)
 
 - **Povolené domény:** výjimky projektu s přidáním a odebráním; přepínač „Agent smí domény povolovat sám“; seznam zamítnutých domén, zaškrtnutím se doména povolí; rozbalitelný výchozí seznam jen pro čtení; odkaz Otevřít konfigurační soubor (`network/R6`).
-- **Zpřístupněné servery:** adresy s Otevřít a Vypnout (`network/R1`).
+- **Zpřístupněné servery:** adresy s Otevřít a Vypnout, u dočasné adresy důvod (`features/network/published-servers.md`).
 - **Tajemství:** seznam jmen, přidat, nahradit, smazat. Trvale viditelný text: „Agent může tato tajemství získat, protože je dostávají jeho příkazy. Ukládejte jen údaje s omezeným oprávněním, které jde snadno zneplatnit.“ (`projects/R11`)
 - **Záloha:** zapnout, vypnout, stav, zpráva pro agenta, vynechané soubory (`features/github/backup.md`).
 - **Obnovit prostředí** a **Smazat projekt** (`features/projects/projects.md`).

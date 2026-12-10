@@ -1,0 +1,12 @@
+' title: Nová verze appky
+' type: wireframe
+' req: platform/R4
+@startsalt
+{
+{^"<b>Nová verze</b>"
+  Je k dispozici nová verze appky.
+  Aktualizace proběhne po potvrzení.
+  [Aktualizovat] | [Později]
+}
+}
+@endsalt

@@ -220,16 +220,22 @@ pub mod system {
         Opened(ConnId, Sender),
         State(TrayState),
         Notify(String),
+        #[cfg(feature = "mcp")]
+        Connector(ipc::Connector),
     }
 
     /// Access to the core for the app's background threads.
     #[derive(Clone)]
-    pub struct CoreHandle(Arc<Mutex<EventLoopProxy<Signal>>>);
+    pub struct CoreHandle {
+        proxy: Arc<Mutex<EventLoopProxy<Signal>>>,
+        #[cfg(feature = "mcp")]
+        mcp: Arc<std::sync::OnceLock<Arc<crate::mcp::Host>>>,
+    }
 
     impl CoreHandle {
         fn send(&self, signal: Signal) {
             // Fails only when the loop has ended and the process is exiting.
-            let _ = self.0.lock().unwrap().send_event(signal);
+            let _ = self.proxy.lock().unwrap().send_event(signal);
         }
 
         /// Changes the icon and its tooltip.
@@ -240,6 +246,13 @@ pub mod system {
         /// System notification; clicking it opens the window.
         pub fn notify(&self, text: &str) {
             self.send(Signal::Notify(text.to_owned()));
+        }
+
+        /// Hands connectors over to the MCP server. Call it before `work`
+        /// returns; the app stops the server in its `StopWork`.
+        #[cfg(feature = "mcp")]
+        pub fn serve_mcp(&self, host: Arc<crate::mcp::Host>) {
+            assert!(self.mcp.set(host).is_ok(), "the MCP server is already set");
         }
     }
 
@@ -274,13 +287,19 @@ pub mod system {
         let event_loop = EventLoop::<Signal>::with_user_event()
             .build()
             .map_err(|e| e.to_string())?;
-        let handle = CoreHandle(Arc::new(Mutex::new(event_loop.create_proxy())));
+        let handle = CoreHandle {
+            proxy: Arc::new(Mutex::new(event_loop.create_proxy())),
+            #[cfg(feature = "mcp")]
+            mcp: Arc::default(),
+        };
 
         let h = handle.clone();
         ipc::serve(&primary, move |conn, event| {
             h.send(match event {
                 ConnEvent::Opened(sender) => Signal::Opened(conn, sender),
                 ConnEvent::Message(message) => Signal::Core(Event::Message(conn, message)),
+                #[cfg(feature = "mcp")]
+                ConnEvent::Connector(connector) => Signal::Connector(connector),
                 ConnEvent::Closed => Signal::Core(Event::Closed(conn)),
             });
         })
@@ -448,6 +467,11 @@ pub mod system {
                     }
                 }
                 Signal::Notify(text) => self.notify(&text),
+                #[cfg(feature = "mcp")]
+                Signal::Connector(connector) => match self.handle.mcp.get() {
+                    Some(host) => host.attach(connector),
+                    None => eprintln!("core: the app has not started the MCP server"),
+                },
             }
         }
 

@@ -1,0 +1,19 @@
+#!/bin/sh
+# First program of the virtual machine: mounts the read-only image with
+# a temporary layer over it and starts the real init.
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+while read -r module; do
+    insmod "/modules/$module" || echo "BUDDY-FAIL module $module"
+done < /modules/order
+mkdir -p /image /layer /root
+mount -t squashfs -o ro /dev/vda /image || { echo "BUDDY-FAIL image"; poweroff -f; }
+mount -t tmpfs -o mode=755 layer /layer
+mkdir /layer/upper /layer/work
+mount -t overlay -o lowerdir=/image,upperdir=/layer/upper,workdir=/layer/work overlay /root
+mount --move /dev /root/dev
+umount /sys /proc
+exec switch_root /root /usr/lib/buddy/init

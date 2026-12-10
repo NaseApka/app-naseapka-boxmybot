@@ -27,6 +27,9 @@ jobs:
   check:
     if: ${{ !startsWith(github.repository, 'NaseApka/template-') }}
     runs-on: ubuntu-24.04
+    env:
+      # Useless on a fresh machine and large in the cache.
+      CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@v7
 
@@ -38,6 +41,26 @@ jobs:
           rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-gnu
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 nsis zip
+
+      - name: Verze Rustu pro klíč mezipaměti
+        id: rust
+        run: echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+
+      # Compiled libraries and tools from earlier runs; our own code is always
+      # rebuilt. Saved only by a run that passed. release.yml has no cache:
+      # packages for users are built from scratch.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/bin/cargo-audit
+            ~/.cargo/bin/cargo-deny
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: ci-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ci-${{ runner.os }}-${{ steps.rust.outputs.version }}-
 
       # fmt --check, clippy -D warnings (default, all features, Windows target),
       # tests (changelog check included).

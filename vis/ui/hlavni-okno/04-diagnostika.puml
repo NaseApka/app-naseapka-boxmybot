@@ -1,0 +1,19 @@
+' title: Diagnostika
+' type: wireframe
+' req: ui/R5, ui/R10
+@startsalt
+{
+{^"<b>Diagnostika</b>"
+  Linux | <color:#27AE60>OK</color>
+  Čtení a zápis souborů | <color:#27AE60>OK</color>
+  Příkaz | <color:#C0392B><b>CHYBA</b></color>
+  Webový server a prohlížeč | <color:#27AE60>OK</color>
+  Otevření stránky v prohlížeči | <color:#27AE60>OK</color>
+  Proxy: povolená a odmítnutá doména | <color:#27AE60>OK</color>
+  Připojení agenta | <color:#27AE60>OK</color>
+  --
+  <color:#C0392B>Krok Příkaz selhal.</color>
+  [Zkopírovat text pro AI] | [Spustit znovu]
+}
+}
+@endsalt

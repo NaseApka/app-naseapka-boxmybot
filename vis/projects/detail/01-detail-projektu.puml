@@ -1,6 +1,6 @@
 ' title: Detail projektu
 ' type: wireframe
-' req: ui/R3, projects/R7, projects/R8, projects/R9, projects/R11, network/R1, network/R5, network/R9, network/R10, github/R3, github/R5, github/R9
+' req: ui/R3, projects/R9, projects/R11, network/R1, network/R5, network/R9, network/R10, github/R3, github/R5, github/R9
 @startsalt
 {
 {^"<b>1 · Běžný stav</b>"
@@ -48,19 +48,12 @@
     [ Zkopírovat zprávu pro agenta ]
   }
 }
-{^"<b>4 · Potvrzení obnovy prostředí</b>"
-  Obnovit prostředí projektu?
-  Smaže se domov a prostředí projektu. Soubory projektu zůstanou beze změny.
-  [ Zrušit ] | [ Obnovit prostředí ]
-}
-{^"<b>5 · Potvrzení smazání projektu</b>"
-  Smazat projekt nazev-projektu?
-  Složka projektu se přesune do koše Windows, odkud ji lze obnovit.
-  Natrvalo se smažou: domov v Linuxu, tajemství, povolené
-  a zamítnuté domény, nastavení a porty.
-  Repozitář na GitHubu zůstane.
-  <color:#B35C00>Projekt má změny neodeslané na GitHub.</color>
-  [ Zrušit ] | [ Smazat projekt ]
+{^"<b>4 · Stálý port je obsazený</b>"
+  {^"Zpřístupněné adresy"
+    "localhost:6021" | [ Otevřít ] | [ Vypnout ]
+  }
+  <color:#B35C00>Stálý port 6020 je obsazený programem priklad.exe.</color>
+  Web je dočasně na jiné adrese.
 }
 }
 @endsalt

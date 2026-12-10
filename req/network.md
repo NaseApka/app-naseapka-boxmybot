@@ -1,7 +1,7 @@
 # Síť
 
 ## R1 · funkční · zákazník
-Agent přes MCP ([[mcp/R1]]) požádá o zpřístupnění serveru, který ve zvoleném projektu běží v Linuxu ([[mcp/R15]]); appka ho bez dotazu na uživatele zpřístupní na tomto počítači ([[R13]]) a vrátí adresu pro běžný prohlížeč. Každý projekt má vlastní stálé číslo portu, přidělené od 6020 výš, které se nemění ani po restartu nebo aktualizaci appky; pro další souběžný server téhož projektu appka přidělí a zapamatuje další. Je-li port ve Windows zrovna obsazený, appka dočasně použije jiný a agentovi to řekne. Detail projektu ([[ui/R3]]) zpřístupněné adresy ukazuje, uživatel je z něj otevře nebo vypne.
+Agent přes MCP ([[mcp/R1]]) požádá o zpřístupnění serveru, který ve zvoleném projektu běží v Linuxu ([[mcp/R15]]); appka ho bez dotazu na uživatele zpřístupní na tomto počítači ([[R13]]) a vrátí adresu pro běžný prohlížeč. Každý projekt má vlastní stálé číslo portu, přidělené od 6020 výš, které se nemění ani po restartu nebo aktualizaci appky; pro další souběžný server téhož projektu appka přidělí a zapamatuje další. Je-li port ve Windows zrovna obsazený, appka dočasně použije jiný a agentovi to řekne. V detailu projektu ukáže, že je stálý port obsazený, a pokud to jde zjistit, i kterým programem; po jeho uvolnění se při dalším zpřístupnění vrátí ke stálému portu. Detail projektu ([[ui/R3]]) zpřístupněné adresy ukazuje, uživatel je z něj otevře nebo vypne.
 
 ## R2 · funkční · zákazník
 Linux smí do internetu jen na výslovně povolené domény; všechno ostatní je zablokované.

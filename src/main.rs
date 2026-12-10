@@ -12,10 +12,26 @@ use naseapka_mcp_buddy::cli::{self, Action};
 use naseapka_mcp_buddy::i18n::{self, tr_args};
 use naseapka_mcp_buddy::settings::{self, Settings};
 
+/// The release binary has no console on Windows, so an error that stops the
+/// app is shown in a dialog (spec ui.md §Chyby).
+fn show_error(message: &str) {
+    #[cfg(windows)]
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Error)
+        .set_title(naseapka_mcp_buddy::DISPLAY_NAME)
+        .set_description(message)
+        .show();
+    #[cfg(not(windows))]
+    let _ = message;
+}
+
 fn main() -> ExitCode {
     // Errors before the settings are loaded speak the system language.
     i18n::apply(None);
-    let result = match cli::parse(std::env::args().skip(1)) {
+    let action = cli::parse(std::env::args().skip(1));
+    // The installer calls the others and reports their errors itself.
+    let for_user = matches!(action, Action::Run | Action::Background | Action::Window);
+    let result = match action {
         Action::Version => {
             println!("{}", cli::version_line());
             Ok(())
@@ -45,6 +61,9 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("{message}");
+            if for_user {
+                show_error(&message);
+            }
             ExitCode::FAILURE
         }
     }
@@ -127,6 +146,8 @@ fn background(open_window: bool) -> Result<(), String> {
             i18n::apply(settings.language.as_deref());
             // The app starts its background work here and returns a function
             // that stops it; the core calls it when quitting.
+            #[cfg(feature = "mcp")]
+            let mcp = start_mcp()?;
             return background::system::run(primary, &settings, open_window, |core| {
                 let initialized = store::state_path()
                     .and_then(|path| autostart::initialize(&path, autostart::system::set));
@@ -134,7 +155,12 @@ fn background(open_window: bool) -> Result<(), String> {
                     eprintln!("cannot turn on the start after sign-in: {e}");
                     core.notify(&e);
                 }
-                Box::new(|| {})
+                #[cfg(feature = "mcp")]
+                core.serve_mcp(mcp.clone());
+                Box::new(move || {
+                    #[cfg(feature = "mcp")]
+                    mcp.stop();
+                })
             });
         }
         if !open_window {
@@ -151,6 +177,21 @@ fn background(open_window: bool) -> Result<(), String> {
             Err(_) => std::thread::sleep(Duration::from_millis(200)),
         }
     }
+}
+
+#[cfg(all(windows, feature = "mcp"))]
+fn start_mcp() -> Result<std::sync::Arc<naseapka_mcp_buddy::mcp::Host>, String> {
+    use std::sync::Arc;
+
+    use naseapka_mcp_buddy::{mcp::Host, store, tools::Tools};
+
+    // Read for every call: the user may choose another folder meanwhile.
+    let root = Arc::new(|| {
+        settings::load()?
+            .root_dir
+            .ok_or_else(|| naseapka_mcp_buddy::tools::ROOT_NOT_CHOSEN.to_owned())
+    });
+    Host::start(Tools::new(root, store::state_path()?)).map(Arc::new)
 }
 
 #[cfg(all(windows, feature = "tray"))]

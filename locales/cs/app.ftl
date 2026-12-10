@@ -91,7 +91,7 @@ cli-cleanup-only = --delete-data a --report patří jen k --uninstall-cleanup
 lock-failed = Zámek { $path } nejde použít: { $reason }
 home-not-found = Nepodařilo se zjistit domovský adresář uživatele.
 directory-failed = Nepodařilo se založit adresář { $path }: { $reason }
-settings-invalid = Neplatné nastavení v { $path }: { $reason }
+settings-invalid = Nastavení appky je poškozené, proto se nespustila. Opravte soubor { $path }, nebo ho smažte a složku pro projekty vyberte znovu. Podrobnosti: { $reason }
 settings-read-failed = Nastavení { $path } nejde přečíst: { $reason }
 settings-write-failed = Nastavení { $path } nejde uložit: { $reason }
 
@@ -101,3 +101,24 @@ secret-reserved-name = Toto jméno používá appka pro nastavení prostředí. 
 secret-too-short = Hodnota musí mít aspoň 4 znaky, kratší nejde ve výstupu bezpečně skrýt.
 secret-too-long = Hodnota je příliš dlouhá. Vejde se nejvýš 2 560 bajtů (písmeno s diakritikou zabírá dva).
 secret-invalid-value = Hodnota obsahuje nepovolený znak.
+
+# Místní MCP server a spojka
+mcp-failed = MCP server nejde spustit: { $reason }
+mcp-tool-failed = Nástroj selhal kvůli chybě v appce.
+mcp-stop-timeout = rozdělaná volání neskončila včas
+connector-not-running = { $app } neběží. Spusťte ji a zkuste to znovu.
+connector-interrupted = Spojení s { $app } se přerušilo. Volání mohlo proběhnout, před opakováním ověřte výsledek.
+connector-unsupported = Spojka { $connector } je pro tuto verzi appky ({ $app }) nepoužitelná. Připravte propojení znovu podle návodu v okně appky.
+connector-session-lost = Nová verze appky nepokračuje v původní relaci. Restartujte agenta.
+
+# Připojení agenti
+agents = Agenti
+agents-empty = Zatím se žádný agent nepřipojil.
+agent-seen = { $name }: naposledy se připojil { $when }
+ago-now = právě teď
+ago-minutes = před { $count } min
+ago-hours = před { $count } h
+ago-days = { $count ->
+    [1] před 1 dnem
+   *[other] před { $count } dny
+}

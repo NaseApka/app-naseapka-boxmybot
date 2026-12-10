@@ -3,8 +3,7 @@
 
 use std::path::Path;
 
-use crate::paths;
-use crate::store::State;
+use crate::store::{State, change_state};
 
 /// Command written to the registry.
 pub fn command(exe: &Path) -> String {
@@ -66,25 +65,30 @@ pub fn initialize(
     state_path: &Path,
     set: impl FnOnce(bool) -> Result<(), String>,
 ) -> Result<(), String> {
-    let mut state = State::load(state_path)?;
-    if state.autostart_initialized {
-        return Ok(());
-    }
-    set(true)?;
-    state.autostart_initialized = true;
-    if let Some(dir) = state_path.parent() {
-        paths::ensure_at(dir).map_err(|e| e.to_string())?;
-    }
-    state.save(state_path)
+    change_state(state_path, |state| {
+        if !state.autostart_initialized {
+            set(true)?;
+            state.autostart_initialized = true;
+        }
+        Ok(())
+    })
 }
 
-/// Uninstalling: the next installation turns it on again.
+/// Uninstalling: the next installation turns it on again. A broken file is
+/// left alone, it must not stop the uninstallation (`platform/R13`).
 pub fn forget_initialized(state_path: &Path) -> Result<(), String> {
-    let mut state = State::load(state_path)?;
-    if !state.autostart_initialized {
+    let mut state = match State::load(state_path) {
+        Ok(state) => state,
+        Err(e) => {
+            eprintln!("state skipped by the clean-up: {e}");
+            return Ok(());
+        }
+    };
+    let before = state.clone();
+    state.autostart_initialized = false;
+    if state == before {
         return Ok(());
     }
-    state.autostart_initialized = false;
     state.save(state_path)
 }
 
@@ -112,6 +116,15 @@ mod tests {
         forget_initialized(&path).unwrap();
         start();
         assert_eq!(*calls.borrow(), [true, true]);
+    }
+
+    #[test]
+    fn broken_state_does_not_stop_the_uninstallation() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.yaml");
+        std::fs::write(&path, "nonsense: [").unwrap();
+        forget_initialized(&path).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "nonsense: [");
     }
 
     #[test]
