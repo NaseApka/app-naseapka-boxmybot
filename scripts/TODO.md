@@ -1,6 +1,6 @@
 # TODO — rust-desktop-implementer (stav 2026-12-10)
 
-Šablona v14 je převzatá, featura `mcp` zapnutá. Okno umí první spuštění (výběr kořenové složky s náhledem podsložek),
+Šablona v15 je převzatá, featura `mcp` zapnutá. Okno umí první spuštění (výběr kořenové složky s náhledem podsložek),
 seznam projektů a hlášku při nedostupné složce. Zapnutá je featura `tray` a instalátor; spouštění po
 přihlášení se zapne jednou (`autostart::initialize`). Agenta zatím připojit nejde.
 
@@ -17,6 +17,9 @@ licencí v CI. Zbývá: totéž v okně a v jádru (viz níže), záloha (`githu
 - `project_fs`, `protected`, `file_tools` → `features/projects/files.md`, souborové nástroje MCP
 - `tools` (i `init_git`), `agents`, `vault`, `connect` → `features/mcp/connection.md`, `interface.md`
 - `projects`, `ports`, `output`, `secrets` (limit 2 560 bajtů), `root_dir`, `settings`
+
+## Čeká na ověření na GitHubu
+- Po prvním běhu CI ověřit, že u něj je v Artifacts `packages` s instalátorem (šablona v15).
 
 ## Zbývá napojit
 - `proxy_policy`: přenos (tunel, překlad jmen, `own` = adresy tohoto počítače, ukončení spojení po
