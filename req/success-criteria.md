@@ -14,3 +14,6 @@ Uživatel bez technických znalostí ([[audience/R1]]) zvládne bez cizí pomoci
 
 ## R5 · omezení · zákazník
 Dne 31. 1. 2027 se vyhodnotí [[R1]]. Není-li splněné, až do jeho splnění se jen opravují chyby a zjednodušuje instalace a propojení, nové funkce se nepřidávají. Není-li splněné ani 28. 2. 2027, vývoj appky končí: účastníci školení, kteří appku mají, dostanou oznámení, že se dál nevyvíjí, a školení použijí jiné řešení. Kritérium jde změnit jen před 31. 1. 2027.
+
+## R6 · omezení · zákazník
+Školení se nespustí, dokud appka nefunguje na všech podporovaných systémech ([[platform/R1]]).

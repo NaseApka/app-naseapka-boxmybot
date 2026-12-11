@@ -1,0 +1,51 @@
+' title: Obnova zálohy na novém počítači
+' type: wireframe
+' req: backup/R5, backup/R3, backup/R7, github/R1
+@startsalt
+{
+{^"<b>1 · Jediná záloha</b>"
+  GitHub | <color:#27AE60>připojen</color>
+  --
+  Záloha: Hlavní záloha (poslední záloha včera, z počítače Notebook v kanceláři)
+  [ Pokračovat ]
+}
+{^"<b>2 · Výběr zálohy</b>"
+  GitHub | <color:#27AE60>připojen</color>
+  --
+  {^"Zálohy na účtu"
+    (o) Hlavní záloha (poslední záloha včera, z počítače Notebook v kanceláři)
+    ( ) Pracovní počítač (poslední záloha loni)
+  }
+  [ Pokračovat ]
+}
+{^"<b>3 · Zadání obnovovacího kódu</b>"
+  Zadejte obnovovací kód:
+  "XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
+  { [ Vložit z e-mailu ] | [ Opsat z papíru ] | [ Načíst obrázek s QR ] }
+  --
+  [ Obnovit ]
+}
+{^"<b>4 · Potvrzení povolení</b>"
+  Záloha obsahuje povolené adresy a vzdálené servery.
+  Platí, až je potvrdíte.
+  {^"Povolené adresy"
+    [X] api.example.com
+    [ ] cdn.example.org
+  }
+  {^"Vzdálené servery"
+    [ ] server-1.example.net
+    [ ] server-2.example.net
+  }
+  { [ Potvrdit vše najednou ] | [ Potvrdit po jednom ] }
+}
+{^"<b>5 · Bez kódu</b>"
+  <color:#B35C00>Bez kódu se obnovilo všechno kromě hesel.</color>
+  Projekty a nastavení jsou na místě.
+  {^"Hesla k novému zadání"
+    API_KLIC (projekt Ukázka)
+    PRISTUPOVY_TOKEN (projekt Ukázka)
+  }
+  [ Zadat obnovovací kód ]
+}
+}
+@endsalt

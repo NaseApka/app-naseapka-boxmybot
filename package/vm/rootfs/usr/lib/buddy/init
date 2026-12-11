@@ -5,9 +5,10 @@ mount -t proc proc /proc
 mount -t sysfs sys /sys
 mount -t tmpfs -o mode=1777 tmp /tmp
 mount -t tmpfs -o mode=755 run /run
-mkdir -p /dev/pts /dev/shm /run/buddy /run/sshd /var/empty
+mkdir -p /dev/pts /dev/shm /run/buddy /run/cgroup /run/sshd /var/empty
 mount -t devpts devpts /dev/pts
 mount -t tmpfs -o mode=1777 shm /dev/shm
+mount -t cgroup2 cgroup /run/cgroup || { echo "BUDDY-FAIL control groups"; poweroff -f; }
 chmod 666 /dev/fuse
 ip link set lo up
 hostname buddy

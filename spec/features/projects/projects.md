@@ -13,7 +13,7 @@ Po potvrzení, které vyjmenuje, co se smaže (domov, prostředí Pythonu, doča
 Potvrzení uvede název a vyjmenuje:
 
 - do koše jde složka projektu;
-- natrvalo se smaže domov v Linuxu, tajemství, povolené a zamítnuté domény, nastavení a porty;
+- natrvalo se smaže domov v Linuxu, tajemství, povolené adresy a zablokovaná spojení, vzdálené servery s hesly a klíči (`remote/R2`), nastavení a porty; ze zálohy nastavení projekt zmizí při její další aktualizaci, starší stav zůstává v historii servisního repozitáře (`projects/R8`, `backup/R1`);
 - repozitář na GitHubu zůstane;
 - má-li zálohovaný projekt neodeslané změny, upozorní na ně (`features/github/backup.md` §Stav).
 
@@ -36,7 +36,7 @@ Hodnotu zadá uživatel v detailu projektu. Jádro ji při spuštění předá p
 2. Hodnota o 2 560 bajtech, i s diakritikou, se uloží a příkaz ji dostane celou; o bajt delší je odmítnuta a dosavadní hodnota zůstane (`projects/R9`).
 3. Soubor v domově přežije restart appky i výměnu obrazu Linuxu (`projects/R6`).
 4. Po obnově je domov prázdný a složka projektu bajtově stejná (`projects/R7`).
-5. Smazaný projekt jde obnovit z koše Windows a nemá pak žádná tajemství, výjimky, porty ani původní domov; repozitář na GitHubu existuje (`projects/R8`).
+5. Smazaný projekt jde obnovit z koše systému a nemá pak žádná tajemství, výjimky, porty ani původní domov; repozitář na GitHubu existuje (`projects/R8`).
 6. Změna kořenového adresáře a návrat zpět zachová data projektů (`projects/R17`).
 7. Příkaz projektu A vidí své tajemství, příkaz projektu B ne, ani přes výpis procesů (`projects/R10`).
 8. Hodnota tajemství není v žádném souboru appky, protokolu ani složce projektu (`projects/R9`, `mcp/R18`).

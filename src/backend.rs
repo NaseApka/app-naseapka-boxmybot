@@ -26,6 +26,9 @@ pub trait Backend {
     /// The user closes the window; `true` when `settings` changed.
     fn closing(&self, settings: &mut Settings) -> bool;
     fn running(&self) -> Running;
+    /// Quit the whole app from the window (Linux, where the desktop may not
+    /// show the icon). Without the core the user just closes the window.
+    fn quit_app(&self) {}
 }
 
 /// Everything in the window process.
@@ -197,6 +200,10 @@ mod link {
 
         fn running(&self) -> Running {
             self.shared.lock().unwrap().running.clone()
+        }
+
+        fn quit_app(&self) {
+            self.send(&Message::Shutdown);
         }
     }
 }

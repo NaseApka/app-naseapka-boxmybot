@@ -10,10 +10,13 @@ use russh::keys::{
     Algorithm, PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate,
     ssh_key::LineEnding,
 };
-use russh::{Channel, ChannelMsg, ChannelStream};
+use russh::{Channel, ChannelMsg, ChannelStream, cipher};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::store::random_u64;
+
+/// Ciphers of the connection, the first one is used.
+pub const CIPHERS: &[cipher::Name] = &[cipher::CHACHA20_POLY1305];
 
 /// New keys for every start of Linux; never stored by the app.
 pub struct Keys {
@@ -69,6 +72,12 @@ pub struct Output {
     pub exit_code: Option<u32>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stream {
+    Out,
+    Err,
+}
+
 /// One SSH connection, for one user.
 pub struct Link(Handle<OnlyHost>);
 
@@ -78,11 +87,13 @@ impl Link {
         mut stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
         keys: &Keys,
         user: &str,
+        ciphers: &'static [cipher::Name],
     ) -> Result<Self, String> {
         greet(&mut stream).await.map_err(|e| e.to_string())?;
         let config = client::Config {
             inactivity_timeout: None,
             preferred: russh::Preferred {
+                cipher: Cow::Borrowed(ciphers),
                 // Nothing to compress for: the port is memory of one computer.
                 compression: Cow::Borrowed(&[russh::compression::NONE]),
                 ..russh::Preferred::default()
@@ -126,6 +137,67 @@ impl Link {
             }
         }
         Ok(output)
+    }
+
+    /// Runs a command with an empty input and hands its output over as it
+    /// comes. Variables are passed outside of the command line. Once the
+    /// program ends, its children get `rest` to finish what they print.
+    /// Returns the exit code, `None` after a signal.
+    pub async fn run_with(
+        &self,
+        command: &str,
+        variables: &[(String, String)],
+        rest: Duration,
+        mut on_output: impl FnMut(Stream, &[u8]),
+    ) -> Result<Option<u32>, String> {
+        let text = |e: russh::Error| e.to_string();
+        let mut channel = self.0.channel_open_session().await.map_err(text)?;
+        for (name, value) in variables {
+            channel.set_env(false, name, value).await.map_err(text)?;
+        }
+        channel.exec(true, command).await.map_err(text)?;
+        channel.eof().await.map_err(text)?;
+        let mut ended = None;
+        loop {
+            let message = match ended {
+                None => channel.wait().await,
+                Some(_) => tokio::time::timeout(rest, channel.wait())
+                    .await
+                    .unwrap_or(None),
+            };
+            match message {
+                Some(ChannelMsg::Data { data }) => on_output(Stream::Out, &data),
+                Some(ChannelMsg::ExtendedData { data, ext: 1 }) => on_output(Stream::Err, &data),
+                Some(ChannelMsg::ExitStatus { exit_status }) => ended = Some(Some(exit_status)),
+                Some(ChannelMsg::ExitSignal { .. }) => ended = Some(None),
+                Some(ChannelMsg::Failure) => return Err("Linux did not start the command".into()),
+                Some(_) => {}
+                None => break,
+            }
+        }
+        // The server forgets the session even when a child still holds it.
+        let _ = channel.close().await;
+        ended.ok_or_else(|| "the connection with Linux was lost".to_owned())
+    }
+
+    /// Runs a command with `input`; its output is not expected.
+    pub async fn write(&self, command: &str, input: &[u8]) -> Result<(), String> {
+        let mut channel = self.exec(command).await?;
+        channel.data(input).await.map_err(|e| e.to_string())?;
+        channel.eof().await.map_err(|e| e.to_string())?;
+        let mut error = Vec::new();
+        while let Some(message) = channel.wait().await {
+            match message {
+                ChannelMsg::ExtendedData { data, ext: 1 } => error.extend_from_slice(&data),
+                ChannelMsg::ExitStatus { exit_status: 0 } => return Ok(()),
+                _ => {}
+            }
+        }
+        Err(String::from_utf8_lossy(&error).trim().to_owned())
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.0.is_closed()
     }
 
     /// Runs a command whose input and output are the returned stream.

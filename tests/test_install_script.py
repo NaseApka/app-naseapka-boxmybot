@@ -1,0 +1,165 @@
+"""install.sh against a local HTTPS server (scripts/release.py scripts,
+SPEC.md §Instalační skripty): signature, checksum, the place of the program,
+the app list and the switches of the first start. install.ps1 is checked by
+a human on Windows. Run by `make check`; needs openssl, curl and Linux."""
+
+import http.server
+import os
+import platform
+import shutil
+import ssl
+import subprocess
+import sys
+import tarfile
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
+import release
+
+FIXTURES = Path(__file__).parent / "fixtures" / "release"
+PRIVATE = (FIXTURES / "test-key-private.pem").read_text()
+SETTINGS = {
+    "min_memory_mb": "",
+    "min_cpus": "",
+    "windows_min_build": "",
+    "linux_min_os": "",
+    "first_run_switches": "separate-account",
+}
+# Stand-in for the app: records how the script called it.
+FAKE_APP = """#!/bin/sh
+case "$1" in
+    --quit) exit 0 ;;
+    --register) echo registered > "$HOME/register.log" ;;
+    *) echo "started $*" > "$HOME/start.log" ;;
+esac
+"""
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+@unittest.skipUnless(
+    platform.system() == "Linux" and platform.machine() == "x86_64" and shutil.which("curl"),
+    "needs Linux x86-64 and curl",
+)
+class InstallScriptTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.home = self.root / "home"
+        self.home.mkdir()
+        self.site = self.root / "site"
+        (self.site / "1.3.0").mkdir(parents=True)
+        cert, key = self.root / "cert.pem", self.root / "key.pem"
+        subprocess.run(
+            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+             "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1",
+             "-keyout", str(key), "-out", str(cert)],
+            check=True, capture_output=True,
+        )
+        self.cert = cert
+        handler = lambda *a, **kw: Quiet(*a, directory=str(self.site), **kw)
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(cert, key)
+        self.server.socket = context.wrap_socket(self.server.socket, server_side=True)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.shutdown)
+        self.url = f"https://127.0.0.1:{self.server.server_address[1]}"
+        self.publish(FAKE_APP)
+
+    def publish(self, app_text: str, settings: dict = SETTINGS, flat: bool = False) -> None:
+        dist = self.root / "dist"
+        shutil.rmtree(dist, ignore_errors=True)
+        package = dist / "app-1.3.0-x86_64-linux"
+        package.mkdir(parents=True)
+        (package / "app").write_text(app_text)
+        (package / "app").chmod(0o755)
+        archive = dist / "app-1.3.0-x86_64-linux.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            tar.add(package, arcname=package.name)
+        shutil.rmtree(package)
+        release.sign(dist, PRIVATE, [FIXTURES / "test-key.pem"], "app", "1.3.0", "2026-12-12", flat=flat)
+        for name in ("release.json", "release.json.sig"):
+            shutil.copy(dist / name, self.site / name)
+        shutil.copy(archive, (self.site if flat else self.site / "1.3.0") / archive.name)
+        # The other key first: any of the keys may sign.
+        keys = [FIXTURES / "other-key.pem", FIXTURES / "test-key.pem"]
+        release.write_scripts(self.root / "scripts", "app", self.url, keys, settings)
+
+    def install(self, *args: str) -> subprocess.CompletedProcess:
+        env = {**os.environ, "HOME": str(self.home), "CURL_CA_BUNDLE": str(self.cert)}
+        for name in ("XDG_DATA_HOME", "XDG_CONFIG_HOME"):
+            env.pop(name, None)
+        # A new session has no terminal to ask in.
+        return subprocess.run(
+            ["sh", str(self.root / "scripts" / "install.sh"), *args],
+            env=env, capture_output=True, text=True, start_new_session=True, timeout=60,
+        )
+
+    def wait_for(self, path: Path) -> str:
+        for _ in range(50):
+            if path.exists() and path.read_text():
+                return path.read_text()
+            time.sleep(0.1)
+        self.fail(f"{path} missing")
+
+    def test_installs_registers_and_starts_with_the_switches(self):
+        result = self.install("--separate-account")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        program = self.home / ".local" / "lib" / "app" / "app"
+        self.assertTrue(os.access(program, os.X_OK))
+        self.assertEqual(self.wait_for(self.home / "register.log"), "registered\n")
+        self.assertEqual(self.wait_for(self.home / "start.log"), "started --separate-account\n")
+        self.assertEqual(sorted(p.name for p in program.parent.parent.iterdir()), ["app"])
+
+    def test_installs_from_github_release_without_directory(self):
+        shutil.rmtree(self.site / "1.3.0")
+        self.publish(FAKE_APP, flat=True)
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(os.access(self.home / ".local" / "lib" / "app" / "app", os.X_OK))
+
+    def test_unknown_switch_is_refused(self):
+        result = self.install("--nope")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--nope", result.stderr)
+
+    def test_changed_package_is_refused_and_installed_version_stays(self):
+        self.assertEqual(self.install().returncode, 0)
+        archive = self.site / "1.3.0" / "app-1.3.0-x86_64-linux.tar.gz"
+        data = archive.read_bytes()
+        archive.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+        result = self.install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("součet", result.stderr)
+        self.assertTrue((self.home / ".local" / "lib" / "app" / "app").exists())
+
+    def test_foreign_signature_is_refused(self):
+        (self.site / "release.json").write_text(
+            (self.site / "release.json").read_text().replace("2026-12-12", "2026-12-13")
+        )
+        result = self.install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("podpis", result.stderr)
+        self.assertFalse((self.home / ".local" / "lib" / "app").exists())
+
+    def test_unmet_requirement_without_terminal_needs_force(self):
+        self.publish(FAKE_APP, {**SETTINGS, "min_memory_mb": "99999999", "linux_min_os": "nix 99"})
+        result = self.install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("paměť aspoň 99999999 MB", result.stderr)
+        self.assertIn("nix 99", result.stderr)
+        self.assertIn("--force", result.stderr)
+        self.assertEqual(self.install("--force").returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

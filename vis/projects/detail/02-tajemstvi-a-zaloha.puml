@@ -1,0 +1,34 @@
+' title: Detail projektu – tajemství a záloha
+' type: wireframe
+' req: ui/R3, projects/R9, projects/R11, github/R3, github/R5, github/R9
+@startsalt
+{
+{^"<b>1 · Běžný stav</b>"
+  {^"Tajemství (jen jména, hodnoty skryté)"
+    Hodnoty jsou v úložišti hesel systému.
+    "API_KLIC" | "••••••••" | { [ Změnit ] | [ Odebrat ] }
+    [ Přidat tajemství ]
+    <color:#B35C00>Agent může tajemství získat. Ukládejte jen údaje s omezeným oprávněním, které jde snadno zneplatnit.</color>
+  }
+  {^"Záloha na GitHub"
+    Poslední záloha: dnes 14:05 | [ Vypnout zálohu ]
+  }
+}
+{^"<b>2 · Nový projekt bez tajemství a zálohy</b>"
+  {^"Tajemství (jen jména, hodnoty skryté)"
+    Zatím žádná tajemství
+    [ Přidat tajemství ]
+  }
+  {^"Záloha na GitHub"
+    [ Zapnout zálohu ]
+  }
+}
+{^"<b>3 · Poslední změny nejsou zálohované</b>"
+  {^"Záloha na GitHub"
+    Poslední záloha: dnes 14:05
+    Poslední změny ještě nejsou zálohované. Požádejte agenta, ať je uloží a odešle.
+    [ Zkopírovat zprávu pro agenta ]
+  }
+}
+}
+@endsalt

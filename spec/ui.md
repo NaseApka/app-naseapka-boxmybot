@@ -8,32 +8,66 @@ Texty jsou česky, rodově neutrální, srozumitelné netechnikovi. Překlady, v
 |---|---|---|
 | `normal` | jinak | MCP Buddy |
 | `error` | trvá chyba, kterou má uživatel řešit | MCP Buddy – něco nefunguje |
-| `attention` | čeká žádost na uživatele: doména (`network/R12`), zapnutí zálohy (`github/R10`) | MCP Buddy – čeká na vás žádost |
+| `attention` | čeká žádost na uživatele: adresa (`network/R12`), zapnutí zálohy (`github/R10`), vzdálený server (`remote/R2`), nastavení ze šablony (`templates/R6`) | MCP Buddy – čeká na vás žádost |
 
-`attention` má přednost před `error`. Menu: Otevřít; Vypnout Linux (jen když běží; běžící příkazy na pozadí vyžadují potvrzení, `sandbox/R11`); Ukončit (běžící příkazy na pozadí také vyžadují potvrzení). Průběh ukončení je v `runtime.md` §Ukončení.
+Ve Windows jádro po instalaci jednou nastaví, aby byla ikona vidět přímo v liště (ve Windows 11 `IsPromoted` u záznamu appky v `HKCU\Control Panel\NotifyIconSettings`, který systém založí po prvním zobrazení ikony), a poznamená si to do `tray_promoted` (`entities.md`). Potom nastavení nemění, takže ikonu schovanou uživatelem nechá schovanou. Nejde-li to (záznam chybí, Windows 10), zůstane ikona mezi skrytými bez hlášky. Na Macu horní lišta, na Ubuntu `ubuntu.md` §Ikona.
+
+Je-li připojený aspoň jeden agent (otevřené spojení spojky, `ui/R13`), ikona má ve všech stavech značku připojení a popisek i menu ukazují „Připojení agenti: N“. `attention` má přednost před `error`. Menu: Otevřít; Vypnout Linux (jen když běží nebo startuje; běžící příkazy na pozadí vyžadují potvrzení, `sandbox/R11`); Ukončit (běžící příkazy na pozadí také vyžadují potvrzení). Průběh ukončení je v `runtime.md` §Ukončení.
 
 Systémové upozornění přijde při nové žádosti, při nové verzi (`platform/R4`) a při nové chybě. Kliknutí otevře okno, kde jsou žádosti, chyby i nová verze nahoře. Stejná událost se neupozorňuje opakovaně.
 
+## Úvodní obrazovka (`ui/R11`)
+
+Po instalaci se okno otevře úvodní obrazovkou, dřív než cokoli jiného. Text: kdo chce mít svá data od agenta co nejlépe oddělená, může appku používat v samostatném účtu počítače; vysvětlí proč. Dvě tlačítka, žádné předvolené ani zavření bez volby:
+
+- **Souhlasím, pokračovat v tomto účtu** – volba se uloží (`account_choice: this_account`) a následuje první spuštění.
+- **Chci samostatný účet** – ukáže text pro AI s tlačítkem Zkopírovat. Text žádá AI, aby uživatele provedla v jeho systému založením účtu bez práv správce, přepnutím do něj a instalací appky příkazem s přepínačem `--separate-account` (`features/app/distribution.md` §Instalace příkazem); obsahuje název systému a jeho verzi a celý instalační příkaz. Pod textem tlačítko Odebrat MCP Buddy z tohoto účtu, které spustí odinstalaci (`platform/R13`), a Zpět.
+
+Dokud volba není uložená, jádro nepřijme spojení spojky (agent dostane chybu „MCP Buddy is waiting for the user to finish setup in its window.“), nespustí Linux a nezaloží ani nezpřístupní žádnou složku; ikona je ve stavu `attention`. Zavře-li uživatel okno, obrazovka se ukáže při dalším otevření. První spuštění s `--separate-account` uloží `account_choice: separate` a obrazovku přeskočí. Volba platí i po aktualizaci (`platform/R5`); nová instalace bez zachovaných dat se ptá znovu.
+
 ## První spuštění (`ui/R7`)
 
-1. Kořenový adresář: předvyplněno `%USERPROFILE%\MCP Buddy`; tlačítka Použít a Vybrat jinou složku. Složka se založí až potvrzením. Má-li vybraná složka podsložky, appka je před potvrzením vyjmenuje jako budoucí projekty přístupné agentovi.
+1. Kořenový adresář: předvyplněno `%USERPROFILE%\MCP Buddy`, na Macu a Ubuntu `~/MCP Buddy`; tlačítka Použít a Vybrat jinou složku. Složka se založí až potvrzením. Má-li vybraná složka podsložky, appka je před potvrzením vyjmenuje jako budoucí projekty přístupné agentovi.
 2. Propojení s agentem (`features/mcp/connection.md`); jde přeskočit.
 
 Appka odmítne adresář, který obsahuje data nebo instalaci appky nebo v nich leží (typicky celý disk, `C:\Users`, domovská složka), protože by agent získal přístup k nastavení appky (`projects/R15`), a síťovou cestu, kde nefunguje koš ani sledování změn (`projects/R8`, `projects/R12`). Řekne proč.
 
 ## Hlavní okno (`ui/R1`, `ui/R2`)
 
-Shora: čekající žádosti (doména, záloha); chyby s radou; pruh nové verze (šablona); agenti, kteří se připojili, s časem posledního spojení, a odkaz na návod k propojení; kořenový adresář s tlačítky Otevřít složku a Změnit; seznam projektů s počtem. Řádek projektu: název, běžící příkazy, upozornění na neodeslanou zálohu. Chybějící projekt je označený „složka nenalezena“ s tlačítky Připojit k jiné složce a Smazat data (`projects/R17`). Prázdný seznam vysvětlí, že projekt je podsložka a že ho umí založit i agent. Dále Nastavení, Zkontrolovat, že vše funguje (`features/app/diagnostics.md`) a Záloha na GitHub (`features/github/backup.md`).
+Shora: čekající žádosti (adresa, záloha, vzdálený server, nastavení ze šablony); chyby s radou; pruh nové verze (šablona); agenti, kteří se připojili, s časem posledního spojení, a odkaz na návod k propojení; kořenový adresář s tlačítky Otevřít složku a Změnit; seznam projektů s počtem. Řádek projektu: název, běžící příkazy, upozornění na neodeslanou zálohu. Chybějící projekt je označený „složka nenalezena“ s tlačítky Připojit k jiné složce a Smazat data (`projects/R17`). Prázdný seznam vysvětlí, že projekt je podsložka a že ho umí založit i agent. Dále Nový projekt ze šablony a seznam šablon s přidáním (výběr souboru i přetažení) a odebráním (`features/templates/templates.md`), Nastavení, Zkontrolovat, že vše funguje (`features/app/diagnostics.md`) a Záloha na GitHub (`features/github/backup.md`). Po připojení GitHubu okno nabídne zálohu nastavení a Obnovit ze zálohy (`features/backup/settings.md`).
 
 ## Detail projektu (`ui/R3`)
 
-- **Povolené domény:** výjimky projektu s přidáním a odebráním; přepínač „Agent smí domény povolovat sám“; seznam zamítnutých domén, zaškrtnutím se doména povolí; rozbalitelný výchozí seznam jen pro čtení; odkaz Otevřít konfigurační soubor (`network/R6`).
+- **Povolené adresy:** výjimky projektu s doménou, protokolem a portem, přidání (protokol předvyplní port) a odebrání; sady (`network/R18`) přidané a odebírané jedním kliknutím, s náhledem adres a nabídkou nové verze ke schválení; seznam zablokovaných spojení s doménou, protokolem, portem a důvodem, zaškrtnutím se povolí (kromě místní sítě a tohoto počítače); rozbalitelný výchozí seznam jen pro čtení; odkaz Otevřít konfigurační soubor (`network/R6`, `ui/R3`). V začátečnickém režimu bez protokolu, portu a seznamu zablokovaných spojení (`ui/R12`).
+- **Změny a verze:** rozdělaná a odložené změny, přijmout, odložit, zahodit, vrátit k…, seznam verzí, vydat verzi (`features/github/changes.md`).
+- **Vzdálené servery:** přidání, potvrzení žádosti agenta, potvrzení otisku, Vyzkoušet připojení (`features/remote/files.md`).
 - **Zpřístupněné servery:** adresy s Otevřít a Vypnout, u dočasné adresy důvod (`features/network/published-servers.md`).
 - **Tajemství:** seznam jmen, přidat, nahradit, smazat. Trvale viditelný text: „Agent může tato tajemství získat, protože je dostávají jeho příkazy. Ukládejte jen údaje s omezeným oprávněním, které jde snadno zneplatnit.“ (`projects/R11`)
 - **Záloha:** zapnout, vypnout, stav, zpráva pro agenta, vynechané soubory (`features/github/backup.md`).
 - **Obnovit prostředí** a **Smazat projekt** (`features/projects/projects.md`).
 
+## Stav práce na projektu (`ui/R13`)
+
+V řádku projektu v hlavním okně i v záhlaví detailu projektu je trvale vidět:
+
+- **Agent:** „Pracuje Claude“ (název podle `clientInfo` spojení, `features/mcp/connection.md` §Přehled agentů; neznámý klient pod svým názvem) a „naposledy před …“; bez požadavku od spuštění jádra „Agent nepracuje“. Agent pracuje s projektem, dokud je jeho spojení otevřené a poslední požadavek na projekt je mladší než 5 minut; pak už jen „naposledy před …“. Více agentů na jednom projektu se vypíše všechny.
+- **Linux:** „Linux běží“, když Linux běží a uživatel projektu je v něm založený a přihlášený; „Linux se spouští“ ve stavu `starting`; jinak „Linux je vypnutý, spustí se s dalším požadavkem agenta“ (`sandbox/R9`).
+- **Příkazy na pozadí:** počet běžících (`mcp/R15`), jen když je nenulový.
+
+Údaje drží jádro v paměti (`ProjectActivity`, `entities.md`), neukládají se; po restartu jádra začínají prázdné. Jádro posílá změnu oknu hned, ne pravidelným dotazováním, takže se okno změní do 2 sekund od požadavku. Indikace je v obou režimech stejná (`ui/R12`).
+
+## Režim okna (`ui/R12`)
+
+Okno má začátečnický a pokročilý režim, výchozí je začátečnický. Přepíná se v Nastavení a ukládá do `settings.yaml` (`ui_mode`). Přepnutí nic nemaže ani nemění, jen ukazuje víc nebo méně.
+
+- **Začátečnický** ukazuje projekty, žádosti agenta, zálohu a zjednodušené nastavení. Povolené adresy bez protokolu a portu, změny v projektu jen jako „hotové / rozdělané“. Diagnostika jen výsledek po krocích s radou.
+- **Pokročilý** navíc ukazuje protokoly a porty, seznam zablokovaných spojení, podrobnosti vzdálených serverů a změn a u diagnostiky technický detail každého kroku.
+
+Žádosti agenta, bezpečnostní upozornění, potvrzení a chyby vypadají v obou režimech stejně a režim nic nepovoluje sám. Konkrétní rozdělení prvků detailu projektu určují soubory jednotlivých funkcí.
+
 ## Nastavení
+
+Na Macu a Ubuntu přibývá Odinstalovat MCP Buddy (`macos.md` §Odinstalace, `ubuntu.md`). Přibývá i přepínač režimu okna a oddíl Záloha nastavení se stavem, kódem (vytvořit, nový kód, „kód mohl uniknout“) a vypnutím (`features/backup/settings.md`).
 
 K volbám šablony přibývá paměť pro Linux s vysvětlením, že se projeví po příštím spuštění Linuxu (`platform/R8`).
 
@@ -46,10 +80,12 @@ Kde uživatel rozhoduje o něčem, co appka dál nehlídá, řekne mu to okno je
 | Místo | Co sděluje |
 |---|---|
 | povolení domény | agent na ni může odeslat data projektu; u hvězdičky co všechno zahrnuje |
-| Agent smí domény povolovat sám | agent si otevře cokoli na internetu bez dotazu |
+| povolení SSH/SFTP | povolení přenosu souborů dovolí i spouštět příkazy na tom serveru, pokud je server dovolí (`network/R15`) |
+| povolení jiného TCP | appka obsah spojení nepozná (`network/R15`) |
+| sada služby, kam může kdokoli nahrávat obsah | agent odtud může stáhnout cokoli, co tam kdokoli nahrál (`network/R18`) |
 | Otevřít stránku v běžném prohlížeči | stránku vytvořil agent a povolené domény se na ni nevztahují |
 | přeskočení bezpečného nastavení agenta | agent umí číst soubory a spouštět příkazy i mimo appku |
-| přidání vynechaného souboru | soubor může ve Windows sám spouštět příkazy |
+| přidání vynechaného souboru | soubor může na počítači sám spouštět příkazy |
 
 Tajemství mají vlastní text výše. Hranici odpovědnosti uvádí i návod k propojení.
 
@@ -65,3 +101,7 @@ Každá chyba říká, co nefunguje, co to znamená a co udělat; technický det
 4. Vypnuté spouštění po přihlášení zůstane vypnuté i po aktualizaci (`ui/R8`, `platform/R5`).
 5. Výběr složky s podsložkami je před potvrzením ukáže (`ui/R7`); výběr domovské složky je odmítnut s vysvětlením (`projects/R15`).
 6. Nedostupný kořenový adresář ukáže chybu s radou a Linux se kvůli kontrole nespustí (`ui/R4`).
+7. Před volbou na úvodní obrazovce agent nedostane žádný nástroj a nevznikne žádná složka; po instalaci s `--separate-account` se obrazovka neukáže; volba přežije aktualizaci (`ui/R11`).
+8. Přepnutí režimu a zpět nezmění žádné nastavení ani data; žádost agenta vypadá v obou režimech stejně (`ui/R12`).
+9. Ve Windows 11 je ikona po instalaci vidět v liště; když ji uživatel schová a appka se restartuje, zůstane schovaná (`ui/R6`).
+10. Do 2 sekund po prvním požadavku agenta na projekt ukáže řádek projektu i detail jméno agenta a stav Linuxu „se spouští“ nebo „běží“; ikona má značku připojení, dokud je spojka připojená; v obou režimech okna vypadá indikace stejně (`ui/R13`).

@@ -2,7 +2,7 @@
 
 ## Spuštění (`mcp/R8`)
 
-`bash -c <command>` pod uživatelem projektu v `~/project`, bez terminálu, s prázdným vstupem. Prostředí: běžné proměnné, `LANG=C.UTF-8`, proxy (`features/network/domains.md`), git (`features/github/backup.md`) a tajemství projektu. Výsledek nese zvlášť `stdout`, `stderr`, `exit_code`, dobu běhu a `blocked_domains` – domény zablokované projektu během příkazu (`network/R7`). Nenulový návratový kód není chyba nástroje.
+`bash -c <command>` pod uživatelem projektu v `~/project`, bez terminálu, s prázdným vstupem. Prostředí: běžné proměnné, `LANG=C.UTF-8`, síť přes bránu `netgate` bez proměnných proxy (`features/network/domains.md`), git (`features/github/backup.md`) a tajemství projektu. Výsledek nese zvlášť `stdout`, `stderr`, `exit_code`, dobu běhu a `blocked_connections` – spojení zablokovaná projektu během příkazu s doménou, portem, protokolem a důvodem (`network/R7`). Nenulový návratový kód není chyba nástroje.
 
 ## Časový limit (`mcp/R14`)
 

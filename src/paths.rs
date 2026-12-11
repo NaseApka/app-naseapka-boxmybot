@@ -16,7 +16,8 @@ pub enum Kind {
     /// Small data that should follow the user to another computer.
     Data,
     /// Data of this computer or large data (a disk image, a local database).
-    /// On Linux the same directory as `Data`: never reuse file names.
+    /// On Linux the same directory as `Data`, on macOS `Config` as well:
+    /// never reuse file names.
     LocalData,
     /// Anyone may delete it at any time; the app creates it again.
     Cache,

@@ -1,9 +1,12 @@
 //! Single instance and the pipe between the core and window processes
 //! (SPEC.md §Běh na pozadí s ikonou). The protocol is one JSON message per
 //! line. The core holds a lock file; the endpoint file next to it carries the
-//! random pipe name, so nobody else can guess and occupy it in advance.
+//! address of the pipe: on Windows a random name, so nobody else can guess and
+//! occupy it in advance; elsewhere a socket file in a directory only the user
+//! may enter.
 
 use std::fs::{File, TryLockError};
+#[cfg(windows)]
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -11,7 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use interprocess::local_socket::{GenericNamespaced, ListenerOptions, Stream, prelude::*};
+use interprocess::local_socket::{ListenerOptions, Name, Stream, prelude::*};
 use serde::{Deserialize, Serialize};
 
 use crate::i18n::{tr, tr_args};
@@ -19,6 +22,9 @@ use crate::update::UpdateStatus;
 
 const LOCK_FILE: &str = "core.lock";
 const ENDPOINT_FILE: &str = "core.endpoint";
+/// Directory of the socket outside Windows; only the user may enter it.
+#[cfg(unix)]
+const SOCKET_DIR: &str = "core-socket";
 
 /// Messages between processes. The app adds its own variants.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,8 +107,10 @@ pub fn acquire(dir: &Path) -> Result<Option<Primary>, String> {
 
 impl Drop for Primary {
     fn drop(&mut self) {
-        // A leftover endpoint is harmless: the next core removes it.
+        // Leftovers are harmless: the next core removes them.
         let _ = std::fs::remove_file(self.dir.join(ENDPOINT_FILE));
+        #[cfg(unix)]
+        let _ = std::fs::remove_file(self.dir.join(SOCKET_DIR).join("core.sock"));
     }
 }
 
@@ -202,9 +210,45 @@ fn split(stream: Stream) -> (Sender, Receiver) {
     )
 }
 
-fn random_name() -> String {
+/// Address of a new listener, written into the endpoint file.
+#[cfg(windows)]
+fn new_address(_dir: &Path) -> io::Result<String> {
     let part = || RandomState::new().hash_one(std::process::id());
-    format!("{}-{:016x}{:016x}", crate::APP_NAME, part(), part())
+    Ok(format!(
+        "{}-{:016x}{:016x}",
+        crate::APP_NAME,
+        part(),
+        part()
+    ))
+}
+
+/// A socket file in a directory of mode 0700: other users cannot reach it.
+/// A leftover of a crashed core is removed (the lock is ours).
+#[cfg(unix)]
+fn new_address(dir: &Path) -> io::Result<String> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    let socket_dir = dir.join(SOCKET_DIR);
+    match std::fs::DirBuilder::new().mode(0o700).create(&socket_dir) {
+        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+        _ => {}
+    }
+    // An existing directory may have been made by somebody else.
+    std::fs::set_permissions(&socket_dir, std::fs::Permissions::from_mode(0o700))?;
+    let path = socket_dir.join("core.sock");
+    match std::fs::remove_file(&path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    path.into_os_string()
+        .into_string()
+        .map_err(|_| io::Error::other("the cache directory is not valid UTF-8"))
+}
+
+fn to_name(address: &str) -> io::Result<Name<'_>> {
+    #[cfg(windows)]
+    return address.to_ns_name::<interprocess::local_socket::GenericNamespaced>();
+    #[cfg(unix)]
+    return address.to_fs_name::<interprocess::local_socket::GenericFilePath>();
 }
 
 /// Only the owner (the signed-in user) may use the pipe.
@@ -217,10 +261,12 @@ fn owner_only(options: ListenerOptions<'_>) -> io::Result<ListenerOptions<'_>> {
     Ok(options.security_descriptor(sd))
 }
 
-/// The core runs only on Windows; elsewhere this serves the tests.
-#[cfg(not(windows))]
+/// The directory of the socket guards it (`new_address`); the socket itself
+/// gets 0600 as well.
+#[cfg(unix)]
 fn owner_only(options: ListenerOptions<'_>) -> io::Result<ListenerOptions<'_>> {
-    Ok(options)
+    use interprocess::os::unix::local_socket::ListenerOptionsExt;
+    Ok(options.mode(0o600))
 }
 
 /// Accepts connections on background threads and reports them to `on_event`.
@@ -229,8 +275,8 @@ where
     F: Fn(ConnId, ConnEvent) + Send + Sync + 'static,
 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
-    let name = random_name();
-    let options = ListenerOptions::new().name(name.as_str().to_ns_name::<GenericNamespaced>()?);
+    let name = new_address(&primary.dir)?;
+    let options = ListenerOptions::new().name(to_name(&name)?);
     let listener = owner_only(options)?.create_sync()?;
     // Write and rename: a client never reads a half-written name.
     let endpoint = primary.dir.join(ENDPOINT_FILE);
@@ -289,7 +335,7 @@ where
 /// Connects to the running core.
 pub fn connect(dir: &Path) -> io::Result<(Sender, Receiver)> {
     let name = std::fs::read_to_string(dir.join(ENDPOINT_FILE))?;
-    let stream = Stream::connect(name.to_ns_name::<GenericNamespaced>()?)?;
+    let stream = Stream::connect(to_name(name.trim())?)?;
     Ok(split(stream))
 }
 

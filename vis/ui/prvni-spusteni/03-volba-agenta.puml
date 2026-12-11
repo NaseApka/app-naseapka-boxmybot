@@ -4,8 +4,9 @@
 @startsalt
 {
 {^"<b>Volba agenta</b>"
-  ( ) Claude Desktop
-  ( ) ChatGPT / Codex
+  Kterého agenta chcete propojit? Můžete oba.
+  [X] Claude Desktop
+  [X] ChatGPT / Codex
   [Pokračovat]
 }
 }

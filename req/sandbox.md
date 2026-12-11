@@ -1,16 +1,16 @@
 # Izolovaný Linux
 
 ## R1 · omezení · zákazník
-Příkazy agenta běží v miniaturním Linuxu (nejspíš Alpine) v emulátoru QEMU, který je součástí instalačního balíčku appky ([[platform/R2]]) a appka ho sama spouští.
+Příkazy agenta běží v miniaturním Linuxu (nejspíš Alpine), který appka sama spouští: ve Windows v emulátoru QEMU, který je součástí instalačního balíčku ([[platform/R2]]), na Macu ve virtuálním počítači pomocí virtualizace vestavěné v macOS, bez QEMU, a na Ubuntu v QEMU, které je součástí balíčku appky, s virtualizací vestavěnou v systému (KVM). Nabídka nástrojů v Linuxu a pravidla jsou na všech systémech stejné. Kde ostatní požadavky mluví o emulátoru, platí na Macu pro tento virtuální počítač.
 
 ## R2 · omezení · zákazník
-Emulátor běží v softwarovém režimu, nic se v systému neinstaluje ani nezapíná; nižší rychlost je přijatelná.
+Appka použije nejrychlejší virtualizaci, která na daném systému funguje bez instalace, zapínání a práv správce. Ve Windows běží emulátor v softwarovém režimu; stejně na Ubuntu, když virtualizace není dostupná, a appka to uživateli řekne. Nižší rychlost softwarového režimu je přijatelná.
 
 ## R3 · kvalitativní · zákazník
 Linux nemá vlastní síť ani přímý přístup na disk hostitele; přístup k souborům jde jen přes appku ([[projects/R3]]) a k síti jen přes povolená pravidla ([[network/R1]], [[network/R3]]).
 
 ## R4 · funkční · zákazník
-V Linuxu je Python, git ([[github/R4]]) a běžné nástroje (sed, awk, nástroje pro XML apod.).
+V Linuxu je Python, git ([[github/R4]]) a běžné nástroje (sed, awk, nástroje pro XML apod.). Předinstalované jsou i nástroje na zmenšení a převod obrázků běžných formátů včetně HEIC.
 
 ## R5 · funkční · zákazník
 Agent si o systémový balíček řekne přes MCP ([[mcp/R1]]); appka ho nainstaluje sama jen z povolených zdrojů ([[network/R4]]), agent root nedostane.
@@ -19,17 +19,17 @@ Agent si o systémový balíček řekne přes MCP ([[mcp/R1]]); appka ho nainsta
 Každý projekt si bez roota vytvoří vlastní Python prostředí ve svém domově ([[projects/R5]]), včetně vlastní verze Pythonu; různé projekty mohou používat různé verze.
 
 ## R7 · omezení · konzultant
-Emulátor běží v izolovaném prostředí Windows (AppContainer) bez práv správce: nemá žádný přímý přístup k síti a k souborům smí jen do kořenové složky projektů a ke svým vlastním souborům. Síť i veškerá komunikace s appkou jdou výhradně přes appku, která hlídá povolené domény ([[network/R5]]). Appka emulátor bez této izolace nikdy nespustí; když izolaci nejde vytvořit, emulátor se nespustí a appka to uživateli srozumitelně oznámí. Rychlost tím zůstává podle [[R2]].
+Linux běží bez práv správce a odděleně od počítače uživatele: ve Windows je emulátor v izolovaném prostředí AppContainer, na Macu oddělení zajišťuje virtualizace systému a virtuální počítač nemá síťovou kartu, na Ubuntu běží emulátor bez sítě a s přístupem jen ke svým souborům, omezený prostředky systému. Nemá žádný přímý přístup k síti a k souborům smí jen do kořenové složky projektů a ke svým vlastním souborům. Síť i veškerá komunikace s appkou jdou výhradně přes appku, která hlídá povolené domény ([[network/R5]]). Appka Linux bez této izolace nikdy nespustí; když izolaci nejde vytvořit, Linux se nespustí a appka to uživateli srozumitelně oznámí. Rychlost ve Windows tím zůstává podle [[R2]].
 
 ## R8 · omezení · konzultant
-Projekty jsou od sebe oddělené jen uživateli Linuxu ([[projects/R2]]); agent, který by přes chybu v Linuxu získal roota, by viděl všechny projekty, ale nic dalšího ve Windows ([[R7]]). Je to přijatelný známý limit, protože všechny projekty patří témuž uživateli.
+Projekty jsou od sebe oddělené jen uživateli Linuxu ([[projects/R2]]); agent, který by přes chybu v Linuxu získal roota, by viděl všechny projekty, ale nic dalšího na počítači uživatele ([[R7]]). Je to přijatelný známý limit, protože všechny projekty patří témuž uživateli.
 @schváleno: zákazník
 
 ## R9 · funkční · zákazník
 Emulátor ([[R1]]) se nespouští se startem appky, aby na slabém počítači zbytečně nezabíral paměť; spustí ho až první požadavek agenta přes MCP ([[mcp/R1]]). Samotné připojení agenta a zjištění dostupných nástrojů se za požadavek nepočítá.
 
 ## R10 · funkční · zákazník
-Dokud Linux startuje ([[R9]]), dostane agent na požadavek, který ho potřebuje, hned odpověď, že se Linux teprve spouští, s pokynem zeptat se znovu za 10 sekund. Odpověď je srozumitelně odlišená od chyby, aby agent práci nevzdal. Nepodaří-li se Linux spustit, dostane agent místo pokynu chybu s důvodem. Pevný limit doby startu není, závisí na počítači.
+Požadavek agenta, který potřebuje Linux, počká na jeho start ([[R9]]) nejvýš 30 sekund, a když Linux naběhne, rovnou se provede; čeká appka, agent sám čekat nemusí umět. Nestihne-li naběhnout, dostane agent odpověď, že se Linux ještě spouští, s pokynem volání hned zopakovat a zkoušet to aspoň 2 minuty. Zopakované volání čeká stejně. Odpověď je srozumitelně odlišená od chyby, aby agent práci nevzdal. Nepodaří-li se Linux spustit, dostane agent místo toho hned chybu s důvodem. Pevný limit doby startu není, závisí na počítači.
 
 ## R11 · funkční · konzultant
 Po 30 minutách bez požadavku agenta appka Linux řádně vypne a uvolní paměť; další požadavek ho znovu spustí ([[R9]]). Dokud běží příkaz na pozadí ([[mcp/R15]]), Linux se nevypne. Uživatel ho může vypnout i ručně z ikony appky ([[ui/R6]]).

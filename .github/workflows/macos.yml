@@ -1,0 +1,74 @@
+name: macOS
+
+# Package for Macs with Apple Silicon (SPEC.md §macOS), run by hand to try a
+# build before a release; release.yml builds the released one. Only for apps
+# with MACOS := 1.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prebuilt:
+    if: ${{ !startsWith(github.repository, 'NaseApka/template-') }}
+    runs-on: ubuntu-24.04
+    outputs:
+      macos: ${{ steps.platforms.outputs.macos }}
+      prebuilt: ${{ steps.platforms.outputs.prebuilt }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Staví se macOS?
+        id: platforms
+        run: |
+          echo "macos=$(sed -n 's/^MACOS := *\([01]\) *$/\1/p' Makefile)" >> "$GITHUB_OUTPUT"
+          if [ -f package/prebuild.sh ]; then echo "prebuilt=1" >> "$GITHUB_OUTPUT"; fi
+
+      # Files only Linux can build (SPEC.md §Soubory sestavené na Linuxu).
+      - run: make prebuilt
+        if: ${{ steps.platforms.outputs.macos == '1' }}
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ steps.platforms.outputs.macos == '1' && steps.platforms.outputs.prebuilt == '1' }}
+        with:
+          name: prebuilt
+          path: dist/prebuilt/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
+          overwrite: true
+
+  macos:
+    needs: prebuilt
+    if: ${{ needs.prebuilt.outputs.macos == '1' }}
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+          rustup target add aarch64-apple-darwin
+
+      - run: cargo clippy --all-targets --all-features --locked -- -D warnings
+      - run: cargo test --all-features --locked
+
+      - uses: actions/download-artifact@v8
+        if: ${{ needs.prebuilt.outputs.prebuilt == '1' }}
+        with:
+          name: prebuilt
+          path: dist/prebuilt/
+
+      - run: make macos
+
+      # Only for trying out; release.yml builds the package for users.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-macos
+          path: dist/*-macos.dmg
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+          compression-level: 0

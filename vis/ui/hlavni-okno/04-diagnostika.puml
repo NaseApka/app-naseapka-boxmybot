@@ -3,17 +3,59 @@
 ' req: ui/R5, ui/R10
 @startsalt
 {
-{^"<b>Diagnostika</b>"
+{^"<b>1 · Příkaz selhal</b>"
   Linux | <color:#27AE60>OK</color>
   Čtení a zápis souborů | <color:#27AE60>OK</color>
   Příkaz | <color:#C0392B><b>CHYBA</b></color>
   Webový server a prohlížeč | <color:#27AE60>OK</color>
   Otevření stránky v prohlížeči | <color:#27AE60>OK</color>
+  Skutečné připojení k internetu | <color:#27AE60>OK</color>
   Proxy: povolená a odmítnutá doména | <color:#27AE60>OK</color>
   Připojení agenta | <color:#27AE60>OK</color>
   --
   <color:#C0392B>Krok Příkaz selhal.</color>
-  [Zkopírovat text pro AI] | [Spustit znovu]
+  Co dělat: zkontrolujte, že příkaz je nainstalovaný
+  a povolený, a diagnostiku spusťte znovu.
+  { [Zkopírovat text pro AI] | [Spustit znovu] }
+}
+{^"<b>2 · Počítač nemá internet</b>"
+  Linux | <color:#27AE60>OK</color>
+  Čtení a zápis souborů | <color:#27AE60>OK</color>
+  Příkaz | <color:#27AE60>OK</color>
+  Webový server a prohlížeč | <color:#27AE60>OK</color>
+  Otevření stránky v prohlížeči | <color:#27AE60>OK</color>
+  Skutečné připojení k internetu | <color:#C0392B><b>CHYBA</b></color>
+  --
+  <color:#C0392B>Počítač nemá připojení k internetu.</color>
+  Co dělat: zkontrolujte kabel nebo Wi-Fi a zkuste
+  otevřít běžnou stránku v prohlížeči. Potom spusťte znovu.
+  { [Zkopírovat text pro AI] | [Spustit znovu] }
+}
+{^"<b>3 · Spojení zablokovala appka</b>"
+  Linux | <color:#27AE60>OK</color>
+  Čtení a zápis souborů | <color:#27AE60>OK</color>
+  Příkaz | <color:#27AE60>OK</color>
+  Webový server a prohlížeč | <color:#27AE60>OK</color>
+  Otevření stránky v prohlížeči | <color:#27AE60>OK</color>
+  Skutečné připojení k internetu | <color:#C0392B><b>CHYBA</b></color>
+  --
+  <color:#C0392B>Počítač internet má, appka spojení zablokovala.</color>
+  Co dělat: v nastavení appky povolte doménu, kterou
+  potřebujete, a diagnostiku spusťte znovu.
+  { [Zkopírovat text pro AI] | [Spustit znovu] }
+}
+{^"<b>4 · Co dělat, když krok selže</b>"
+  Linux | Restartujte počítač a spusťte diagnostiku znovu.
+  Čtení a zápis souborů | Zkontrolujte, že složka projektu existuje.
+  Příkaz | Zkontrolujte, že je příkaz nainstalovaný a povolený.
+  Webový server a prohlížeč | Zavřete programy, které blokují port, a zkuste znovu.
+  Otevření stránky v prohlížeči | Zkuste jiný prohlížeč.
+  Skutečné připojení k internetu | Počítač nemá internet: zkontrolujte síť.
+  Skutečné připojení k internetu | Appka spojení zablokovala: povolte doménu.
+  Proxy: povolená a odmítnutá doména | Povolte doménu v nastavení appky.
+  Připojení agenta | Zkontrolujte, že agent běží a je propojen.
+  --
+  { [Zkopírovat text pro AI] | [Spustit znovu] }
 }
 }
 @endsalt

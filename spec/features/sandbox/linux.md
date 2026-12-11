@@ -1,29 +1,33 @@
 # Izolovaný Linux
 
+Emulátor, disky a izolace níže jsou pro Windows; Mac má vlastní v `macos.md` §Virtuální počítač, Ubuntu v `ubuntu.md` §Emulátor. Ostatní platí pro všechny systémy.
+
 ## Obraz
 
-Alpine x86_64, sestavený automaticky při buildu ze zamčených verzí balíčků a uložený jen pro čtení. Obsahuje Python, `uv`, `git`, `bash`, `sed`, `awk`, `grep`, `ripgrep`, `curl`, `jq`, `xmlstarlet`, `sshd`, `sshfs`, nástroje pro síťové prostory a šifrovaný swap (`sandbox/R4`). Konkrétní verze určuje build.
+Alpine pro `x86_64` (Windows na x86-64, Ubuntu) a `aarch64` (Windows na ARM, Mac), sestavený automaticky při buildu ze zamčených verzí balíčků a uložený jen pro čtení. Obsahuje Python, `uv`, `git`, `bash`, `sed`, `awk`, `grep`, `ripgrep`, `curl`, `jq`, `xmlstarlet`, ImageMagick s podporou HEIC, JPEG, PNG a WebP (`magick`) a `exiftool` na zmenšení, převod a otočení obrázků, `sshd`, `sshfs`, nástroje pro síťové prostory a šifrovaný swap (`sandbox/R4`). Konkrétní verze určuje build. Obsah nabídky je na všech systémech stejný (`sandbox/R1`). Pro síť obsahuje bránu `netgate`, `nftables` a rozhraní `dummy` `gate0` (`features/network/domains.md`).
+
+**Seznam nástrojů pro agenta** (`mcp/R16`): build obrazu z téhož seznamu balíčků vyrobí `tools.yaml` s nástroji, které agent používá (příkaz, k čemu slouží, verze). Jádro z něj skládá část `instructions` serveru o předinstalovaných nástrojích, včetně zmínky, že o další balíček jde požádat `install_package`, a vrací ho v `get_environment`. Ručně se seznam nepíše, takže vždy odpovídá obrazu dané verze appky. Test ověří, že každý příkaz ze seznamu v obrazu je.
 
 Disky: obraz (jen čtení); `data.qcow2` s domovy a doinstalovanými balíčky, roste podle potřeby, nejvýš 32 GB; `swap.qcow2` (níže). Smazané místo se vrací hostiteli.
 
 ## Emulátor
 
-QEMU jen se softwarovou emulací (`sandbox/R2`), bez sítě, sdílení složek, USB, zvuku a obrazovky. Paměť podle nastavení, procesorů polovina logických jader hostitele, 1 až 4. Běží v AppContaineru bez schopností (`sandbox/R7`); přístup dostane jen ke svým souborům. Aktualizace instalační adresář vymění, proto jádro oprávnění ověří a doplní před každým spuštěním. Jádro před předáním prvního požadavku ověří, že proces v AppContaineru opravdu je; jinak ho ukončí. Spuštění bez izolace neexistuje ani jako volba.
+QEMU (`qemu-system-x86_64`, na Windows na ARM `qemu-system-aarch64`) jen se softwarovou emulací (`sandbox/R2`), bez sítě, sdílení složek, USB, zvuku a obrazovky. Paměť podle nastavení, procesorů polovina logických jader hostitele, 1 až 4. Běží v AppContaineru bez schopností (`sandbox/R7`); přístup dostane jen ke svým souborům. Aktualizace instalační adresář vymění, proto jádro oprávnění ověří a doplní před každým spuštěním. Jádro před předáním prvního požadavku ověří, že proces v AppContaineru opravdu je; jinak ho ukončí. Spuštění bez izolace neexistuje ani jako volba.
 
-Projekty jsou od sebe oddělené jen uživateli a síťovými prostory Linuxu; root v Linuxu by viděl všechny projekty, ale nic dalšího ve Windows. Je to přijatý známý limit (`sandbox/R8`) a patří do `doc/operations.md`.
+Projekty jsou od sebe oddělené jen uživateli a síťovými prostory Linuxu; root v Linuxu by viděl všechny projekty, ale nic dalšího na počítači. Je to přijatý známý limit (`sandbox/R8`) a patří do `doc/operations.md`.
 
 ## Životní cyklus
 
 `stopped → starting → running → stopping`, navíc `failed` s důvodem.
 
-- **Start:** první volání nástroje agentem nebo akce uživatele, která Linux potřebuje (`sandbox/R9`). Souběžné požadavky sdílejí jeden start. Pevný limit doby není (`sandbox/R10`); selháním je konec procesu, pád jádra Linuxu nebo chyba hlášená init skriptem. Další požadavek po selhání zkusí start znovu.
+- **Start:** první volání nástroje agentem nebo akce uživatele, která Linux potřebuje (`sandbox/R9`). Souběžné požadavky sdílejí jeden start. Pevný limit doby startu není (`sandbox/R10`), limit z prototypu se nepřebírá: první start může zdržet antivirus. Volání, které Linux potřebuje, na start čeká nejvýš 30 s a po naběhnutí se rovnou provede; jinak vrátí `linux_starting` (`features/mcp/interface.md`). Dokud emulátor běží a nic nehlásí chybu, stav zůstává `starting` a uživatel může start ukončit z ikony. Selháním je konec procesu, pád jádra Linuxu nebo chyba hlášená init skriptem. Další požadavek po selhání zkusí start znovu.
 - **Vypnutí:** po 30 minutách bez volání nástroje, když neběží příkaz ani akce appky; příkaz na pozadí vypnutí brání (`sandbox/R11`). Dále ručně z ikony. Nejdřív řádně, po 20 s násilně. Při ukončení appky, odhlášení a aktualizaci platí kratší limit z `runtime.md` §Ukončení; souborový systém to musí přežít.
 - **Neočekávaný konec:** rozpracovaná volání skončí chybou „Linux se neočekávaně ukončil“, další požadavek ho spustí.
 - Čas v Linuxu se po uspání počítače srovná s hostitelem.
 
 ## Nedostatek paměti (`sandbox/R12`, `platform/R8`)
 
-Swap je při každém startu nový soubor do 2 GB. Šifruje ho Linux (dm-crypt, náhodný klíč jen v jeho paměti). Po vypnutí se smaže; zbylý po pádu se smaže při startu jádra. Příkaz ukončený pro nedostatek paměti vrátí srozumitelnou chybu s radou zvýšit paměť v nastavení. Dojde-li místo na disku Windows, platí totéž.
+Swap je při každém startu nový soubor do 2 GB. Šifruje ho Linux (dm-crypt, náhodný klíč jen v jeho paměti). Po vypnutí se smaže; zbylý po pádu se smaže při startu jádra. Příkaz ukončený pro nedostatek paměti vrátí srozumitelnou chybu s radou zvýšit paměť v nastavení. Dojde-li místo na disku počítače, platí totéž.
 
 ## Systémové balíčky (`sandbox/R5`)
 

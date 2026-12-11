@@ -6,23 +6,22 @@
 Unicode true
 !include "MUI2.nsh"
 !include "nsDialogs.nsh"
-!include "FileFunc.nsh"
 !include "LogicLib.nsh"
 !include "WinVer.nsh"
 !include "x64.nsh"
+!include "FileFunc.nsh"
 
-; --- App-specific: name, icon, requirements, shortcuts ---------------------
+; --- App-specific: name, requirements, shortcuts ---------------------
 !define DISPLAY_NAME "MCP Buddy"
 !define PUBLISHER "NašeApka"
-; !define MUI_ICON "..\assets\app.ico"
-; !define MUI_UNICON "..\assets\app.ico"
-; What the computer should have; an unmet one only warns. Not defined = not
-; checked. Windows reports less memory than installed: 8 GB is about 7500.
-!define MIN_BUILD 17763
-!define MIN_RAM_MB 7000
-!define MIN_CPUS 4
+; What the computer should have (MIN_BUILD, MIN_RAM_MB, MIN_CPUS) comes from
+; [package.metadata.install] in Cargo.toml through the Makefile; an unmet one
+; only warns, not defined = not checked.
 ; -------------------------------------------------------------------------
 
+; Made from assets/app.png by `make windows` (SPEC.md §Ikona appky).
+!define MUI_ICON "${ICON}"
+!define MUI_UNICON "${ICON}"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}"
 
 Name "${DISPLAY_NAME}"
@@ -41,12 +40,19 @@ Var DeleteData
 Var DeleteDataBox
 Var Unmet    ; unmet requirements, one per line
 Var Replaced ; 1 = the previous version waits in $INSTDIR.old
+Var RunArgs  ; /RUNARGS=<switches> from the install script, for the first start
 
 ; --- Requirements ---------------------------------------------------------
 
 Function .onInit
   StrCpy $Replaced 0
   StrCpy $Unmet ""
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/RUNARGS=" $RunArgs
+  ${If} ${Errors}
+    StrCpy $RunArgs ""
+  ${EndIf}
 
   ; A program for another processor either cannot start at all, or (x86_64 on
   ; ARM) runs emulated.
@@ -194,26 +200,93 @@ Section "Install"
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
 
-  ; Silent run = auto-update: start the new version again.
+  ; Silent run = auto-update or the install script: start the new version,
+  ; with the switches of the script.
   IfSilent 0 +2
-    Exec '"$INSTDIR\${APP_ID}.exe"'
+    Exec '"$INSTDIR\${APP_ID}.exe" $RunArgs'
 SectionEnd
 
-; Size of one user directory in kB into $R0 (0 when it does not exist).
-!macro un.DirSizeKB DIR
-  StrCpy $R0 0
+; Adds the size of all files under the directory on the stack to $R7 (bytes).
+; Does not open the files: ${GetSize} does, and counts a file that a running
+; program holds open for writing as empty. $R8 = 1 when something could not be
+; read. $R9 = buffer for WIN32_FILE_ATTRIBUTE_DATA (36 bytes).
+Function un.AddDirSize
+  Exch $R0 ; directory
+  Push $R1 ; search handle
+  Push $R2 ; path of the item
+  Push $R4 ; attributes
+  Push $R5 ; size, high half
+  Push $R6 ; size, low half
+  ClearErrors
+  FindFirst $R1 $R2 "$R0\*.*"
+  ${If} ${Errors}
+    StrCpy $R8 1
+  ${Else}
+    ${Do}
+      ${If} $R2 != "."
+      ${AndIf} $R2 != ".."
+        StrCpy $R2 "$R0\$R2"
+        System::Call "kernel32::GetFileAttributesExW(w R2, i 0, p R9) i .R4"
+        ${If} $R4 = 0
+          ; A file deleted in the meantime is not an error.
+          ${If} ${FileExists} "$R2"
+            StrCpy $R8 1
+          ${EndIf}
+        ${Else}
+          System::Call "*$R9(i .R4, i, i, i, i, i, i, i .R5, i .R6)"
+          IntOp $R4 $R4 & 0x10 ; FILE_ATTRIBUTE_DIRECTORY
+          ${If} $R4 <> 0
+            Push $R2
+            Call un.AddDirSize
+          ${Else}
+            System::Int64Op $R5 * 4294967296
+            Pop $R5
+            System::Int64Op $R6 & 4294967295 ; the low half is unsigned
+            Pop $R6
+            System::Int64Op $R7 + $R5
+            Pop $R7
+            System::Int64Op $R7 + $R6
+            Pop $R7
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+      ClearErrors
+      FindNext $R1 $R2
+      ${If} ${Errors}
+        ${ExitDo}
+      ${EndIf}
+    ${Loop}
+    FindClose $R1
+  ${EndIf}
+  Pop $R6
+  Pop $R5
+  Pop $R4
+  Pop $R2
+  Pop $R1
+  Pop $R0
+FunctionEnd
+
+!macro un.AddDirSizeIfExists DIR
   ${If} ${FileExists} "${DIR}\*.*"
-    ${GetSize} "${DIR}" "/S=0K" $R0 $R1 $R2
+    Push "${DIR}"
+    Call un.AddDirSize
   ${EndIf}
 !macroend
 
 Function un.DataPage
   ; Total of the config, data, local data and cache directories (SPEC.md §Instalátor).
-  !insertmacro un.DirSizeKB "$APPDATA\naseapka\${APP_ID}"
-  StrCpy $R3 $R0
-  !insertmacro un.DirSizeKB "$LOCALAPPDATA\naseapka\${APP_ID}"
-  IntOp $R3 $R3 + $R0
-  ${If} $R3 == 0
+  StrCpy $R7 0
+  StrCpy $R8 0
+  System::Alloc 36
+  Pop $R9
+  !insertmacro un.AddDirSizeIfExists "$APPDATA\naseapka\${APP_ID}"
+  !insertmacro un.AddDirSizeIfExists "$LOCALAPPDATA\naseapka\${APP_ID}"
+  System::Free $R9
+  System::Int64Op $R7 / 1024
+  Pop $R3
+  ${If} $R8 <> 0
+    StrCpy $R4 "velikost se nepodařilo zjistit"
+  ${ElseIf} $R3 == 0
     ${If} ${FileExists} "$APPDATA\naseapka\${APP_ID}\*.*"
     ${OrIf} ${FileExists} "$LOCALAPPDATA\naseapka\${APP_ID}\*.*"
       StrCpy $R4 "méně než 1 kB"

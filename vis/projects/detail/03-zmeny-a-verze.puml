@@ -1,0 +1,41 @@
+' title: Detail projektu – změny a verze
+' type: wireframe
+' req: ui/R3, github/R12, github/R14, github/R15, github/R16
+@startsalt
+{
+{^"<b>1 · Běžný stav</b>"
+  {^"Rozdělaná změna"
+    <b>Nová navigace</b> · založena 9. 12. 2026
+    { [ Přijmout ] | [ Odložit ] | [ Zahodit ] }
+  }
+  {^"Odložené změny"
+    Oprava exportu · odložena 3. 12. 2026 | [ Pokračovat ]
+    Tmavý režim · odložena 1. 12. 2026 | [ Pokračovat ]
+  }
+  {^"Verze"
+    Verze 2 · 2. 12. 2026
+    Verze 1 · 20. 11. 2026
+    <color:#B35C00>Od verze 2 jsou v hlavní větvi 2 novější přijaté změny.</color>
+    [ Vytvořit verzi ]
+  }
+  {^"Soubory projektu"
+    [ Vrátit k dřívějšímu stavu ]
+    Vrátí soubory k uloženému stavu rozdělané změny, k přijaté změně nebo k verzi.
+    Současný stav se nejdřív uloží, takže se nic neztratí.
+  }
+}
+{^"<b>2 · Změnu nejde přijmout kvůli konfliktu</b>"
+  {^"Rozdělaná změna"
+    <b>Nová navigace</b> · založena 9. 12. 2026
+    <color:#B00020>Změnu nejde přijmout kvůli konfliktu. Hlavní větev se nezměnila.</color>
+    { [ Zkopírovat zprávu pro agenta ] | [ Odložit ] | [ Zahodit ] }
+  }
+}
+{^"<b>3 · Projekt bez gitu</b>"
+  {^"Změny a verze"
+    Změny a verze se ukládají jen u projektu s gitem.
+    [ Zapnout verze ]
+  }
+}
+}
+@endsalt

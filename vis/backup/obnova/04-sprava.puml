@@ -1,0 +1,51 @@
+' title: Správa zálohy v nastavení
+' type: wireframe
+' req: backup/R4, backup/R6, backup/R7
+@startsalt
+{
+{^"<b>1 · Stav zálohy</b>"
+  Záloha nastavení: <color:#27AE60>zapnutá</color>
+  Poslední aktualizace: dnes 14:05
+  Zálohovat do | ^Hlavní záloha^
+  [ Založit další zálohu ]
+  --
+  [ Nahradit ztracený kód ]
+  [ Kód unikl ]
+  [ Vypnout zálohu ]
+}
+{^"<b>2 · Nahradit ztracený kód</b>"
+  Starý kód přestane platit. Nový kód:
+  "XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
+  { [ Vytisknout ] | [ Poslat si e-mailem ] }
+  [ Hotovo ]
+}
+{^"<b>3 · Kód unikl</b>"
+  <color:#B35C00>Starší záloha zůstává v historii repozitáře.</color>
+  <color:#B35C00>Změňte proto tato hesla:</color>
+  API_KLIC (projekt Ukázka)
+  PRISTUPOVY_TOKEN (projekt Ukázka)
+  --
+  Nový kód:
+  "XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
+  { [ Vytisknout ] | [ Poslat si e-mailem ] }
+}
+{^"<b>4 · Vypnout zálohu</b>"
+  Záloha se vypne. Repozitář na GitHubu zůstane.
+  Smažete ho na GitHubu sami.
+  { [ Zrušit ] | [ Vypnout zálohu ] }
+}
+{^"<b>5 · Chyba aktualizace</b>"
+  Záloha nastavení: <color:#27AE60>zapnutá</color>
+  <color:#B35C00>Zálohu nastavení se nepodařilo aktualizovat.</color>
+  <color:#B35C00>Zkusíme to znovu za pět minut.</color>
+  [ Zkusit znovu ]
+}
+{^"<b>6 · Založit další zálohu</b>"
+  Název zálohy:
+  "Pracovní počítač"
+  Záloha se založí v tomto repozitáři vedle Hlavní zálohy.
+  --
+  { [ Zrušit ] | [ Založit ] }
+}
+}
+@endsalt

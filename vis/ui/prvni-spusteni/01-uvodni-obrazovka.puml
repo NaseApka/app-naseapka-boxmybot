@@ -1,0 +1,24 @@
+' title: Úvodní obrazovka
+' type: wireframe
+' req: ui/R11
+@startsalt
+{
+{^"<b>1 · Úvodní obrazovka</b>"
+  Kdo chce mít data od agenta co nejlépe oddělená,
+  může appku používat v samostatném účtu počítače.
+  ( ) Souhlasím, pokračovat v tomto účtu
+  ( ) Chci samostatný účet
+  [Pokračovat]
+  <color:#c62828><b>Bez volby nejde pokračovat.</b></color>
+}
+{^"<b>2 · Samostatný účet: text pro AI</b>"
+  Text vložte do chatu s AI. Provede vás založením účtu
+  bez práv správce a instalací appky v něm:
+  "<color:#9e9e9e>░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░</color>"
+  [Zkopírovat]
+  Appku z tohoto účtu můžete odebrat:
+  [Odebrat appku z tohoto účtu]
+  <color:#2e7d32><b>Volba je uložena a platí i po aktualizaci.</b></color>
+}
+}
+@endsalt

@@ -7,13 +7,13 @@ Appka je MCP server. Každé volání kromě výpisu projektů nese projekt ([[p
 Appka nic nezapisuje do nastavení agentních systémů (Claude, ChatGPT); propojení provede uživatel sám podle návodu ([[R3]]).
 
 ## R3 · funkční · zákazník
-V okně appky ([[ui/R1]]) dostane uživatel návod k propojení s agentem: pro aplikaci Claude Desktop (chat i záložku Code) soubor `.mcpb`, pro ChatGPT/Codex hotový text nastavení s tlačítkem Zkopírovat a postup, kam ho vložit. Návod uživatele připraví na to, že se agent může ptát na povolení nástrojů appky, a řekne, co odpovědět. Propojení s Claude Code v terminálu návod nepokrývá.
+V okně appky ([[ui/R1]]) dostane uživatel návod k propojení s agentem: pro aplikaci Claude Desktop (chat i záložku Code) soubor `.mcpb`, pro ChatGPT/Codex hotový text nastavení s tlačítkem Zkopírovat a postup, kam ho vložit. Návod uživatele připraví na to, že se agent může ptát na povolení nástrojů appky, a řekne, co odpovědět. Propojení s Claude Code v terminálu návod nepokrývá. Návod pokrývá Claude Desktop a ChatGPT/Codex na každém podporovaném systému ([[platform/R1]]), na Ubuntu jejich verze pro Linux. Uživatel může propojit jednoho z agentů nebo oba zároveň; oba pak s appkou pracují souběžně ([[R9]]).
 
 ## R4 · funkční · zákazník
 Appka ověří a uživateli ukáže, že se agent skutečně připojil.
 
 ## R5 · kvalitativní · zákazník
-Appka přijímá agenty jen z tohoto počítače a jen od programů spuštěných přihlášeným uživatelem Windows; po síti, z webové stránky, z Linuxu ([[sandbox/R1]]) ani z jiného účtu Windows se připojit nejde. Programy téhož uživatele appka mezi sebou nerozlišuje, je to známý limit.
+Appka přijímá agenty jen z tohoto počítače a jen od programů spuštěných přihlášeným uživatelem počítače; po síti, z webové stránky, z Linuxu ([[sandbox/R1]]) ani z jiného účtu na počítači se připojit nejde. Programy téhož uživatele appka mezi sebou nerozlišuje, je to známý limit.
 
 ## R6 · funkční · zákazník
 Agent přes MCP vypíše projekty ([[projects/R1]]) a založí nový projekt (vznikne nová podsložka).
@@ -46,7 +46,7 @@ Příkaz ([[R8]]) má časový limit; po jeho překročení appka příkaz ukon�
 Agent může spustit příkaz na pozadí (např. vývojový webový server pro [[browser/R1]]), později si přečíst jeho dosavadní výstup a ukončit ho.
 
 ## R16 · funkční · konzultant
-Appka agentovi přes MCP sdělí pravidla prostředí: trvalé a uživatelovy jsou jen soubory v `~/project` ([[projects/R5]]); domov se smaže při obnově prostředí ([[projects/R7]]) nebo smazání projektu ([[projects/R8]]); `~/tmp` je na dočasné soubory; odkazy (symlinky) jdou vytvářet jen mimo `~/project` ([[projects/R14]]). Git ve složce projektu zakládá appka, ne příkaz `git init` ([[github/R12]]). Po vytvoření, smazání nebo přejmenování souboru agent restartuje sledující programy, které to samy nezaznamenají ([[projects/R12]]). Pravidla zahrnují i zacházení s tajemstvími: agent zná jen jejich jména, hodnoty dostávají příkazy jako proměnné prostředí ([[projects/R10]]) a ve výstupu jsou zamaskované ([[R19]]). Pravidla jsou v úvodních instrukcích serveru i v popisu nástrojů, které zapisují nebo spouštějí příkazy.
+Appka agentovi přes MCP sdělí pravidla prostředí: trvalé a uživatelovy jsou jen soubory v `~/project` ([[projects/R5]]); domov se smaže při obnově prostředí ([[projects/R7]]) nebo smazání projektu ([[projects/R8]]); `~/tmp` je na dočasné soubory; odkazy (symlinky) jdou vytvářet jen mimo `~/project` ([[projects/R14]]). Git ve složce projektu zakládá appka, ne příkaz `git init` ([[github/R12]]). Po vytvoření, smazání nebo přejmenování souboru agent restartuje sledující programy, které to samy nezaznamenají ([[projects/R12]]). Pravidla zahrnují i zacházení s tajemstvími: agent zná jen jejich jména, hodnoty dostávají příkazy jako proměnné prostředí ([[projects/R10]]) a ve výstupu jsou zamaskované ([[R19]]). Pravidla jsou v úvodních instrukcích serveru i v popisu nástrojů, které zapisují nebo spouštějí příkazy. Appka agentovi hned po připojení řekne i to, jaké nástroje jsou v Linuxu předinstalované a k čemu slouží ([[sandbox/R4]]), včetně zmenšení a převodu obrázků včetně HEIC, a že o další balíček může požádat ([[sandbox/R5]]). Seznam vždy odpovídá skutečnému obsahu Linuxu v dané verzi appky.
 @schváleno: zákazník
 
 ## R17 · funkční · konzultant
@@ -54,10 +54,13 @@ Agent si pro zvolený projekt vyžádá informace o prostředí: cesty (projekt,
 @schváleno: zákazník
 
 ## R18 · omezení · konzultant
-Tajemství appky (např. přístupové tokeny) drží appka v úložišti pověření Windows, nikdy v souborech na disku.
+Tajemství appky (např. přístupové tokeny) drží appka v úložišti hesel systému (Správce pověření ve Windows, Klíčenka na Macu, klíčenka GNOME na Ubuntu), nikdy v souborech na disku.
 
 ## R19 · funkční · konzultant
 Pokud se hodnota tajemství ([[projects/R9]]) objeví ve výstupu příkazu, appka ji před předáním agentovi nahradí `***`. Jde o ochranu proti nechtěnému úniku, ne proti záměrnému ([[projects/R11]]).
 
 ## R20 · omezení · zákazník
 Claude i Codex umí spouštět příkazy a číst soubory i vlastní cestou mimo appku; takový přístup appka nechrání a návod k propojení ([[R3]]) to uživateli srozumitelně řekne. Návod proto u obou obsahuje hotový text nastavení s tlačítkem Zkopírovat a postup, kam ho vložit; u Codexu je to tentýž text jako pro propojení. S tímto nastavením agent vlastní cestou nespouští žádné příkazy a soubory čte a mění jen ve složce projektu; příkazy spouští jen přes appku ([[sandbox/R7]]). Návod upozorní, že nastavení platí pro všechny projekty uživatele v daném agentovi a že neomezuje jiná rozšíření a MCP servery. Splněno, když agent s tímto nastavením vlastní cestou nespustí příkaz ani nepřečte soubor mimo složku projektu.
+
+## R21 · funkční · zákazník
+Práci se změnami a verzemi ([[github/R15]], [[github/R16]]) zvládne agent přes nástroje MCP, aniž by skládal příkazy `git`: zjistí stav projektu (rozdělaná a odložené změny, neuložené a neodeslané úpravy, poslední verze), změnu založí, uloží její stav, ukáže rozdíly, odloží ji, vrátí se k ní, přijme ji nebo zahodí a vrátí projekt k dřívějšímu stavu ([[github/R14]]). Každá odpověď řekne, jaký je teď stav a co má smysl udělat dál; u konfliktu vyjmenuje dotčené soubory a postup řešení. Nástroj, který by mohl přepsat neuloženou práci, ji nejdřív uloží. Běžné příkazy `git` fungují dál ([[github/R4]]).

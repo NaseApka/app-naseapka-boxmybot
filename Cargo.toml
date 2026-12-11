@@ -4,10 +4,39 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 description = "naseapka-mcp-buddy — desktop app by NašeApka"
+license = "GPL-3.0-or-later"
 publish = false
-# GitHub repo of the app; auto-update reads releases from here
-# (SPEC.md §Automatická aktualizace). The repo must be public.
-repository = "https://github.com/NaseApka/naseapka-mcp-buddy"
+# Icon of the Windows binaries (SPEC.md §Ikona appky).
+build = "scripts/build.rs"
+
+# Public HTTPS address of releases, without login (SPEC.md §Automatická
+# aktualizace). Required with the auto-update feature; read by scripts/build.rs
+# and scripts/release.py. Not decided yet (spec features/app/distribution.md).
+[package.metadata.release]
+# Where releases are published (SPEC.md §Cesty vydání): "github" = assets of
+# GitHub Release in this public repo, update_url is then
+# https://github.com/<owner>/<repo>/releases/latest/download; "private" = not
+# decided yet. Empty = the app has not chosen; nothing can be released.
+channel = "github"
+update_url = "https://github.com/NaseApka/app-naseapka-mcp-buddy/releases/latest/download"
+# Files every release must have besides the packages, space separated, made by
+# package/release-files.sh into dist/release-files/ (SPEC.md §Automatická aktualizace), e.g.
+# "sources-{version}.tar".
+required_files = ""
+
+# Install scripts and the Windows installer (SPEC.md §Instalační skripty).
+# Requirements on the computer; empty = not checked, an unmet one asks.
+[package.metadata.install]
+min_memory_mb = "7000"
+min_cpus = "4"
+# Windows build number, e.g. "22000" for Windows 11.
+windows_min_build = "17763"
+# Distribution and its lowest version from /etc/os-release, e.g. "ubuntu 24.04".
+linux_min_os = "ubuntu 24.04"
+# Switches the scripts pass to the first start of the app, space separated,
+# e.g. "separate-account": `--separate-account` in install.sh,
+# `-SeparateAccount` in install.ps1. The app must accept them (src/cli.rs).
+first_run_switches = ""
 
 [lib]
 name = "naseapka_mcp_buddy"
@@ -30,7 +59,6 @@ path = "src/bin/naseapka-mcp-buddy-prototype.rs"
 required-features = ["vm"]
 
 [dependencies]
-eframe = "0.32"
 serde = { version = "1", features = ["derive"] }
 serde_yaml_ng = "0.10"
 directories = "6"
@@ -39,9 +67,12 @@ ureq = { version = "3", optional = true, features = ["json"] }
 serde_json = { version = "1", optional = true }
 semver = { version = "1", features = ["serde"] }
 sha2 = "0.10"
+# Signature of releases (SPEC.md §Automatická aktualizace); already used by rustls.
+ring = { version = "0.17", optional = true }
 # Pipe between the core and the window (SPEC.md §Běh na pozadí s ikonou).
-# Used only on Windows; compiled everywhere so the rules are tested on Linux.
 interprocess = { version = "2.4", optional = true }
+# Icons of the tray.
+png = { version = "0.18", optional = true }
 # Texts for the user (SPEC.md §Překlady).
 fluent-bundle = "0.16"
 sys-locale = "0.3"
@@ -59,7 +90,7 @@ base64 = { version = "0.23", optional = true }
 # Linux in the virtual machine (spec/runtime.md), feature `vm`. `ring`: the
 # default cryptography needs NASM to build for Windows.
 tokio = { version = "1", optional = true, features = ["io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
-russh = { version = "0.66", optional = true, default-features = false, features = ["ring"] }
+russh = { version = "0.66", optional = true, default-features = false, features = ["cipher-aes-gcm", "ring"] }
 russh-sftp = { version = "4", optional = true }
 rand = { version = "0.10", optional = true }
 
@@ -67,11 +98,23 @@ rand = { version = "0.10", optional = true }
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
-# The core process exists only on Windows (SPEC.md §Běh na pozadí s ikonou).
+[target.'cfg(not(windows))'.dependencies]
+eframe = "0.32"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The core process on Linux: StatusNotifierItem icon and notifications over
+# D-Bus, without GTK (SPEC.md §Běh na pozadí s ikonou).
+ksni = { version = "0.3", optional = true, features = ["blocking"] }
+notify-rust = { version = "4", optional = true, default-features = false, features = ["z-with-tokio"] }
+
 [target.'cfg(windows)'.dependencies]
+# Direct3D 12 instead of OpenGL (SPEC.md §Vykreslování okna). `wgpu` must be
+# the same version eframe uses.
+eframe = { version = "0.32", default-features = false, features = ["accesskit", "default_fonts", "wgpu"] }
+wgpu = { version = "25", default-features = false, features = ["dx12", "wgsl"] }
+# The core process on Windows (SPEC.md §Běh na pozadí s ikonou).
 tray-icon = { version = "0.28", optional = true }
 tauri-winrt-notification = { version = "0.8", optional = true }
-png = { version = "0.18", optional = true }
 # Message loop of the core; the same version eframe uses.
 winit = { version = "0.30", optional = true, default-features = false }
 winreg = { version = "0.56", optional = true }
@@ -79,20 +122,29 @@ widestring = { version = "1", optional = true }
 # Credential Manager (spec/entities.md).
 keyring-core = "1"
 windows-native-keyring-store = { version = "1", features = ["search"] }
-# The emulator in an AppContainer and a job (spec features/sandbox/linux.md).
+# The emulator in an AppContainer (spec features/sandbox/linux.md): rappct
+# creates it and sets the rights, src/win32 starts the program in it.
 rappct = { version = "0.13", optional = true }
+windows = { version = "0.62", optional = true, features = [
+    "Win32_Foundation",
+    "Win32_Security_Authorization",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
 # Native folder picker (spec/ui.md §První spuštění).
 rfd = { version = "0.18", default-features = false }
 
 [features]
 # An app turns capabilities on here, e.g. default = ["auto-update", "tray"].
-default = ["mcp"]
-# Off until the prototype passes on Windows (spec/runtime.md §Co ověřit).
-vm = ["dep:rand", "dep:rappct", "dep:russh", "dep:russh-sftp", "dep:tokio"]
-mcp = ["tray", "dep:base64", "dep:rmcp", "dep:tokio"]
-auto-update = ["dep:ureq", "dep:serde_json"]
+default = ["mcp", "auto-update"]
+# Linux in the virtual machine (spec features/sandbox/linux.md).
+vm = ["dep:rand", "dep:rappct", "dep:russh", "dep:russh-sftp", "dep:tokio", "dep:windows"]
+mcp = ["tray", "vm", "dep:base64", "dep:rmcp", "dep:tokio"]
+auto-update = ["dep:ureq", "dep:serde_json", "dep:ring"]
 tray = [
     "dep:interprocess",
+    "dep:ksni",
+    "dep:notify-rust",
     "dep:png",
     "dep:serde_json",
     "dep:tauri-winrt-notification",
@@ -103,7 +155,7 @@ tray = [
 ]
 
 [lints.rust]
-# Only src/win32 may allow it (SPEC.md §Volání Windows API).
+# Only src/win32 and src/macos may allow it (SPEC.md §Volání systému s `unsafe`).
 unsafe_code = "deny"
 
 [lints.clippy]

@@ -1,0 +1,47 @@
+' title: Přidání šablony projektu
+' type: wireframe
+' req: templates/R2, templates/R3, templates/R5, templates/R7
+@startsalt
+{
+{^"<b>1 · Výběr zipu</b>"
+  Přetáhněte zip šablony sem
+  [ Vybrat soubor… ]
+  Šablonu může přidat jen uživatel, agent ji přidat nemůže.
+}
+{^"<b>2 · Náhled a souhlas s licencí</b>"
+  Název | <b>Webová aplikace</b>
+  Popis | Základ pro webový server,
+  . | přihlášení a databázi
+  Autor | Autor šablony
+  Verze | 1.2.0
+  [ Zobrazit úvodní prompt ]
+  {^"Licence šablony"
+    Šablonu smí používat jen členové interního programu.
+    Splnění podmínek appka neověřuje, je to na vás.
+  }
+  [ ] Četl(a) jsem licenci a souhlasím s ní
+  <color:#B35C00>Bez souhlasu šablonu nejde přidat.</color>
+  [ Přidat šablonu ]
+}
+{^"<b>3 · Soubory, které mohou samy spouštět příkazy</b>"
+  Zip obsahuje 2 soubory, které programy samy spouštějí:
+  <b>.claude/settings.json</b> a <b>.git/hooks/pre-commit</b>
+  [ ] Přidat i tyto soubory (výchozí: nepřidat)
+  Bez nich se šablona přidá beze změny zbytku.
+  { [ Potvrdit ] | [ Zrušit ] }
+}
+{^"<b>4 · Zip odmítnut</b>"
+  <color:#B35C00>Zip nejde přidat: archiv je poškozený a nedá se rozbalit.</color>
+  Nic se neuložilo. Vyberte jiný zip.
+  [ Vybrat jiný zip ]
+}
+{^"<b>5 · Nová verze se změněnou licencí</b>"
+  Název | <b>Webová aplikace</b>
+  Verze | 1.2.0 na <b>2.0.0</b>
+  <color:#B35C00>Licence se změnila, pro novou verzi je potřeba nový souhlas.</color>
+  Dosavadní projekty z této šablony zůstanou beze změny.
+  [ ] Souhlasím s novým zněním licence
+  [ Nahradit starší verzi ]
+}
+}
+@endsalt

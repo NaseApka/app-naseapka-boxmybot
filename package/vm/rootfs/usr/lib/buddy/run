@@ -1,0 +1,8 @@
+#!/bin/sh
+# run <id> <command>: a command of the agent, run by the user of the project.
+# Its own control group lets `stop` find everything the command started.
+group=/run/cgroup/$USER/$1
+mkdir "$group" && echo $$ > "$group/cgroup.procs" || exit 126
+cd ~/project || exit 126
+export LANG=C.UTF-8 PATH="$HOME/venv/bin:$PATH"
+exec bash -c "$2"

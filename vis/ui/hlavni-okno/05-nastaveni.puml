@@ -1,15 +1,49 @@
 ' title: Nastavení
 ' type: wireframe
-' req: ui/R8, platform/R8, github/R2, github/R6
+' req: ui/R8, ui/R12, platform/R8, platform/R13, github/R2, github/R6, backup/R1, backup/R6
 @startsalt
 {
-{^"<b>Nastavení</b>"
-  [X] Spouštět po přihlášení do Windows
+{^"<b>1 · Začátečnický režim (výchozí)</b>"
+  Režim | (x) Začátečnický | ( ) Pokročilý
+  [X] Spouštět po přihlášení k počítači
+  --
+  GitHub | <color:#27AE60>připojen</color>
+  [Odpojit GitHub]
+  [Stáhnout projekty z GitHubu]
+  --
+  Záloha nastavení | <color:#27AE60>zapnutá</color> | poslední změna před 5 min
+  { [Správa obnovovacího kódu] | [Správa zálohy na GitHubu] }
+  [Vypnout zálohu]
+  --
+  [Odinstalovat MCP Buddy] | <color:#757575>Mac a Ubuntu</color>
+}
+{^"<b>2 · Pokročilý režim</b>"
+  Režim | ( ) Začátečnický | (x) Pokročilý
+  [X] Spouštět po přihlášení k počítači
   Paměť pro Linux | "512" | MB
   --
   GitHub | <color:#27AE60>připojen</color>
   [Odpojit GitHub]
   [Stáhnout projekty z GitHubu]
+  --
+  Záloha nastavení | <color:#27AE60>zapnutá</color> | poslední změna před 5 min
+  { [Správa obnovovacího kódu] | [Správa zálohy na GitHubu] }
+  [Vypnout zálohu]
+  --
+  [Odinstalovat MCP Buddy] | <color:#757575>Mac a Ubuntu</color>
+}
+{^"<b>3 · Záloha se nepodařila aktualizovat</b>"
+  Záloha nastavení | <color:#C0392B><b>chyba</b></color>
+  <color:#C0392B>Poslední změnu se nepodařilo uložit do zálohy.</color>
+  Appka to zkusí znovu sama. Jinak zkuste ručně.
+  { [Zkusit znovu] | [Správa zálohy na GitHubu] }
+}
+{^"<b>4 · Odinstalace</b>"
+  [ ] Smazat nastavení, Linux a domovy projektů (zabírá 1,8 GB)
+  Složky projektů a zálohy na GitHubu zůstanou.
+  Propojení v agentní aplikaci si odeberte sami.
+  Přesun appky do koše nesmaže data ani přihlašovací údaje.
+  { [Odinstalovat] | [Zrušit] }
 }
 }
 @endsalt

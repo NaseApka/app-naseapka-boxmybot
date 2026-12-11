@@ -1,24 +1,25 @@
 ' title: Seznam projektů
 ' type: wireframe
-' req: ui/R1, ui/R2, ui/R4, github/R6, projects/R17
+' req: ui/R1, ui/R2, ui/R4, github/R6, projects/R17, ui/R13
 @startsalt
 {
 {^"<b>1 · Seznam projektů</b>"
   Kořenový adresář | "C:\Users\jana\MCP Buddy" | [Změnit]
   Agent | <color:#27AE60>propojen</color> | [Návod k propojení]
   --
-  Projekt A | [Detail ›]
-  Projekt B | [Detail ›]
-  Projekt C | [Detail ›]
+  <b>Projekt</b> | <b>Agent</b> | <b>Linux</b> | .
+  Projekt A | <color:#27AE60>Claude · před 5 s</color> | <color:#27AE60>běží · 1 na pozadí</color> | [Detail ›]
+  Projekt B | <color:#888888>nepracuje · včera</color> | <color:#888888>vypnutý</color> | [Detail ›]
+  Projekt C | <color:#27AE60>Codex · před 1 min</color> | <color:#27AE60>běží</color> | [Detail ›]
   Projekt D | <color:#E67E22>složka nenalezena</color> | [Připojit k jiné složce] | [Smazat data]
   --
-  [Nastavení] | [Diagnostika]
+  { [Nastavení] | [Diagnostika] }
 }
 {^"<b>2 · Zatím žádný projekt</b>"
   Zatím tu nejsou žádné projekty.
   Projektem se stane každá podsložka kořenového
   adresáře. Založit ho může i agent.
-  [Vybrat adresář] | [Stáhnout z GitHubu]
+  { [Vybrat adresář] | [Stáhnout z GitHubu] }
 }
 {^"<b>3 · Chyba</b>"
   <color:#C0392B><b>Kořenový adresář není dostupný</b></color>

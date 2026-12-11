@@ -2,6 +2,9 @@
 # linker comes from gcc-mingw-w64-x86-64 (aibox-rust image, CI).
 [target.x86_64-pc-windows-gnu]
 linker = "x86_64-w64-mingw32-gcc"
+# rappct names system libraries with a capital letter; mingw on Linux has
+# them in lower case only.
+rustflags = ["-L", "native=package/vm/mingw-case"]
 
 # Windows on ARM; `make` installs the linker (SPEC.md §Windows na ARM).
 [target.aarch64-pc-windows-gnullvm]

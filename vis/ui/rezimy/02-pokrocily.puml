@@ -1,0 +1,54 @@
+' title: Detail projektu – pokročilý režim
+' type: wireframe
+' req: ui/R12, ui/R3, network/R10, github/R15
+@startsalt
+{
+{^"<b>1 · Běžný stav</b>"
+  Režim okna:  ( ) Začátečnický   (X) Pokročilý
+  <color:#757575>Přepnout lze kdykoli v nastavení; nic se tím neztratí.</color>
+  --
+  {^"Povolené výjimky nad výchozí seznam"
+    <b>Doména</b> | <b>Protokol</b> | <b>Port</b> | .
+    api.example.com | HTTPS | 443 | [ Odebrat ]
+    cdn.example.org | HTTPS | 443 | [ Odebrat ]
+    "nazev-domeny.example" | "HTTPS" | "443" | [ Přidat ]
+  }
+  {^"Zablokovaná spojení (zaškrtnutím povolit)"
+    <b>Povolit</b> | <b>Doména</b> | <b>Protokol</b> | <b>Port</b>
+    [ ] Povolit | tracker.example.net | HTTPS | 443
+    [ ] Povolit | stats.example.io | HTTPS | 443
+  }
+  {^"Vzdálené servery"
+    git.example.com | HTTPS | 443 | <color:#27AE60>připojen</color> | [ Odebrat ]
+    files.example.com | SSH / SFTP | 22 | <color:#757575>čeká na povolení</color>
+  }
+  {^"Změny"
+    <b>Nová navigace</b> · <color:#E67E22>rozdělaná</color>
+    větev <i>zmena-navigace</i> · založena 9. 12. 2026
+    Oprava exportu · <color:#757575>odložena</color> · 3. 12. 2026 | [ Pokračovat ]
+    Verze 2 · 2. 12. 2026 | Verze 1 · 20. 11. 2026
+    { [ Přijmout ] | [ Odložit ] | [ Zahodit ] }
+  }
+}
+{^"<b>2 · Nový projekt bez výjimek</b>"
+  Režim okna:  ( ) Začátečnický   (X) Pokročilý
+  --
+  {^"Povolené výjimky nad výchozí seznam"
+    Zatím žádné výjimky
+    [ Přidat výjimku ]
+  }
+  {^"Zablokovaná spojení"
+    Zatím žádná zablokovaná spojení
+  }
+}
+{^"<b>3 · Stálý port je obsazený</b>"
+  Režim okna:  ( ) Začátečnický   (X) Pokročilý
+  --
+  {^"Zpřístupněné adresy"
+    localhost:6021 | HTTP | [ Otevřít ] | [ Vypnout ]
+  }
+  <color:#B35C00>Stálý port 6020 je obsazený programem priklad.exe.</color>
+  Web je dočasně na jiné adrese.
+}
+}
+@endsalt

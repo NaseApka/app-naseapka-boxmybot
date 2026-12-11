@@ -1,0 +1,15 @@
+#!/bin/sh
+# stop <user> <id>: ends a command with all it started, by force after 5 s.
+group=/run/cgroup/$1/$2
+[ -d "$group" ] || exit 0
+running() { grep -q '^populated 1' "$group/cgroup.events"; }
+xargs -r kill -TERM < "$group/cgroup.procs" 2>/dev/null
+tries=50
+while running && [ $tries -gt 0 ]; do
+    sleep 0.1
+    tries=$((tries - 1))
+done
+echo 1 > "$group/cgroup.kill"
+while running; do sleep 0.05; done
+# The command may have made groups of its own.
+find "$group" -depth -type d -exec rmdir {} +

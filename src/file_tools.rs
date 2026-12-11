@@ -88,7 +88,11 @@ pub struct Truncation {
 }
 
 pub fn read_file(fs: &ProjectFs, path: &str, lines: Lines) -> Result<FileContent> {
-    let bytes = fs.read(path)?;
+    content(fs.read(path)?, lines)
+}
+
+/// What `read_file` returns for a file with these bytes.
+pub fn content(bytes: Vec<u8>, lines: Lines) -> Result<FileContent> {
     let size = bytes.len() as u64;
     let image = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some(("image/png", "PNG image"))

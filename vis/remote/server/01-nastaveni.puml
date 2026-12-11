@@ -1,0 +1,52 @@
+' title: Nastavení vzdáleného serveru
+' type: wireframe
+' req: remote/R2, remote/R3, remote/R4, remote/R5
+@startsalt
+{
+{^"<b>1 · Nový server, přihlášení heslem</b>"
+  Název | "Fotky"
+  Protokol | { (X) SFTP | ( ) FTPS }
+  Server | "sftp.example.com"
+  Port | "22"
+  Uživatel | "mcp-buddy"
+  Přihlášení | { (X) Heslo | ( ) Klíč }
+  Heslo | "••••••••"
+  Složka na serveru | "/data/fotky"
+  <color:#757575>Agent se nedostane mimo tuto složku.</color>
+  Agent smí | { ( ) Jen číst | (X) Číst a nahrávat | ( ) Číst, nahrávat a mazat }
+  <color:#B35C00>Nahrání přepíše existující soubor se stejným jménem.</color>
+  --
+  { [ Uložit ] | [ Vyzkoušet připojení ] }
+}
+{^"<b>2 · Přihlášení klíčem</b>"
+  Název | "Fotky"
+  Protokol | { (X) SFTP | ( ) FTPS }
+  Server | "sftp.example.com" | Port | "22"
+  Uživatel | "mcp-buddy"
+  Přihlášení | { ( ) Heslo | (X) Klíč }
+  Klíč | [ Vytvořit klíč ]
+  Veřejná část | "ssh-ed25519 AAAAC3Nz…mcp-buddy" | [ Zkopírovat ]
+  <color:#757575>Veřejnou část vložte na server k účtu uživatele.</color>
+  <color:#757575>Soukromý klíč zůstává v úložišti hesel appky.</color>
+  Složka na serveru | "/data/fotky"
+  --
+  { [ Uložit ] | [ Vyzkoušet připojení ] }
+}
+{^"<b>3 · Agent předvyplnil, heslo chybí</b>"
+  Název | "Fotky"
+  Protokol | { (X) SFTP | ( ) FTPS }
+  Server | "sftp.example.com" | Port | "22"
+  Uživatel | "mcp-buddy"
+  Přihlášení | { (X) Heslo | ( ) Klíč }
+  Heslo | "                    "
+  Složka na serveru | "/data/fotky"
+  Agent smí | { ( ) Jen číst | (X) Číst a nahrávat | ( ) Číst, nahrávat a mazat }
+  <color:#B35C00>Agent údaje předvyplnil. Doplňte heslo a zkontrolujte všechna pole,</color>
+  <color:#B35C00>pak nastavení potvrďte.</color>
+  <color:#757575>Heslo agent nezná, proto ho nepředvyplnil.</color>
+  <color:#757575>Dokud ho nevyplníte, Uložit nejde.</color>
+  --
+  { [ Uložit ] | [ Vyzkoušet připojení ] }
+}
+}
+@endsalt

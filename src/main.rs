@@ -56,6 +56,13 @@ fn main() -> ExitCode {
             }
             result
         }
+        Action::Register => register(),
+        Action::AfterUpdate => {
+            #[cfg(unix)]
+            naseapka_mcp_buddy::installation::remove_previous();
+            run()
+        }
+        Action::Uninstall { delete_data } => uninstall(delete_data),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -69,6 +76,59 @@ fn main() -> ExitCode {
     }
 }
 
+/// Windows creates the entry of the icon only after showing it, so the icon
+/// is promoted a moment later; a failure only goes to the log (`ui/R6`).
+#[cfg(windows)]
+fn promote_tray_icon() {
+    use naseapka_mcp_buddy::tray_promote;
+    std::thread::spawn(|| {
+        for wait in [5, 30, 120] {
+            std::thread::sleep(std::time::Duration::from_secs(wait));
+            let promoted = naseapka_mcp_buddy::store::state_path().and_then(|path| {
+                tray_promote::initialize(&path, tray_promote::system::promote)?;
+                Ok(naseapka_mcp_buddy::store::State::load(&path)?.tray_promoted)
+            });
+            match promoted {
+                Ok(true) => return,
+                Ok(false) => {}
+                Err(e) => eprintln!("cannot show the icon in the taskbar: {e}"),
+            }
+        }
+    });
+}
+
+#[cfg(target_os = "linux")]
+fn register() -> Result<(), String> {
+    naseapka_mcp_buddy::desktop::system::register()
+}
+
+// `cli::parse` accepts `--register` only on Linux.
+#[cfg(not(target_os = "linux"))]
+fn register() -> Result<(), String> {
+    Err(cli::no_background())
+}
+
+/// Started by the window (SPEC.md §Instalace na Linuxu a macOS): stops the
+/// running app, then removes it. A failure is shown as a notification where
+/// the core can show one, and always printed.
+#[cfg(unix)]
+fn uninstall(delete_data: bool) -> Result<(), String> {
+    quit()?;
+    naseapka_mcp_buddy::installation::uninstall(delete_data).map_err(|reason| {
+        let message = tr_args("uninstall-failed", &[("reason", reason.into())]);
+        #[cfg(core_process)]
+        let _ =
+            naseapka_mcp_buddy::tray::system::notify(naseapka_mcp_buddy::APP_NAME, &message, || {});
+        message
+    })
+}
+
+// `cli::parse` accepts `--uninstall` only outside Windows.
+#[cfg(not(unix))]
+fn uninstall(_delete_data: bool) -> Result<(), String> {
+    Err(cli::no_background())
+}
+
 /// Opens the window and blocks until it closes. Broken settings stop the app
 /// with a clear error (SPEC.md §Uživatelská data a nastavení: fail fast).
 fn show_window(
@@ -79,7 +139,12 @@ fn show_window(
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(naseapka_mcp_buddy::DISPLAY_NAME)
+            // Pairs the window with its entry in the app list (Linux).
+            .with_app_id(naseapka_mcp_buddy::desktop::desktop_id())
+            .with_icon(naseapka_mcp_buddy::app_icon())
             .with_inner_size([480.0, 320.0]),
+        #[cfg(windows)]
+        wgpu_options: direct3d(),
         ..Default::default()
     };
     eframe::run_native(
@@ -93,35 +158,35 @@ fn show_window(
     .map_err(|e| tr_args("window-failed", &[("reason", e.to_string().into())]))
 }
 
-#[cfg(not(all(windows, feature = "tray")))]
+#[cfg(not(core_process))]
 fn run() -> Result<(), String> {
     use naseapka_mcp_buddy::backend::Local;
     show_window(|ctx, settings| Box::new(Local::start(ctx, settings)))
 }
 
-#[cfg(all(windows, feature = "tray"))]
+#[cfg(core_process)]
 fn run() -> Result<(), String> {
     background(true)
 }
 
 // `cli::parse` refuses these arguments without the core process.
-#[cfg(not(all(windows, feature = "tray")))]
+#[cfg(not(core_process))]
 fn background(_open_window: bool) -> Result<(), String> {
     Err(cli::no_background())
 }
 
-#[cfg(not(all(windows, feature = "tray")))]
+#[cfg(not(core_process))]
 fn window() -> Result<(), String> {
     Err(cli::no_background())
 }
 
 // Without the core there is nobody to ask: the user closes the window.
-#[cfg(not(all(windows, feature = "tray")))]
+#[cfg(not(core_process))]
 fn quit() -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(all(windows, feature = "tray"))]
+#[cfg(core_process)]
 fn quit() -> Result<(), String> {
     use naseapka_mcp_buddy::{ipc, paths};
 
@@ -131,7 +196,7 @@ fn quit() -> Result<(), String> {
 
 /// Becomes the core, or hands over to the one already running (SPEC.md §Běh
 /// na pozadí s ikonou).
-#[cfg(all(windows, feature = "tray"))]
+#[cfg(core_process)]
 fn background(open_window: bool) -> Result<(), String> {
     use std::time::{Duration, Instant};
 
@@ -147,7 +212,7 @@ fn background(open_window: bool) -> Result<(), String> {
             // The app starts its background work here and returns a function
             // that stops it; the core calls it when quitting.
             #[cfg(feature = "mcp")]
-            let mcp = start_mcp()?;
+            let (mcp, linux) = start_mcp()?;
             return background::system::run(primary, &settings, open_window, |core| {
                 let initialized = store::state_path()
                     .and_then(|path| autostart::initialize(&path, autostart::system::set));
@@ -155,11 +220,18 @@ fn background(open_window: bool) -> Result<(), String> {
                     eprintln!("cannot turn on the start after sign-in: {e}");
                     core.notify(&e);
                 }
+                #[cfg(windows)]
+                promote_tray_icon();
                 #[cfg(feature = "mcp")]
                 core.serve_mcp(mcp.clone());
                 Box::new(move || {
                     #[cfg(feature = "mcp")]
-                    mcp.stop();
+                    {
+                        // The homes are on its disk: first let it save them.
+                        // The whole quitting may take 5 seconds.
+                        mcp.handle().block_on(linux.stop(Duration::from_secs(4)));
+                        mcp.stop();
+                    }
                 })
             });
         }
@@ -179,11 +251,18 @@ fn background(open_window: bool) -> Result<(), String> {
     }
 }
 
-#[cfg(all(windows, feature = "mcp"))]
-fn start_mcp() -> Result<std::sync::Arc<naseapka_mcp_buddy::mcp::Host>, String> {
+#[cfg(all(core_process, feature = "mcp"))]
+fn start_mcp() -> Result<
+    (
+        std::sync::Arc<naseapka_mcp_buddy::mcp::Host>,
+        naseapka_mcp_buddy::linux::Linux,
+    ),
+    String,
+> {
     use std::sync::Arc;
 
-    use naseapka_mcp_buddy::{mcp::Host, store, tools::Tools};
+    use naseapka_mcp_buddy::linux::{Config, Linux};
+    use naseapka_mcp_buddy::{mcp::Host, paths, store, tools::Tools};
 
     // Read for every call: the user may choose another folder meanwhile.
     let root = Arc::new(|| {
@@ -191,10 +270,19 @@ fn start_mcp() -> Result<std::sync::Arc<naseapka_mcp_buddy::mcp::Host>, String> 
             .root_dir
             .ok_or_else(|| naseapka_mcp_buddy::tools::ROOT_NOT_CHOSEN.to_owned())
     });
-    Host::start(Tools::new(root, store::state_path()?)).map(Arc::new)
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let linux = Linux::new(Config {
+        image: exe.with_file_name("vm"),
+        data: paths::dir(paths::Kind::LocalData)
+            .map_err(|e| e.to_string())?
+            .join("linux"),
+        memory_mb: Box::new(|| Ok(settings::load()?.vm_memory_mb.mb())),
+    });
+    let tools = Tools::new(root, store::state_path()?, linux.clone());
+    Ok((Arc::new(Host::start(tools)?), linux))
 }
 
-#[cfg(all(windows, feature = "tray"))]
+#[cfg(core_process)]
 fn window() -> Result<(), String> {
     use naseapka_mcp_buddy::backend::{self, CoreLink};
     use naseapka_mcp_buddy::paths;
@@ -205,5 +293,23 @@ fn window() -> Result<(), String> {
             show_window(|ctx, _settings| Box::new(CoreLink::start(ctx, connection)))
         }
         None => Ok(()),
+    }
+}
+
+/// Direct3D 12 only: without a graphics driver Windows has no OpenGL 2.0, but
+/// it has a software Direct3D device (SPEC.md §Vykreslování okna).
+#[cfg(windows)]
+fn direct3d() -> eframe::egui_wgpu::WgpuConfiguration {
+    use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew};
+    WgpuConfiguration {
+        wgpu_setup: WgpuSetup::CreateNew(WgpuSetupCreateNew {
+            instance_descriptor: wgpu::InstanceDescriptor {
+                backends: wgpu::Backends::DX12,
+                ..Default::default()
+            },
+            power_preference: wgpu::PowerPreference::LowPower,
+            ..Default::default()
+        }),
+        ..Default::default()
     }
 }

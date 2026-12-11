@@ -5,7 +5,7 @@
 {
 {^"<b>Claude Desktop</b>"
   Krok 1: otevřete soubor .mcpb
-  "  [Otevřít soubor .mcpb]  "
+  [Otevřít soubor .mcpb]
   Krok 2: text nastavení, který agenta omezí
   "  text nastavení …  "
   [Zkopírovat]
@@ -15,8 +15,8 @@
   příkazy a soubory čte jen ve složce projektu. Platí pro všechny
   vaše projekty v tomto agentovi a neomezuje jiná rozšíření ani
   MCP servery.
-  Agent se může ptát na povolení nástrojů MCP Buddy. Co odpovědět:
-  ilustrativní text z návodu.
+  Agent se může ptát na povolení nástrojů MCP Buddy.
+  Co odpovědět: ilustrativní text z návodu.
 }
 }
 @endsalt

@@ -1,0 +1,28 @@
+' title: Založení projektu ze šablony
+' type: wireframe
+' req: templates/R1, templates/R6
+@startsalt
+{
+{^"<b>1 · Výběr šablony a název</b>"
+  Šablona | ^Webová aplikace (1.2.0)^
+  Název projektu | moje-aplikace
+  [ Dál ]
+}
+{^"<b>2 · Nastavení ze šablony jedním kliknutím</b>"
+  Potvrďte nastavení, nebo vynechte jednotlivé položky.
+  [X] Povolené adresy a sady | 1 výjimka, 2 sady
+  [X] Vzdálené servery bez hesel | 1 server,
+  . | heslo doplníte sami
+  [X] Balíčky Linuxu | python3, git
+  [ ] Jména tajemství k doplnění | API_KLIC (vynecháno)
+  [X] Pokyny pro agenta | 1 úvodní prompt
+  [ Potvrdit nastavení a založit ]
+}
+{^"<b>3 · Projekt zakládá agent, potvrzuje uživatel</b>"
+  Agent navrhuje založit projekt moje-aplikace ze šablony Webová aplikace.
+  Nastavení: 3 z 5 položek, vynechány balíčky Linuxu a tajemství.
+  <color:#B35C00>Projekt nevznikne, dokud ho nepotvrdíte.</color>
+  { [ Potvrdit ] | [ Odmítnout ] }
+}
+}
+@endsalt

@@ -1,0 +1,31 @@
+# Dokumentace
+
+## R1 · funkční · zákazník
+Appka má ve složce `doc/mcp-buddy/` dokumentaci pro uživatele a pro toho, kdo je s appkou učí, ne pro vývojáře. Je exportovaná jako artefakt `doc_mcp_buddy` v `cml_metadata.yaml`. Splněno, když obsahuje vše podle [[R3]] až [[R8]].
+
+## R2 · kvalitativní · zákazník
+Dokumentace ([[R1]]) popisuje jen to, co aktuální verze appky opravdu umí; co ještě neumí, je výslovně označené. Mění se spolu s chováním, které popisuje.
+
+## R3 · funkční · zákazník
+Dokumentace ([[R1]]) vysvětluje motivaci: jaký problém appka řeší (agent na běžném počítači, bezpečnost dat, oddělení od zbytku systému), pro koho je ([[audience/R1]]) a čím se práce s ní liší od agenta, který pracuje přímo v systému bez ní ([[purpose/R2]]).
+
+## R4 · funkční · zákazník
+Dokumentace ([[R1]]) popisuje, co appka dělá, na co se dá spolehnout (např. přístup jen k vybrané složce podle [[projects/R4]], příkazy v odděleném Linuxu podle [[sandbox/R7]]) a co nedělá nebo nezaručuje ([[non-goals/R1]], [[constraints/R4]]).
+
+## R5 · funkční · zákazník
+Dokumentace ([[R1]]) popisuje krok za krokem instalaci na každém podporovaném systému ([[platform/R1]]): požadavky na počítač ([[platform/R11]]), samotnou instalaci ([[platform/R2]]), varování při prvním spuštění ([[platform/R7]]) a odinstalaci ([[platform/R13]]).
+
+## R6 · funkční · zákazník
+Dokumentace ([[R1]]) popisuje, jak k appce připojit Claude a Codex: konfiguraci MCP ([[mcp/R3]]), doporučené omezení agenta ([[mcp/R20]]) a ověření, že spojení funguje ([[mcp/R4]]).
+
+## R7 · funkční · zákazník
+Dokumentace ([[R1]]) úplně popisuje MCP rozhraní ([[mcp/R1]]): u každého nástroje, případně resource a promptu, co dělá, jeho parametry, co vrací, jaké chyby může vrátit a jaká omezení platí (velikost podle [[mcp/R13]], čas podle [[mcp/R14]], přístupné cesty podle [[mcp/R7]]). K tomu uvádí typické úlohy, které agent přes MCP zvládne, s příkladem volání a odpovědi. Splněno, když v popisu nechybí nic, co appka přes MCP nabízí.
+
+## R8 · funkční · zákazník
+Dokumentace ([[R1]]) uvádí omezení a známé problémy appky, včetně známých limitů pojmenovaných v ostatních požadavcích (např. [[sandbox/R8]], [[mcp/R5]]).
+
+## R9 · funkční · zákazník
+Dokumentace ([[R1]]) popisuje samostatný účet počítače, který nabízí úvodní obrazovka ([[ui/R11]]), na každém podporovaném systému: účet má být bez práv správce, nemá se v něm přihlašovat k vlastním cloudovým úložištím a účtům, heslo správce se nemá zadávat bez jasného důvodu a jak mezi účty přepínat. Řekne i to, co oddělení nechrání, např. sdílené složky, externí disky a služby běžící na počítači, a že agentní aplikaci i GitHub je v novém účtu potřeba nastavit znovu.
+
+## R10 · funkční · zákazník
+Dokumentace ([[R1]]) popisuje, jak vyrobit šablonu projektu ([[templates/R2]]): co musí zip obsahovat, jak zapsat název, popis, autora, verzi a licenci ([[templates/R3]]), nastavení projektu ([[templates/R6]]) a úvodní prompt pro agenta ([[templates/R7]]), a co appka odmítne. Obsahuje i úplný malý příklad šablony, který jde rovnou použít.

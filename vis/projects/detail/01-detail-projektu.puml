@@ -1,56 +1,45 @@
-' title: Detail projektu
+' title: Detail projektu – síť a přístup
 ' type: wireframe
-' req: ui/R3, projects/R9, projects/R11, network/R1, network/R5, network/R9, network/R10, github/R3, github/R5, github/R9
+' req: ui/R3, ui/R12, network/R1, network/R5, network/R10, network/R18, templates/R1, ui/R13
 @startsalt
 {
 {^"<b>1 · Běžný stav</b>"
-  {^"Povolené domény nad výchozí seznam"
-    "api.example.com" | [ Odebrat ]
-    "cdn.example.org" | [ Odebrat ]
-    "nazev-domeny.example" | [ Přidat ]
+  Agent: <color:#27AE60>Claude, připojen od 9:12</color>
+  Poslední požadavek agenta: <color:#27AE60>před 5 s</color>
+  Linux: <color:#27AE60>běží, uživatel projektu přihlášen, 1 příkaz na pozadí</color>
+  Vzniklo ze šablony: Webová aplikace
+  {^"Povolené výjimky nad výchozí seznam"
+    <b>Doména</b> | <b>Protokol</b> | <b>Port</b> | .
+    api.example.com | HTTPS | 443 | [ Odebrat ]
+    cdn.example.org | HTTPS | 443 | [ Odebrat ]
+    "nazev-domeny.example" | "HTTPS" | "443" | [ Přidat ]
   }
-  {^"Výjimky řídí agent"
-    [X] Agent smí řídit výjimky sám
+  {^"Povolené sady adres"
+    Služba pro kód (HTTPS, 4 adresy) | [ Odebrat ]
+    Správce balíčků (HTTPS, 2 adresy) | [ Odebrat ]
+    [ Přidat sadu adres ]
   }
-  {^"Zamítnuté domény (zaškrtnutím povolit)"
-    [ ] Povolit tracker.example.net
-    [ ] Povolit stats.example.io
+  {^"Zablokovaná spojení (zaškrtnutím povolit)"
+    <b>Povolit</b> | <b>Doména</b> | <b>Protokol</b> | <b>Port</b>
+    [ ] Povolit | tracker.example.net | HTTPS | 443
+    [ ] Povolit | stats.example.io | HTTPS | 443
   }
   {^"Zpřístupněné adresy"
-    "localhost:6020" | [ Otevřít ] | [ Vypnout ]
+    localhost:6020 | HTTP | { [ Otevřít ] | [ Vypnout ] }
   }
-  {^"Tajemství (jen jména, hodnoty skryté)"
-    "API_KLIC" | "••••••••" | [ Změnit ] | [ Odebrat ]
-    [ Přidat tajemství ]
-    <color:#B35C00>Agent může tajemství získat. Ukládejte jen údaje s omezeným oprávněním, které jde snadno zneplatnit.</color>
-  }
-  {^"Záloha na GitHub"
-    Poslední záloha: dnes 14:05 | [ Vypnout zálohu ]
-  }
-  [ Obnovit prostředí ] | [ Smazat projekt ]
 }
-{^"<b>2 · Nový projekt bez výjimek, tajemství a zálohy</b>"
-  {^"Povolené domény nad výchozí seznam"
+{^"<b>2 · Nový projekt bez výjimek</b>"
+  {^"Povolené výjimky nad výchozí seznam"
     Zatím žádné výjimky
+    [ Přidat výjimku ]
   }
-  {^"Tajemství (jen jména, hodnoty skryté)"
-    Zatím žádná tajemství
-    [ Přidat tajemství ]
-  }
-  {^"Záloha na GitHub"
-    [ Zapnout zálohu ]
+  {^"Zablokovaná spojení"
+    Zatím žádná zablokovaná spojení
   }
 }
-{^"<b>3 · Poslední změny nejsou zálohované</b>"
-  {^"Záloha na GitHub"
-    Poslední záloha: dnes 14:05
-    Poslední změny ještě nejsou zálohované. Požádejte agenta, ať je uloží a odešle.
-    [ Zkopírovat zprávu pro agenta ]
-  }
-}
-{^"<b>4 · Stálý port je obsazený</b>"
+{^"<b>3 · Stálý port je obsazený</b>"
   {^"Zpřístupněné adresy"
-    "localhost:6021" | [ Otevřít ] | [ Vypnout ]
+    localhost:6021 | HTTP | { [ Otevřít ] | [ Vypnout ] }
   }
   <color:#B35C00>Stálý port 6020 je obsazený programem priklad.exe.</color>
   Web je dočasně na jiné adrese.

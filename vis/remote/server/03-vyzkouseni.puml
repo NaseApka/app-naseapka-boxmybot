@@ -1,0 +1,38 @@
+' title: Výsledek zkoušky připojení
+' type: wireframe
+' req: remote/R6
+@startsalt
+{
+{^"<b>1 · V pořádku</b>"
+  <color:#27AE60>OK</color> Přihlášení proběhlo
+  <color:#27AE60>OK</color> Složka /data/fotky je dostupná
+  <color:#27AE60>OK</color> Zápis odpovídá oprávnění (číst a nahrávat)
+  [ Zavřít ]
+}
+{^"<b>2 · Špatné přihlašovací údaje</b>"
+  <color:#C0392B>Chyba: server odmítl přihlášení.</color>
+  <color:#757575>Zkontrolujte uživatele a heslo nebo klíč.</color>
+  <color:#757575>Pokud jste klíč právě vložili, počkejte chvíli</color>
+  <color:#757575>a zkuste to znovu.</color>
+  { [ Upravit přihlášení ] | [ Zavřít ] }
+}
+{^"<b>3 · Nedostupný server</b>"
+  <color:#C0392B>Chyba: server na sftp.example.com:22 neodpovídá.</color>
+  <color:#757575>Zkontrolujte adresu a port. Ověřte, že server běží</color>
+  <color:#757575>a firewall spojení nebrání.</color>
+  { [ Upravit server ] | [ Zkusit znovu ] }
+}
+{^"<b>4 · Neznámý otisk serveru</b>"
+  <color:#C0392B>Chyba: otisk serveru zatím není potvrzený.</color>
+  <color:#757575>Otevřete okno Otisky serveru, porovnejte otisk se správcem</color>
+  <color:#757575>a potvrďte ho. Agent ho potvrdit nemůže.</color>
+  { [ Otevřít otisky ] | [ Zavřít ] }
+}
+{^"<b>5 · Chybějící složka</b>"
+  <color:#C0392B>Chyba: složka /data/fotky na serveru neexistuje.</color>
+  <color:#757575>Zkontrolujte cestu, je citlivá na velká a malá písmena.</color>
+  <color:#757575>Pokud složka ještě není, vytvořte ji na serveru.</color>
+  { [ Upravit složku ] | [ Zkusit znovu ] }
+}
+}
+@endsalt

@@ -1,0 +1,34 @@
+' title: Obnovovací kód a jeho uschování
+' type: wireframe
+' req: backup/R3
+@startsalt
+{
+{^"<b>1 · Uschovejte obnovovací kód</b>"
+  Obnovovací kód pro obnovu hesel:
+  "XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
+  Můžete použít oba způsoby.
+  --
+  {^"Vytisknout"
+    Stránka s kódem jako text i QR:
+    { [   QR   ] | "XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" }
+    [ Vytisknout stránku ]
+  }
+  {^"Poslat si e-mailem"
+    [ Otevřít v poště ]
+    [ Zkopírovat text zprávy ]
+    [ Uložit stránku s kódem jako soubor ]
+    <color:#757575>Appka e-maily sama neposílá. Zprávu odešlete z poštovního programu.</color>
+  }
+}
+{^"<b>2 · Zadání kódu zpět</b>"
+  Zadejte kód z e-mailu nebo z papíru:
+  "XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" | [ Potvrdit ]
+  <color:#27AE60>Kód sedí. Záloha hesel je zapnutá.</color>
+}
+{^"<b>3 · Překlep v kódu</b>"
+  Zadejte kód z e-mailu nebo z papíru:
+  "XXXX-XXXX-XXXX-XXXX-XXXX-XXXZ" | [ Potvrdit ]
+  <color:#B35C00>Kód nesedí. Zkontrolujte, jestli jste nějaký znak nepřepsali. Záloha hesel zatím není zapnutá.</color>
+}
+}
+@endsalt

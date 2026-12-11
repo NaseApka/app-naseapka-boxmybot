@@ -7,27 +7,36 @@ Appka má malé okno, ve kterém uživatel vybere pracovní (kořenový) adresá
 Okno ([[R1]]) zobrazuje seznam projektů ([[projects/R1]]); z něj se uživatel přepne do detailu projektu ([[R3]]).
 
 ## R3 · funkční · zákazník
-Detail projektu ukazuje výjimky povolených domén nad výchozí seznam ([[network/R5]]); uživatel v něm doménu přidá i odebere, zapne či vypne, zda agent smí výjimky řídit sám ([[network/R9]]), a v seznamu zamítnutých domén ([[network/R10]]) je zaškrtnutím povolí.
+Detail projektu ukazuje výjimky nad výchozí seznam ([[network/R5]]) s doménou, protokolem a portem; uživatel v něm adresu nebo sadu ([[network/R18]]) přidá i odebere a v seznamu zablokovaných spojení ([[network/R10]]) je zaškrtnutím povolí.
 
 ## R4 · funkční · konzultant
 Při startu appka ověří, že je dostupný kořenový adresář ([[projects/R1]]); Linux kvůli ověření nespouští, jeho případnou chybu zjistí až při spuštění na požadavek agenta ([[sandbox/R9]]). Každou chybu, i později za běhu, ukáže v okně srozumitelně pro netechnika a poradí, co dělat.
 
 ## R5 · funkční · konzultant
-Na vyžádání (tlačítko v okně i parametr příkazové řádky, např. `--test`) appka spustí diagnostiku celého řetězce v dočasném testovacím projektu: Linux, čtení a zápis souborů ([[projects/R3]]), příkaz ([[mcp/R8]]), webový server a vestavěný prohlížeč ([[browser/R1]]), proxy pustí povolenou a odmítne nepovolenou doménu ([[network/R2]]), připojení agenta ([[mcp/R4]]). Výsledek ukáže po krocích. Žádný běžný projekt webový server mít nemusí.
+Na vyžádání (tlačítko v okně i parametr příkazové řádky, např. `--test`) appka spustí diagnostiku celého řetězce v dočasném testovacím projektu: Linux, čtení a zápis souborů ([[projects/R3]]), příkaz ([[mcp/R8]]), webový server a vestavěný prohlížeč ([[browser/R1]]), proxy pustí povolenou a odmítne nepovolenou doménu ([[network/R2]]), připojení agenta ([[mcp/R4]]). Výsledek ukáže po krocích. Žádný běžný projekt webový server mít nemusí. Diagnostika ověří i skutečné připojení k internetu a rozliší, že počítač internet nemá, od toho, že spojení zablokovala appka. U každého neúspěšného kroku česky napíše, co má uživatel udělat.
 
 ## R6 · funkční · zákazník
-Appka se spouští do oznamovací oblasti Windows a běží na pozadí s ikonou v ní; ikona zobrazuje upozornění, změní se, když čeká žádost na uživatele (např. [[network/R12]]), a otevírá okno appky ([[R1]]) s přehledem projektů ([[R2]]) a nastavením.
+Appka běží na pozadí s ikonou v oznamovací oblasti Windows, na Macu a Ubuntu v horní liště; ikona zobrazuje upozornění, změní se, když čeká žádost na uživatele (např. [[network/R12]]), a otevírá okno appky ([[R1]]) s přehledem projektů ([[R2]]) a nastavením. Ve Windows appka po instalaci jednou nastaví, aby byla ikona vidět přímo v liště, ne mezi skrytými ikonami. Když ji uživatel později schová, appka to respektuje. Nejde-li to nastavit, ikona zůstane mezi skrytými a nic jiného se nestane. Neumí-li plocha na Ubuntu ikonu zobrazit, appka se otevírá ze seznamu aplikací a čekající žádosti hlásí upozorněním systému.
 
 ## R7 · funkční · konzultant
 Při prvním spuštění appka nabídne jako kořenový adresář ([[projects/R1]]) novou složku `MCP Buddy` v domovské složce uživatele; uživatel ji jedním kliknutím potvrdí, nebo vybere jinou. Vybere-li složku, která už obsahuje podsložky, appka před potvrzením ukáže, které z nich se stanou projekty přístupnými agentovi.
 @schváleno: zákazník
 
 ## R8 · funkční · zákazník
-Appka se po přihlášení uživatele do Windows sama spustí do oznamovací oblasti ([[R6]]), bez otevření okna. Uživatel to může v nastavení appky vypnout.
+Appka se po přihlášení uživatele k počítači sama spustí na pozadí s ikonou ([[R6]]), bez otevření okna. Uživatel to může v nastavení appky vypnout.
 
 ## R9 · kvalitativní · zákazník
-Po spuštění běží jen minimum: ikona a příjem spojení od agenta ([[mcp/R1]]). Všechno náročné na paměť, hlavně Linux ([[sandbox/R9]]), vestavěný prohlížeč ([[browser/R1]]) a obsah okna ([[R1]]), se spustí až ve chvíli, kdy je skutečně potřeba. Splněno, když po přihlášení do Windows neběží žádný proces emulátoru ani prohlížeče, dokud o ně někdo nepožádá.
+Po spuštění běží jen minimum: ikona a příjem spojení od agenta ([[mcp/R1]]). Všechno náročné na paměť, hlavně Linux ([[sandbox/R9]]), vestavěný prohlížeč ([[browser/R1]]) a obsah okna ([[R1]]), se spustí až ve chvíli, kdy je skutečně potřeba. Splněno, když po přihlášení k počítači neběží žádný proces emulátoru ani prohlížeče, dokud o ně někdo nepožádá.
 
 ## R10 · funkční · konzultant
 Diagnostika ([[R5]]) ověří i to, že se stránka ze serveru v Linuxu otevře v běžném prohlížeči uživatele ([[network/R1]]). Když některý krok selže, nabídne tlačítkem zkopírovat text pro AI s popisem problému a prostředí, bez tajemství a obsahu souborů.
 @schváleno: zákazník
+
+## R11 · funkční · zákazník
+Instalace ([[platform/R2]]) končí úvodní obrazovkou appky, která se ukáže dřív než cokoli jiného. Srozumitelně řekne, že kdo chce mít svá data od agenta co nejlépe oddělená, může appku používat v samostatném účtu počítače, a nabídne dvě volby: „Souhlasím, pokračovat v tomto účtu“, nebo „Chci samostatný účet“. Bez volby nejde pokračovat a appka do té doby nezpřístupní žádnou složku ani nepřijme agenta. Druhá volba ukáže text pro AI s tlačítkem Zkopírovat, podle kterého AI uživatele provede založením účtu bez práv správce v jeho systému a instalací appky v něm, a nabídne appku z dosavadního účtu odebrat. Instalační příkaz v tomto textu má navíc přepínač, se kterým se obrazovka v novém účtu už neukáže. Udělená volba platí i po aktualizaci.
+
+## R12 · funkční · zákazník
+Okno appky má začátečnický a pokročilý režim; výchozí je začátečnický a přepnout jde kdykoli v nastavení bez ztráty čehokoli. Začátečnický ukazuje jen to, co běžný uživatel potřebuje: projekty, žádosti agenta, zálohu a zjednodušené nastavení. Povolené adresy ukazuje bez protokolu a portu a změny jen jako „hotové / rozdělané“. Pokročilý ukazuje navíc protokoly a porty, seznam zablokovaných spojení, podrobnosti vzdálených serverů a změn a podrobnou diagnostiku. Žádosti agenta, bezpečnostní upozornění a potvrzení vypadají v obou režimech stejně a nic se kvůli režimu nepovoluje samo.
+
+## R13 · funkční · zákazník
+V přehledu projektů ([[R2]]) i v detailu projektu ([[R3]]) appka u každého projektu průběžně ukazuje, zda s ním právě pracuje agent, který (podle údaje, který agent sdělí při připojení, např. Claude nebo Codex) a kdy naposledy poslal požadavek, a zda pro projekt běží Linux s přihlášeným uživatelem projektu, nebo je vypnutý a spustí se s dalším požadavkem agenta ([[sandbox/R9]]); běží-li příkazy na pozadí ([[mcp/R15]]), ukáže i jejich počet. Ikona appky ([[R6]]) ukáže, že je připojený aspoň jeden agent. Indikace vypadá v začátečnickém i pokročilém režimu ([[R12]]) stejně. Splněno, když se po prvním požadavku agenta na projekt stav v okně změní do 2 sekund.

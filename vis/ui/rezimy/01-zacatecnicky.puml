@@ -1,0 +1,53 @@
+' title: Detail projektu – začátečnický režim
+' type: wireframe
+' req: ui/R12, ui/R3, github/R15
+@startsalt
+{
+{^"<b>1 · Běžný stav</b>"
+  Režim okna:  (X) Začátečnický   ( ) Pokročilý
+  <color:#757575>Přepnout lze kdykoli v nastavení; nic se tím neztratí.</color>
+  --
+  {^"Povolené adresy"
+    api.example.com | [ Odebrat ]
+    cdn.example.org | [ Odebrat ]
+    [ Přidat adresu ]
+  }
+  {^"Změny"
+    <b>Nová navigace</b> · <color:#E67E22>rozdělaná</color> | [ Přijmout ] | [ Odložit ]
+    Oprava exportu · <color:#27AE60>hotová</color> | [ Vrátit ] | .
+  }
+  {^"Záloha"
+    Poslední záloha: 10. 12. 2026
+    [ Zálohovat teď ]
+  }
+  {^"Nastavení projektu"
+    Název projektu | "Web pro zakázky"
+    [ Smazat projekt ]
+  }
+}
+{^"<b>2 · Nový projekt bez výjimek</b>"
+  Režim okna:  (X) Začátečnický   ( ) Pokročilý
+  --
+  {^"Povolené adresy"
+    Zatím žádné povolené adresy.
+    [ Přidat adresu ]
+  }
+  {^"Změny"
+    Zatím žádné změny.
+  }
+  {^"Záloha"
+    <color:#757575>Zatím nebyla vytvořena žádná záloha.</color>
+    [ Zálohovat teď ]
+  }
+}
+{^"<b>3 · Záloha se nepovedla</b>"
+  Režim okna:  (X) Začátečnický   ( ) Pokročilý
+  --
+  {^"Záloha"
+    <color:#C0392B><b>Zálohu se nepodařilo uložit.</b></color>
+    Zkontrolujte, že je disk připojený, a zkuste to znovu.
+    [ Zkusit znovu ]
+  }
+}
+}
+@endsalt

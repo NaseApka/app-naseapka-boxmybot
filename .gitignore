@@ -3,3 +3,5 @@
 /target/
 # Release binaries from `make linux` / `make windows` (SPEC.md §Build a výstupy).
 /dist/
+# Compiled Python from running scripts and tests.
+__pycache__/

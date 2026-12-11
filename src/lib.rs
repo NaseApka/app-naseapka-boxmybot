@@ -14,12 +14,17 @@ pub mod cleanup;
 pub mod cli;
 #[cfg(feature = "mcp")]
 pub mod connect;
+pub mod desktop;
 pub mod domain_requests;
 pub mod domains;
 pub mod file_tools;
 pub mod i18n;
+#[cfg(unix)]
+pub mod installation;
 #[cfg(feature = "tray")]
 pub mod ipc;
+#[cfg(feature = "vm")]
+pub mod linux;
 pub mod list_count;
 #[cfg(feature = "mcp")]
 pub mod mcp;
@@ -40,12 +45,18 @@ pub mod store;
 #[cfg(feature = "mcp")]
 pub mod tools;
 pub mod tray;
+#[cfg(feature = "tray")]
+pub mod tray_promote;
 pub mod update;
 pub mod vault;
 #[cfg(feature = "vm")]
 pub mod vm_link;
 #[cfg(feature = "vm")]
 pub mod vm_process;
+#[cfg(feature = "vm")]
+pub mod vm_speed;
+#[cfg(all(windows, feature = "vm"))]
+mod win32;
 
 /// Technical id: directories, registry, pipe and file names.
 pub const APP_NAME: &str = "naseapka-mcp-buddy";
@@ -55,3 +66,22 @@ pub const DISPLAY_NAME: &str = "MCP Buddy";
 
 /// Application version from `Cargo.toml` (SPEC.md §Changelog a verze).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Icon of the window (SPEC.md §Ikona appky); the Windows binary and installer
+/// get theirs from the same file at build time.
+pub fn app_icon() -> eframe::egui::IconData {
+    eframe::icon_data::from_png_bytes(include_bytes!("../assets/app.png"))
+        .expect("assets/app.png is checked by a test")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn app_icon_is_a_large_enough_square() {
+        let icon = app_icon();
+        assert_eq!(icon.width, icon.height);
+        assert!(icon.width >= 256);
+    }
+}

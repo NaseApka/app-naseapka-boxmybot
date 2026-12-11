@@ -8,6 +8,11 @@ sed -i "s/^$2:!/$2:*/" /etc/shadow
 mkdir -p "/home/$2/project" "/home/$2/tmp"
 chown "$2:$2" "/home/$2" "/home/$2/project" "/home/$2/tmp"
 chmod 700 "/home/$2"
+# The user may divide its group; the limit is the whole project.
+mkdir -p "/run/cgroup/$2/main"
+chown "$2:$2" "/run/cgroup/$2" "/run/cgroup/$2/cgroup.procs" \
+    "/run/cgroup/$2/main" "/run/cgroup/$2/main/cgroup.procs"
 ip netns add "$2"
 ip netns exec "$2" ip link set lo up
-setsid ip netns exec "$2" /usr/lib/buddy/serve-port "$1" "$2" >/dev/null 2>&1 </dev/null &
+setsid sh -c 'echo $$ > "/run/cgroup/$2/main/cgroup.procs"
+exec ip netns exec "$2" /usr/lib/buddy/serve-port "$1" "$2"' sh "$1" "$2" >/dev/null 2>&1 </dev/null &

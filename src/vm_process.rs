@@ -12,11 +12,18 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use crate::store::random_u64;
-use crate::vm_link::{Keys, Link};
+use crate::vm_link::{CIPHERS, Keys, Link};
 
 /// Ports of one virtio-serial device. QEMU keeps number 0 for a console, so
 /// the control port is 1.
 pub const LAST_PORT: u8 = 31;
+
+/// An emulator that opened one port and not the next one for this long never
+/// will (see `connect` on Windows), so it is started again.
+const STALL: Duration = Duration::from_secs(10);
+const ATTEMPTS: u32 = 3;
+
+const KEY_FILES: [&str; 2] = ["host_key", "client_key"];
 
 /// Mounts the project folder over the standard input and output of SSH.
 pub const MOUNT: &str = "exec sshfs -f :/ project -o passive,idmap=none,default_permissions,uid=$(id -u),gid=$(id -g),dcache_timeout=1,attr_timeout=1,entry_timeout=1,negative_timeout=0,max_conns=1";
@@ -49,16 +56,48 @@ impl Files {
     }
 }
 
+/// `C:\disk` as `\\?\C:\disk`. From a path with a drive letter QEMU asks for the
+/// sector size of the whole drive, which an AppContainer may not read, and
+/// fails; without the letter it uses 512 bytes.
+fn without_drive(path: &str) -> String {
+    if path.as_bytes().get(1) == Some(&b':') {
+        format!(r"\\?\{}", path.replace('/', r"\"))
+    } else {
+        path.to_owned()
+    }
+}
+
+/// Settings the prototype compares.
+#[derive(Debug, Clone, Copy)]
+pub struct Tuning {
+    pub processors: usize,
+    /// Linux sees the counter of cycles of the processor. It comes straight
+    /// from the host; in a virtual Windows it ran several times faster than
+    /// the timers and Linux hung or did not start. Without it Linux uses the
+    /// emulated clock.
+    pub cycle_counter: bool,
+}
+
+impl Default for Tuning {
+    fn default() -> Self {
+        Self {
+            processors: processors(),
+            cycle_counter: false,
+        }
+    }
+}
+
 /// Arguments of QEMU. No network card, shared folder, USB, sound or screen.
 fn arguments(
     files: &Files,
     data: &Path,
     memory_mb: u32,
-    processors: usize,
+    tuning: Tuning,
     chardev: impl Fn(u8) -> String,
 ) -> Vec<String> {
     // A comma in a value is doubled.
     let path = |p: &Path| p.display().to_string().replace(',', ",,");
+    let disk = |p: &Path| path(Path::new(&without_drive(&p.display().to_string())));
     let mut args: Vec<String> = [
         "-nodefaults",
         "-no-user-config",
@@ -72,9 +111,14 @@ fn arguments(
         "-accel",
         "tcg,thread=multi",
         "-cpu",
-        "max",
+        if tuning.cycle_counter {
+            "max"
+        } else {
+            "max,tsc=off"
+        },
         "-append",
-        "console=ttyS0 quiet panic=-1",
+        // The check of the timer measures the speed of the host and panics.
+        "console=ttyS0 quiet panic=-1 no_timer_check",
         "-device",
         "virtio-rng-pci",
         "-device",
@@ -85,21 +129,21 @@ fn arguments(
     let mut add = |name: &str, value: String| args.extend([name.to_owned(), value]);
     add("-L", files.firmware.display().to_string());
     add("-m", memory_mb.to_string());
-    add("-smp", processors.to_string());
+    add("-smp", tuning.processors.to_string());
     add("-kernel", files.kernel.display().to_string());
     add("-initrd", files.initramfs.display().to_string());
     add(
         "-drive",
         format!(
             "file={},if=virtio,format=raw,readonly=on",
-            path(&files.image)
+            disk(&files.image)
         ),
     );
     add(
         "-drive",
         format!(
             "file={},if=virtio,format=qcow2,discard=unmap",
-            path(&data.join("data.qcow2"))
+            disk(&data.join("data.qcow2"))
         ),
     );
     for name in ["host_key", "client_key"] {
@@ -167,20 +211,80 @@ impl AsyncWrite for Port {
     }
 }
 
+/// Why the ports are not open.
+enum NoPort {
+    /// The emulator runs, but does not go on to this port.
+    Stalled(u8),
+    Failed(u8, std::io::Error),
+}
+
+impl std::fmt::Display for NoPort {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Stalled(number) => write!(f, "port {number}: the emulator did not open it"),
+            Self::Failed(number, e) => write!(f, "port {number}: {e}"),
+        }
+    }
+}
+
+/// Nothing is said about the first port: an antivirus may hold the start for
+/// long. The others follow each other within milliseconds.
+fn stalled(open: usize, since_last: Duration) -> bool {
+    open > 0 && since_last > STALL
+}
+
+/// QEMU opens the ports one after another and waits for each client.
+async fn open_ports(
+    process: &mut system::Process,
+    data: &Path,
+    id: &str,
+    late: impl Fn() -> bool,
+) -> Result<Vec<Port>, NoPort> {
+    let mut ports = Vec::new();
+    let mut last = Instant::now();
+    while ports.len() < usize::from(LAST_PORT) {
+        let number = ports.len() as u8 + 1;
+        match process.connect(data, id, number).await {
+            Ok(port) => {
+                ports.push(Port(Arc::new(Mutex::new(port))));
+                last = Instant::now();
+            }
+            Err(e) if process.ended() || late() => return Err(NoPort::Failed(number, e)),
+            Err(_) if stalled(ports.len(), last.elapsed()) => return Err(NoPort::Stalled(number)),
+            Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+        }
+    }
+    Ok(ports)
+}
+
 pub struct Machine {
-    process: system::Process,
+    process: Mutex<system::Process>,
     ports: Vec<Port>,
     /// What the emulator and the console of Linux printed.
     messages: Arc<Mutex<String>>,
 }
 
 impl Machine {
-    /// Starts the emulator; Linux is ready when port 1 answers.
+    /// Starts the emulator; Linux is ready when port 1 answers. Without a
+    /// `limit` waits as long as the emulator runs: the first start may be
+    /// slow, an antivirus reads all the new files.
     pub async fn start(
         folder: &Path,
         data: &Path,
         keys: &Keys,
         memory_mb: u32,
+        limit: Option<Duration>,
+    ) -> Result<Self, String> {
+        Self::start_with(folder, data, keys, memory_mb, limit, Tuning::default()).await
+    }
+
+    pub async fn start_with(
+        folder: &Path,
+        data: &Path,
+        keys: &Keys,
+        memory_mb: u32,
+        limit: Option<Duration>,
+        tuning: Tuning,
     ) -> Result<Self, String> {
         let files = Files::new(folder);
         let failed = |path: &Path, e: std::io::Error| format!("{}: {e}", path.display());
@@ -197,24 +301,35 @@ impl Machine {
         }
         let id = format!("{:016x}", random_u64().map_err(|e| e.to_string())?);
         let messages = Arc::new(Mutex::new(String::new()));
-        let mut process = system::start(&files, folder, data, &id, memory_mb, messages.clone())?;
-
-        // QEMU opens the ports one after another and waits for each client.
-        let mut ports = Vec::new();
-        let deadline = Instant::now() + Duration::from_secs(30);
-        while ports.len() < usize::from(LAST_PORT) {
-            let number = ports.len() as u8 + 1;
-            match system::connect(data, &id, number).await {
-                Ok(port) => ports.push(Port(Arc::new(Mutex::new(port)))),
-                Err(e) if process.ended() || Instant::now() > deadline => {
-                    let said = messages.lock().expect("messages lock").clone();
-                    return Err(format!("port {number}: {e}; emulator says: {said}"));
+        let started = Instant::now();
+        let mut attempt = 1;
+        let (process, ports) = loop {
+            let mut process = system::start(
+                &files,
+                folder,
+                data,
+                &id,
+                memory_mb,
+                tuning,
+                messages.clone(),
+            )?;
+            let late = || limit.is_some_and(|limit| started.elapsed() > limit);
+            match open_ports(&mut process, data, &id, late).await {
+                Ok(ports) => break (process, ports),
+                Err(NoPort::Stalled(number)) if attempt < ATTEMPTS && !late() => {
+                    eprintln!("linux: emulator stopped at port {number}, starting it again");
+                    process.kill();
+                    attempt += 1;
                 }
-                Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+                Err(e) => {
+                    let said = messages.lock().expect("messages lock").clone();
+                    let state = process.diagnose(&files, data);
+                    return Err(format!("{e}; emulator says: {said}; {state}"));
+                }
             }
-        }
+        };
         Ok(Self {
-            process,
+            process: Mutex::new(process),
             ports,
             messages,
         })
@@ -226,30 +341,81 @@ impl Machine {
         port: u8,
         keys: &Keys,
         user: &str,
-        limit: Duration,
+        limit: Option<Duration>,
     ) -> Result<Link, String> {
-        let stream = self
-            .ports
-            .get(usize::from(port) - 1)
-            .ok_or("no such port")?
-            .clone();
-        tokio::time::timeout(limit, Link::open(stream, keys, user))
-            .await
-            .map_err(|_| format!("port {port} does not answer"))?
+        self.connect_with(port, keys, user, limit, CIPHERS).await
+    }
+
+    pub async fn connect_with(
+        &self,
+        port: u8,
+        keys: &Keys,
+        user: &str,
+        limit: Option<Duration>,
+        ciphers: &'static [russh::cipher::Name],
+    ) -> Result<Link, String> {
+        let stream = self.port(port)?;
+        let link = Link::open(stream, keys, user, ciphers);
+        match limit {
+            None => link.await,
+            Some(limit) => tokio::time::timeout(limit, link)
+                .await
+                .map_err(|_| format!("port {port} does not answer"))?,
+        }
+    }
+
+    /// The port itself, for a program in Linux that reads it directly.
+    pub fn port(
+        &self,
+        port: u8,
+    ) -> Result<impl AsyncRead + AsyncWrite + Unpin + Send + 'static, String> {
+        let port = self.ports.get(usize::from(port) - 1);
+        Ok(port.ok_or("no such port")?.clone())
     }
 
     pub fn messages(&self) -> String {
         self.messages.lock().expect("messages lock").clone()
     }
 
+    fn process(&self) -> std::sync::MutexGuard<'_, system::Process> {
+        self.process.lock().expect("process lock")
+    }
+
     pub fn memory(&self) -> String {
-        self.process.memory()
+        self.process().memory()
+    }
+
+    pub fn ended(&self) -> bool {
+        self.process().ended()
+    }
+
+    /// Why Linux will never be ready: the emulator has ended or the init
+    /// script reported an error.
+    pub fn failure(&self) -> Option<String> {
+        let messages = self.messages();
+        if let Some(line) = messages.lines().find(|l| l.contains("BUDDY-FAIL")) {
+            return Some(format!("Linux did not start: {}", line.trim()));
+        }
+        self.ended().then(|| {
+            let last: Vec<&str> = messages.trim().lines().rev().take(5).collect();
+            let last: Vec<&str> = last.into_iter().rev().collect();
+            format!("Linux ended while starting: {}", last.join(" | "))
+        })
+    }
+
+    /// Removes the keys passed to Linux; it has read them by now.
+    pub fn forget_keys(&self, data: &Path) {
+        for name in KEY_FILES {
+            if let Err(e) = std::fs::remove_file(data.join(name)) {
+                eprintln!("linux: cannot delete {name}: {e}");
+            }
+        }
     }
 
     /// Waits until the emulator ends by itself.
-    pub async fn wait(&mut self, limit: Duration) -> Result<(), String> {
+    pub async fn wait(&self, limit: Duration) -> Result<(), String> {
         let deadline = Instant::now() + limit;
-        while !self.process.ended() {
+        while !self.ended() {
             if Instant::now() > deadline {
                 return Err(format!("still running after {} s", limit.as_secs()));
             }
@@ -258,14 +424,14 @@ impl Machine {
         Ok(())
     }
 
-    pub fn kill(&mut self) {
-        self.process.kill();
+    pub fn kill(&self) {
+        self.process().kill();
     }
 
     /// Starts this program with `args` in the same isolation as the emulator
     /// and returns its exit code; `None` on Linux, which has no isolation.
     pub fn run_isolated(&self, folder: &Path, args: &str) -> Option<Result<u32, String>> {
-        self.process.run_isolated(folder, args)
+        self.process().run_isolated(folder, args)
     }
 }
 
@@ -298,9 +464,10 @@ mod system {
         data: &Path,
         id: &str,
         memory_mb: u32,
+        tuning: Tuning,
         messages: Arc<Mutex<String>>,
     ) -> Result<Process, String> {
-        let args = arguments(files, data, memory_mb, processors(), |port| {
+        let args = arguments(files, data, memory_mb, tuning, |port| {
             let path = socket(data, id, port);
             format!(
                 "socket,id=port{port},server=on,wait=on,path={}",
@@ -327,11 +494,15 @@ mod system {
         data.join(format!("{}-{port}", &id[..6]))
     }
 
-    pub async fn connect(data: &Path, id: &str, port: u8) -> std::io::Result<RawPort> {
-        RawPort::connect(socket(data, id, port)).await
-    }
-
     impl Process {
+        pub async fn connect(&self, data: &Path, id: &str, port: u8) -> std::io::Result<RawPort> {
+            RawPort::connect(socket(data, id, port)).await
+        }
+
+        pub fn diagnose(&self, _: &Files, _: &Path) -> String {
+            String::new()
+        }
+
         pub fn ended(&mut self) -> bool {
             !matches!(self.0.try_wait(), Ok(None))
         }
@@ -361,23 +532,75 @@ mod system {
 }
 
 #[cfg(windows)]
+pub use system::delete_profile;
+
+#[cfg(windows)]
 mod system {
+    use std::ffi::OsString;
+
+    use rappct::AppContainerProfile;
     use rappct::acl::{AccessMask, ResourcePath, grant_to_package};
-    use rappct::launch::{JobLimits, LaunchedIo, StdioConfig, launch_in_container_with_io};
-    use rappct::{
-        AppContainerProfile, LaunchOptions, SecurityCapabilities, SecurityCapabilitiesBuilder,
-    };
     use tokio::net::windows::named_pipe::ClientOptions;
 
     use super::*;
+    use crate::win32::isolated::{Isolated, Program};
 
     const PROFILE: &str = "cz.naseapka.mcp-buddy.vm";
 
+    /// Windows needs the description: without it the profile is not created and
+    /// the library silently goes on.
+    fn profile() -> rappct::Result<AppContainerProfile> {
+        AppContainerProfile::ensure(PROFILE, crate::DISPLAY_NAME, Some("Linux"))
+    }
+
+    /// The profile with its folder and rights; a missing one is not an error.
+    pub fn delete_profile() -> Result<(), String> {
+        let profile = profile().map_err(|e| format!("AppContainer: {}", text(e)))?;
+        let deleted = profile.delete();
+        deleted.map_err(|e| format!("AppContainer: {}", text(e)))
+    }
+
+    type Environment = Vec<(OsString, OsString)>;
+
+    /// Only what Windows needs to start a program: the emulator has no reason
+    /// to see the variables of the user, such as access keys.
+    fn environment() -> Environment {
+        // Sorted, as Windows expects.
+        const NAMES: [&str; 11] = [
+            "APPDATA",
+            "ComSpec",
+            "LOCALAPPDATA",
+            "PATHEXT",
+            "ProgramData",
+            "SystemDrive",
+            "SystemRoot",
+            "TEMP",
+            "TMP",
+            "USERPROFILE",
+            "windir",
+        ];
+        NAMES
+            .iter()
+            .filter_map(|name| Some((OsString::from(name), std::env::var_os(name)?)))
+            .collect()
+    }
+
+    /// With the cause: the message of the library alone does not say what
+    /// Windows answered.
+    fn text(error: rappct::AcError) -> String {
+        let mut text = error.to_string();
+        let mut source = std::error::Error::source(&error);
+        while let Some(cause) = source {
+            text.push_str(&format!(": {cause}"));
+            source = cause.source();
+        }
+        text
+    }
+
     pub struct Process {
-        pid: u32,
-        /// Closing the job ends the emulator, also when the core crashes.
-        running: Option<LaunchedIo>,
-        security: SecurityCapabilities,
+        /// Dropping it ends the emulator, also when the core crashes.
+        running: Option<Isolated>,
+        container: String,
     }
 
     pub fn start(
@@ -386,11 +609,10 @@ mod system {
         data: &Path,
         id: &str,
         memory_mb: u32,
+        tuning: Tuning,
         messages: Arc<Mutex<String>>,
     ) -> Result<Process, String> {
-        let text = |e: rappct::AcError| e.to_string();
-        let profile = AppContainerProfile::ensure(PROFILE, crate::DISPLAY_NAME, None)
-            .map_err(|e| format!("AppContainer: {e}"))?;
+        let profile = profile().map_err(|e| format!("AppContainer: {}", text(e)))?;
         // An update replaces the folder, so the rights are set every time.
         let grant = |path: &Path, mask| {
             let path = ResourcePath::Directory(path.to_owned());
@@ -399,11 +621,7 @@ mod system {
         let read = AccessMask(AccessMask::FILE_GENERIC_READ.0 | 0x20); // and execute
         grant(folder, read)?;
         grant(data, AccessMask::GENERIC_ALL)?;
-        let security = SecurityCapabilitiesBuilder::new(&profile.sid)
-            .build()
-            .map_err(text)?;
-
-        let args = arguments(files, data, memory_mb, processors(), |port| {
+        let args = arguments(files, data, memory_mb, tuning, |port| {
             format!("pipe,id=port{port},path=LOCAL\\{id}-{port}")
         });
         let mut command = format!("\"{}\"", files.emulator.display());
@@ -411,44 +629,20 @@ mod system {
             // Paths and our own values contain no quotes.
             command.push_str(&format!(" \"{}\"", arg.trim_end_matches('\\')));
         }
-        let options = LaunchOptions {
-            exe: files.emulator.clone(),
-            cmdline: Some(command),
-            cwd: Some(data.to_owned()),
-            stdio: StdioConfig::Pipe,
-            join_job: Some(JobLimits {
-                kill_on_job_close: true,
-                ..JobLimits::default()
-            }),
-            ..LaunchOptions::default()
-        };
-        let mut running = launch_in_container_with_io(&security, &options)
-            .map_err(|e| format!("emulator in AppContainer: {e}"))?;
-        if let Some(out) = running.stdout.take() {
-            collect(out, messages.clone());
-        }
-        if let Some(err) = running.stderr.take() {
-            collect(err, messages);
-        }
-        Ok(Process {
-            pid: running.pid,
-            security,
-            running: Some(running),
+        let container = profile.sid.as_string().to_owned();
+        let (running, output) = Isolated::start(&Program {
+            container: &container,
+            exe: &files.emulator,
+            command: &command,
+            folder: data,
+            variables: &environment(),
         })
-    }
-
-    /// `LOCAL\` of an AppContainer is seen from outside under a longer name,
-    /// so the pipe is looked up by its random ending.
-    pub async fn connect(_: &Path, id: &str, port: u8) -> std::io::Result<RawPort> {
-        let ending = format!("{id}-{port}");
-        for pipe in std::fs::read_dir(r"\\.\pipe\")? {
-            let name = pipe?.file_name();
-            let name = name.to_string_lossy();
-            if name.ends_with(&ending) {
-                return ClientOptions::new().open(format!(r"\\.\pipe\{name}"));
-            }
-        }
-        Err(std::io::ErrorKind::NotFound.into())
+        .map_err(|e| format!("emulator in AppContainer: {e}"))?;
+        collect(output, messages);
+        Ok(Process {
+            running: Some(running),
+            container,
+        })
     }
 
     fn tasklist(pid: u32) -> Option<String> {
@@ -460,17 +654,95 @@ mod system {
         text.contains(&format!("\"{pid}\"")).then_some(text)
     }
 
+    impl Drop for Process {
+        fn drop(&mut self) {
+            self.kill();
+        }
+    }
+
     impl Process {
+        pub async fn connect(&self, _: &Path, id: &str, port: u8) -> std::io::Result<RawPort> {
+            // `LOCAL\` of an AppContainer is seen from outside under a longer
+            // name, so the pipe is looked up by its random ending.
+            let ending = format!("{id}-{port}");
+            for pipe in std::fs::read_dir(r"\\.\pipe\")? {
+                let name = pipe?.file_name();
+                let name = name.to_string_lossy();
+                if name.ends_with(&ending) {
+                    // QEMU creates the pipe and only then starts to wait for
+                    // a client. One that comes in between leaves it waiting
+                    // forever, and the pipe does not tell the two states
+                    // apart. After the last port nothing would show it.
+                    let settle = if port == LAST_PORT { 500 } else { 30 };
+                    tokio::time::sleep(Duration::from_millis(settle)).await;
+                    return ClientOptions::new().open(format!(r"\\.\pipe\{name}"));
+                }
+            }
+            Err(std::io::ErrorKind::NotFound.into())
+        }
+
+        /// What is known about an emulator that did not open its ports.
+        pub fn diagnose(&self, files: &Files, data: &Path) -> String {
+            let mut lines = Vec::new();
+            let pid = self.running.as_ref().map_or(0, Isolated::pid);
+            // The title of a window would be a message of Windows.
+            for args in [["/V", "/FO", "LIST"], ["/M", "/FO", "LIST"]] {
+                let output = std::process::Command::new("tasklist")
+                    .args(args)
+                    .args(["/FI", &format!("PID eq {pid}")])
+                    .output();
+                lines.push(match output {
+                    Ok(output) => String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+                    Err(e) => e.to_string(),
+                });
+            }
+            let own = std::fs::read_dir(r"\\.\pipe\").map(|pipes| {
+                let names = pipes.flatten().map(|p| p.file_name());
+                let names = names.map(|n| n.to_string_lossy().into_owned());
+                names
+                    .filter(|n| n.contains("AppContainer") || n.contains("LOCAL"))
+                    .collect::<Vec<_>>()
+            });
+            lines.push(format!("pipes of containers: {own:?}"));
+            let version = Isolated::start(&Program {
+                container: &self.container,
+                exe: &files.emulator,
+                command: &format!("\"{}\" --version", files.emulator.display()),
+                folder: data,
+                variables: &environment(),
+            });
+            lines.push(match version {
+                Ok((program, output)) => {
+                    let printed = Arc::new(Mutex::new(String::new()));
+                    collect(output, printed.clone());
+                    let code = program.wait(Duration::from_secs(20));
+                    std::thread::sleep(Duration::from_millis(200));
+                    let printed = printed.lock().expect("messages lock");
+                    format!("emulator --version: {code:x?}, {}", printed.trim())
+                }
+                Err(e) => format!("emulator --version: {e}"),
+            });
+            lines.join("\n")
+        }
+
         pub fn ended(&mut self) -> bool {
-            self.running.is_none() || tasklist(self.pid).is_none()
+            // An error means that the process cannot be watched any more.
+            self.running
+                .as_ref()
+                .is_none_or(|p| !matches!(p.wait(Duration::ZERO), Ok(None)))
         }
 
         pub fn kill(&mut self) {
-            self.running = None;
+            if let Some(running) = self.running.take()
+                && let Err(e) = running.end()
+            {
+                eprintln!("cannot end the emulator: {e}");
+            }
         }
 
         pub fn memory(&self) -> String {
-            tasklist(self.pid).unwrap_or_else(|| "unknown".into())
+            let pid = self.running.as_ref().map(Isolated::pid);
+            pid.and_then(tasklist).unwrap_or_else(|| "unknown".into())
         }
 
         pub fn run_isolated(&self, folder: &Path, args: &str) -> Option<Result<u32, String>> {
@@ -479,17 +751,16 @@ mod system {
                 // A copy in the folder the container may read.
                 let copy = folder.join("probe.exe");
                 std::fs::copy(&exe, &copy).map_err(|e| e.to_string())?;
-                let options = LaunchOptions {
-                    cmdline: Some(format!("\"{}\" {args}", copy.display())),
-                    exe: copy,
-                    cwd: Some(folder.to_owned()),
-                    ..LaunchOptions::default()
-                };
-                let child = launch_in_container_with_io(&self.security, &options)
-                    .map_err(|e| e.to_string())?;
+                let (child, _output) = Isolated::start(&Program {
+                    container: &self.container,
+                    exe: &copy,
+                    command: &format!("\"{}\" {args}", copy.display()),
+                    folder,
+                    variables: &environment(),
+                })?;
                 child
-                    .wait(Some(Duration::from_secs(60)))
-                    .map_err(|e| e.to_string())
+                    .wait(Duration::from_secs(60))?
+                    .ok_or_else(|| "still running after 60 s".to_owned())
             };
             Some(run())
         }
@@ -501,9 +772,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn disk_path_does_not_start_with_a_drive_letter() {
+        assert_eq!(without_drive(r"C:\a/linux.img"), r"\\?\C:\a\linux.img");
+        assert_eq!(without_drive("/a/linux.img"), "/a/linux.img");
+        assert_eq!(without_drive(r"\\?\C:\a"), r"\\?\C:\a");
+    }
+
+    #[test]
+    fn only_a_stop_between_ports_starts_the_emulator_again() {
+        let long = STALL * 2;
+        assert!(stalled(1, long) && stalled(30, long));
+        assert!(!stalled(0, long), "the first port may take long");
+        assert!(!stalled(15, STALL / 2));
+    }
+
+    #[test]
     fn emulator_has_no_network_and_one_device_per_port() {
         let files = Files::new(Path::new("/app, data"));
-        let args = arguments(&files, Path::new("/d"), 512, 2, |p| {
+        let args = arguments(&files, Path::new("/d"), 512, Tuning::default(), |p| {
             format!("null,id=port{p}")
         });
         let all = args.join(" ");
@@ -511,6 +797,7 @@ mod tests {
         for banned in ["netdev", "virtfs", "fsdev", "hostfwd", "usb-"] {
             assert!(!all.contains(banned), "{banned}");
         }
+        assert!(all.contains("-cpu max,tsc=off"));
         assert_eq!(all.matches("virtserialport").count(), 31);
         assert!(!all.contains("nr=0"));
         assert!(all.contains("file=/app,, data/linux.img,"));

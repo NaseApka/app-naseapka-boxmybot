@@ -54,22 +54,38 @@ settings-language = Jazyk:
 language-system = Podle systému
 settings-update-check = Kontrolovat aktualizace
 settings-autostart = Spouštět po přihlášení
+settings-uninstall = Odinstalovat…
+
+# Odinstalace z okna (Linux a macOS)
+uninstall-title = Odinstalovat { $app }
+uninstall-text = Appka se ukončí a odstraní z počítače.
+uninstall-delete-data = Smazat i moje data a nastavení
+uninstall-confirm = Odinstalovat
+uninstall-cancel = Zrušit
+uninstall-failed = Odinstalace se nepovedla: { $reason }
+uninstall-not-installed = Appka není nainstalovaná na obvyklém místě.
 
 # Aktualizace
 update-available = Je k dispozici verze { $version }
 update-install = Aktualizovat
 update-download = Stáhnout
 update-failed = Aktualizace selhala: { $reason }
-update-checksum-empty = soubor s kontrolním součtem je prázdný
 update-checksum-mismatch = kontrolní součet nesouhlasí (čekáno { $expected }, staženo { $actual })
-update-checksum-not-text = soubor s kontrolním součtem není text
+update-size-mismatch = velikost nesouhlasí (čekáno { $expected } B, staženo { $actual } B)
+update-bad-signature = podpis vydání nesouhlasí s klíčem NašíApky
+update-wrong-app = popis vydání patří jiné appce ({ $app })
+update-bad-package = popis vydání má neplatný balíček { $name }
+update-not-supported = na tomhle systému se appka sama neaktualizuje
 update-installer-failed = instalátor nejde spustit: { $reason }
+update-replace-failed = novou verzi nejde nainstalovat, zůstává předchozí: { $reason }
 
 # Ikona a běh na pozadí
 tray-open = Otevřít
 tray-quit = Ukončit
 tray-error = { $app } – něco nefunguje
 notice-still-running = Appka běží dál v oznamovací oblasti. Ukončíte ji z nabídky ikony.
+notice-still-running-linux = Appka běží dál na pozadí. Ukončíte ji tlačítkem Ukončit v okně nebo z nabídky ikony, pokud ji plocha zobrazuje.
+window-quit = Ukončit
 notice-window-failed = Okno se nepodařilo otevřít.
 core-lost = Appka na pozadí přestala běžet.
 core-connection-failed = Spojení s appkou na pozadí selhalo: { $reason }
@@ -85,7 +101,7 @@ autostart-write-failed = Spouštění po přihlášení nejde změnit: { $reason
 # Příkazová řádka
 cli-unknown-argument = Neznámý argument: { $argument }
 cli-no-background = Běh na pozadí tahle appka na této platformě nemá.
-cli-cleanup-only = --delete-data a --report patří jen k --uninstall-cleanup
+cli-cleanup-only = --delete-data patří jen k --uninstall a --uninstall-cleanup, --report jen k --uninstall-cleanup
 
 # Soubory
 lock-failed = Zámek { $path } nejde použít: { $reason }

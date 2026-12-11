@@ -1,0 +1,15 @@
+' title: Detail projektu – vzdálené servery
+' type: wireframe
+' req: ui/R3, remote/R2, remote/R5
+@startsalt
+{
+{^"<b>1 · Běžný stav</b>"
+  {^"Vzdálené servery projektu"
+    <b>Název</b> | <b>Oprávnění</b> | .
+    Archiv na serveru | Číst a nahrávat | [ Upravit ]
+    Ukázkový web | Jen číst | [ Upravit ]
+    [ Přidat server ]
+  }
+}
+}
+@endsalt

@@ -1,5 +1,7 @@
 # Git a záloha na GitHub
 
+Změny, uložené stavy a verze jsou v `changes.md`. Zde „uložený stav“ je commit, „verze“ značka `v<N>` (`github/R16`).
+
 ## Připojení účtu (`github/R2`)
 
 Přihlášení v prohlížeči postupem GitHubu pro zařízení (device flow): okno ukáže kód s tlačítkem Zkopírovat a otevřít GitHub, vysvětlí založení účtu a čeká na potvrzení. Vyžaduje jednu OAuth aplikaci NašíApky s povoleným device flow; v appce je jen její veřejné `client_id`, žádné tajemství. Rozsah `repo`. Token je v úložišti pověření. Připojený je nejvýš jeden účet.
@@ -8,7 +10,7 @@ Odpojení token smaže; projekty a repozitáře zůstanou, odesílání hlásí,
 
 ## Git bez zálohy (`github/R12`)
 
-`init_git` funguje bez účtu GitHub i bez spuštěného Linuxu. Jádro založí prázdný repozitář s větví `main` a výchozí `.gitignore` podle kroků 2 a 3 níže, ale bez vzdáleného repozitáře. Verzi neukládá a nic neodesílá, to dělá agent příkazy `git`. Má-li projekt `.git` (složku i soubor), nezmění se v něm nic a nástroj vrátí `already_exists`.
+`init_git` funguje bez účtu GitHub i bez spuštěného Linuxu. Jádro založí prázdný repozitář s větví `main` a výchozí `.gitignore` podle kroků 2 a 3 níže, ale bez vzdáleného repozitáře. Stav neukládá a nic neodesílá, to dělá agent (`changes.md`, příkazy `git`). Má-li projekt `.git` (složku i soubor), nezmění se v něm nic a nástroj vrátí `already_exists`.
 
 Detail projektu dál ukazuje, že projekt zálohovaný není. Pozdější zapnutí zálohy je zapnutí projektu s vlastním gitem.
 
@@ -19,7 +21,7 @@ Z detailu projektu nebo `enable_backup`. Bez připojeného účtu skončí návo
 1. Založit **soukromý** repozitář podle názvu projektu převedeného na povolené znaky; existuje-li název na účtu, přidat číslo. Existující repozitář se nikdy nepoužije bez uživatele.
 2. Chybí-li `.git` (nebo je to jen neúplný zbytek po nezdařeném `git init`, tedy složka bez `HEAD`, objektů i větví), jádro založí ve složce projektu prázdný repozitář s větví `main`, vzdáleným `origin` (běžná adresa `https://github.com/…`) a jejím sledováním. Zapisuje přímo, protože `.git/config` je pro Linux chráněný (`projects/R16`).
 3. Chybí-li `.gitignore`, vytvořit výchozí: `.env*` (kromě `.env.example`), `*.pem`, `*.key`, `*.pfx`, `id_rsa*`, `credentials*.json`, `node_modules/`, `.venv/`, `venv/`, `__pycache__/`, `dist/`, `build/`, `tmp/`, `*.log`, `.DS_Store`, `Thumbs.db`.
-4. V Linuxu pod uživatelem projektu uložit první verzi a odeslat ji.
+4. V Linuxu pod uživatelem projektu uložit první stav a odeslat ho.
 
 ### Projekt s vlastním gitem (`github/R10`)
 
@@ -34,7 +36,7 @@ Zapnutí vždy potvrdí uživatel v okně, i když o ně požádal agent. Žádo
 - Nový repozitář se přidá jako `origin`, je-li volný, jinak jako `backup` (případně `backup-2`). Stávající vzdálené repozitáře, větve, jejich názvy ani `.gitignore` se nemění, jen aktuální větev nově sleduje zálohu.
 - Odešlou se všechny místní větve a značky. Neuložené změny appka neukládá, projeví se ve stavu zálohy.
 - Před odesláním se historie ověří (`git fsck`). Záloha se nezapne a okno i agent dostanou důvod, když je `.git` soubor (worktree, submodul), historie je neúplná (mělké nebo částečné stažení), odkazuje na objekty jinde (`alternates`), je poškozená, používá Git LFS, obsahuje soubor nad 100 MB nebo se rozchází s vybraným repozitářem. Nový repozitář se zakládá až po této kontrole.
-- Git bez jediné verze se po potvrzení chová jako nový projekt.
+- Git bez jediného uloženého stavu se po potvrzení chová jako nový projekt.
 
 ### Vypnutí (`github/R9`)
 
@@ -42,22 +44,29 @@ V detailu projektu. Kopie v Linuxu pak odeslání odmítne s textem, že zálohu
 
 ## Cesta k GitHubu (`github/R4`, `github/R7`)
 
+Odesílají se větve i značky; agent je vytváří i odesílá běžnými příkazy `git` (`github/R4`).
+
 Příkazy `git` projektu nemluví s GitHubem přímo a v Linuxu nikdy není token:
 
 1. Konfigurace gitu spravovaná appkou (mimo složku projektu a domov, jen pro čtení) přesměruje adresu zálohy projektu na kopii repozitáře v Linuxu, kterou vlastní služební uživatel `gitsvc`. Jiných adres se přesměrování netýká. Tatáž konfigurace nastavuje autora a jen pro repozitář v `~/project` také `core.fileMode=false` a `core.symlinks=false`; v domově odkazy a práva fungují běžně. Platí i pro projekt bez zálohy, jen bez přesměrování.
-2. Kopie má standardní volby gitu `receive.denyDeletes`, `receive.denyNonFastForwards` a `receive.fsckObjects`. Smazání větve a přepsání historie tak odmítne sám git (`github/R7`).
+2. Kopie má standardní volby gitu `receive.denyDeletes`, `receive.denyNonFastForwards` a `receive.fsckObjects`. Je to jen první vrstva; rozhoduje kontrola v jádře (bod 4), protože kopii i `.git` může agent v Linuxu změnit.
 3. Před stažením se kopie aktualizuje z GitHubu; při odeslání se přijaté změny v háčku kopie odešlou na GitHub, vždy bez vynucení, a příkaz uspěje jen tehdy, když uspělo i odeslání. Chyba GitHubu (např. soubor nad 100 MB) se ukáže agentovi.
-4. Spojení `gitsvc` vede do jádra. To propustí jen protokol gitu k repozitáři projektu, přidá přihlášení a spojí se s GitHubem.
+4. Spojení `gitsvc` vede do jádra. To propustí jen protokol gitu k repozitáři projektu, přidá přihlášení a spojí se s GitHubem. U každého odeslání (`git-receive-pack`) jádro mimo Linux přečte seznam požadovaných změn odkazů a celé odeslání odmítne (nic na GitHub nepošle), když některá:
+   - maže větev nebo značku (nová hodnota nulová);
+   - mění existující značku (`refs/tags/…` s nenulovou starou hodnotou);
+   - mění jiný odkaz než `refs/heads/…` a `refs/tags/…`.
 
-Na jiné repozitáře se přihlášení nikdy nepoužije. Cizí veřejné repozitáře stahuje git přímo přes proxy projektu bez přihlášení, jen z povolené domény (`github/R13`, `features/network/domains.md`); místo dotazu na přihlášení skončí hned chybou. Git LFS se nepodporuje. Uživatel může ve Windows používat vlastní git beze změny.
+   Přepsání historie větve jádro z odeslaných dat nepozná, proto větve na GitHubu přímo nemění: data odešle pod dočasné odkazy `refs/mcp-buddy/incoming/<náhodné id>/…` a větev pak posune voláním API GitHubu „Update a reference“ s `force: false`, které jiný než rychlý posun odmítne; novou větev založí „Create a reference“. Značky vzniknou jen jako nové. Dočasné odkazy jádro po dokončení smaže, i po chybě. Výsledek vrátí gitu jako běžné hlášení odeslání, odmítnutý odkaz s důvodem `rejected by MCP Buddy: <reason>` (`github/R7`).
+
+Na jiné repozitáře se přihlášení nikdy nepoužije. Cizí veřejné repozitáře stahuje git přímo přes bránu projektu bez přihlášení, jen z povolené domény (`github/R13`, `features/network/domains.md`); místo dotazu na přihlášení skončí hned chybou. Git LFS se nepodporuje. Uživatel může mimo appku používat vlastní git beze změny.
 
 ## Autor (`github/R8`)
 
-Jméno z účtu (jinak login), adresa `<id>+<login>@users.noreply.github.com`. Bez připojeného účtu jméno `MCP Buddy user` a adresa `user@mcp-buddy.invalid` (`github/R12`). Po připojení nebo odpojení účtu platí nový autor pro další verze, starší se nepřepisují. Bez podpisu verzí.
+Jméno z účtu (jinak login), adresa `<id>+<login>@users.noreply.github.com`. Bez připojeného účtu jméno `MCP Buddy user` a adresa `user@mcp-buddy.invalid` (`github/R12`). Po připojení nebo odpojení účtu platí nový autor pro další verze, starší se nepřepisují. Uložené stavy ani verze se nepodepisují.
 
 ## Stav zálohy (`github/R5`, `github/R9`)
 
-Detail ukazuje čas posledního úspěšného odeslání. Neodeslané změny: při běžícím Linuxu podle gitu (neuložené i neodeslané verze), jinak podle souborů změněných po posledním odeslání s textem „možná neodeslané změny“; kvůli stavu se Linux nespouští. Text je klidný: „Poslední změny ještě nejsou zálohované. Požádejte agenta, ať je uloží a odešle.“ s tlačítkem Zkopírovat zprávu pro agenta; zpráva uvede název projektu a požádá agenta, ať ho uvede do pořádku, uloží verzi a odešle ji. Appka sama zálohu na pokyn uživatele nespouští. Pravidlo pro agenta je v `features/mcp/interface.md`.
+Detail ukazuje čas posledního úspěšného odeslání. Neodeslané změny: při běžícím Linuxu podle gitu (neuložené úpravy i neodeslané stavy), jinak podle souborů změněných po posledním odeslání s textem „možná neodeslané změny“; kvůli stavu se Linux nespouští. Text je klidný: „Poslední změny ještě nejsou zálohované. Požádejte agenta, ať je uloží a odešle.“ s tlačítkem Zkopírovat zprávu pro agenta; zpráva uvede název projektu a požádá agenta, ať uloží stav a odešle ho. Appka sama zálohu na pokyn uživatele nespouští. Pravidlo pro agenta je v `features/mcp/interface.md`.
 
 ## Stažení projektů (`github/R6`)
 
@@ -68,23 +77,23 @@ Seznam repozitářů účtu s hledáním a výběrem více položek. Každý se 
 Platí pro stažení projektu i pro každé pozdější stažení změn.
 
 1. Soubory z GitHubu zapisuje jen git v Linuxu přes vrstvu z `features/projects/files.md`. Ta chráněnou cestu odmítne vždy; na gitu tedy bezpečnost nestojí.
-2. Seznam vynechaných souborů spočítá jádro z příchozí verze v kopii repozitáře toutéž funkcí, kterou používá vrstva. Uloží ho do `withheld_files` a detail ho ukáže s vysvětlením, že soubory mohou ve Windows samy spouštět příkazy.
-3. Git je má vynechat bez chyby a další uložené verze je nesmějí smazat. Použije se hotový `sparse-checkout` gitu: jádro do něj před stažením zapíše chráněné cesty, které ve složce nejsou nebo se proti příchozí verzi liší. Chráněné soubory, které ve složce jsou a neliší se, zůstávají běžnou součástí verzí.
+2. Seznam vynechaných souborů spočítá jádro z příchozího stavu v kopii repozitáře toutéž funkcí, kterou používá vrstva. Uloží ho do `withheld_files` a detail ho ukáže s vysvětlením, že soubory mohou na počítači samy spouštět příkazy.
+3. Git je má vynechat bez chyby a další uložené stavy je nesmějí smazat. Použije se hotový `sparse-checkout` gitu: jádro do něj před stažením zapíše chráněné cesty, které ve složce nejsou nebo se proti příchozímu stavu liší. Chráněné soubory, které ve složce jsou a neliší se, zůstávají běžnou součástí uložených stavů.
 4. Uživatel si u každého souboru zobrazí obsah (u binárního typ a velikost) a po výslovném potvrzení ho přidá; předvolené je nepřidat. Jádro ho pak zapíše samo přesně v zobrazeném znění. Přes MCP to nejde.
-5. Změna už přidaného souboru na GitHubu se chová stejně: ve Windows zůstane dosavadní znění, dokud uživatel nové nepotvrdí.
+5. Změna už přidaného souboru na GitHubu se chová stejně: na počítači zůstane dosavadní znění, dokud uživatel nové nepotvrdí.
 
 Neprojde-li bod 3 v prototypu, stažení změn skončí srozumitelnou chybou beze změny složky a implementátor to nahlásí; vlastní náhrada gitu nevzniká.
 
 ## Akceptační kritéria
 
-1. Nový počítač: připojit GitHub, vybrat projekty, historie i soubory odpovídají (`github/R1`, `github/R6`).
-2. `git push --force` přepisující historii a smazání větve selžou a GitHub se nezmění; běžný `git push` projde (`github/R7`).
+1. Nový počítač: připojit GitHub, vybrat projekty; historie, změny, verze i soubory odpovídají (`github/R1`, `github/R6`).
+2. `git push --force` přepisující historii, smazání větve, smazání a přesunutí značky selžou a GitHub se nezmění, i když agent předtím libovolně změnil `.git` projektu a kopii repozitáře v Linuxu (vypnuté volby `receive.*`, háčky); automatický test pro každou kombinaci. Běžný `git push` větve i nové značky projde a dočasné odkazy na GitHubu nezůstanou (`github/R4`, `github/R7`).
 3. Token není v Linuxu: v souborech, prostředí, procesech ani provozu `gitsvc` (`github/R7`).
 4. Projekt se nedostane k jinému soukromému repozitáři téhož účtu (`github/R7`).
-5. Chráněný soubor, který agent vložil do uložené verze i nízkoúrovňovým příkazem gitu, po stažení projektu ani změn ve Windows nevznikne bez potvrzení; další uložená verze ho na GitHubu nesmaže (`github/R11`).
+5. Chráněný soubor, který agent vložil do uloženého stavu i nízkoúrovňovým příkazem gitu, po stažení projektu ani změn na počítači nevznikne bez potvrzení; další uložený stav ho na GitHubu nesmaže (`github/R11`).
 6. Projekt s vlastním gitem se na žádost agenta bez potvrzení neodešle; u veřejného `origin` vznikne nový soukromý repozitář a `origin` zůstane (`github/R10`).
 7. Mělce stažená historie zálohu nezapne, uvede důvod a na GitHubu nic nevznikne (`github/R10`).
 8. Po vypnutí zálohy `git push` nic neodešle a agent ji sám nezapne (`github/R9`).
-9. Bez účtu GitHub `init_git` založí git, agent uloží verzi a nic se neodešle; druhé volání ani volání nad existujícím gitem nic nezmění. Po pozdějším zapnutí zálohy je na GitHubu celá historie (`github/R12`, `github/R10`).
+9. Bez účtu GitHub `init_git` založí git, agent uloží stav a nic se neodešle; druhé volání ani volání nad existujícím gitem nic nezmění. Po pozdějším zapnutí zálohy je na GitHubu celá historie (`github/R12`, `github/R10`).
 10. `git clone` veřejného repozitáře do domova projde jen s povolenou doménou a bez přihlášení; soukromý repozitář připojeného účtu se tak stáhnout nedá a `git clone` do `~/project` selže (`github/R13`, `github/R7`).
-11. Repozitář je soukromý a verze nesou adresu `noreply` (`github/R3`, `github/R8`).
+11. Repozitář je soukromý a uložené stavy nesou adresu `noreply` (`github/R3`, `github/R8`).

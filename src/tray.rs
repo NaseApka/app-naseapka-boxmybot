@@ -1,6 +1,6 @@
-//! Tray icon (SPEC.md §Běh na pozadí s ikonou), Windows only with the `tray`
-//! feature. States and menu items are plain code tested without a display;
-//! `system` talks to Windows and lives in the core process.
+//! Tray icon (SPEC.md §Běh na pozadí s ikonou) on Windows and Linux with the
+//! `tray` feature. States and menu items are plain code tested without a
+//! display; `system` talks to the system and lives in the core process.
 
 use crate::i18n::{tr, tr_args};
 
@@ -52,7 +52,40 @@ impl MenuCommand {
     }
 }
 
-#[cfg(all(windows, feature = "tray"))]
+#[cfg(feature = "tray")]
+fn icon_bytes(state: TrayState) -> &'static [u8] {
+    match state {
+        TrayState::Normal => include_bytes!("../assets/tray/normal.png"),
+        TrayState::Error => include_bytes!("../assets/tray/error.png"),
+    }
+}
+
+/// The icon of the state as RGBA pixels, width and height.
+#[cfg(feature = "tray")]
+pub fn rgba(state: TrayState) -> Result<(Vec<u8>, u32, u32), String> {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(icon_bytes(state)))
+        .read_info()
+        .map_err(|e| e.to_string())?;
+    let size = reader.output_buffer_size().ok_or("icon is too large")?;
+    let mut buf = vec![0; size];
+    let info = reader.next_frame(&mut buf).map_err(|e| e.to_string())?;
+    if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
+        return Err("icon must be an 8-bit RGBA PNG".into());
+    }
+    buf.truncate(info.buffer_size());
+    Ok((buf, info.width, info.height))
+}
+
+/// RGBA to ARGB in network byte order, as StatusNotifierItem wants it.
+pub fn rgba_to_argb(rgba: &[u8]) -> Vec<u8> {
+    rgba.as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|&[r, g, b, a]| [a, r, g, b])
+        .collect()
+}
+
+#[cfg(all(core_process, windows))]
 pub mod system {
     //! Windows side: tray icon, menu and toast notifications.
 
@@ -72,25 +105,9 @@ pub mod system {
         static ITEMS: RefCell<Vec<MenuItem>> = const { RefCell::new(Vec::new()) };
     }
 
-    fn icon_bytes(state: TrayState) -> &'static [u8] {
-        match state {
-            TrayState::Normal => include_bytes!("../assets/tray/normal.png"),
-            TrayState::Error => include_bytes!("../assets/tray/error.png"),
-        }
-    }
-
     fn icon(state: TrayState) -> Result<Icon, String> {
-        let mut reader = png::Decoder::new(std::io::Cursor::new(icon_bytes(state)))
-            .read_info()
-            .map_err(|e| e.to_string())?;
-        let size = reader.output_buffer_size().ok_or("icon is too large")?;
-        let mut buf = vec![0; size];
-        let info = reader.next_frame(&mut buf).map_err(|e| e.to_string())?;
-        if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
-            return Err("icon must be an 8-bit RGBA PNG".into());
-        }
-        buf.truncate(info.buffer_size());
-        Icon::from_rgba(buf, info.width, info.height).map_err(|e| e.to_string())
+        let (rgba, width, height) = super::rgba(state)?;
+        Icon::from_rgba(rgba, width, height).map_err(|e| e.to_string())
     }
 
     /// Creates the icon and menu. Call from the event loop thread.
@@ -175,6 +192,143 @@ pub mod system {
     }
 }
 
+#[cfg(all(core_process, target_os = "linux"))]
+pub mod system {
+    //! Linux side: StatusNotifierItem icon and freedesktop notifications over
+    //! D-Bus. A desktop without the icon (GNOME without an extension) is not
+    //! an error: the core runs on and the app opens from the app list.
+
+    use std::cell::RefCell;
+    use std::sync::Arc;
+
+    use ksni::blocking::{Handle, TrayMethods};
+
+    use super::{MenuCommand, TrayState};
+
+    type OnCommand = Arc<dyn Fn(MenuCommand) + Send + Sync>;
+
+    struct Tray {
+        state: TrayState,
+        on_command: OnCommand,
+    }
+
+    impl ksni::Tray for Tray {
+        fn id(&self) -> String {
+            crate::APP_NAME.to_owned()
+        }
+
+        fn title(&self) -> String {
+            crate::APP_NAME.to_owned()
+        }
+
+        fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+            match super::rgba(self.state) {
+                Ok((rgba, width, height)) => vec![ksni::Icon {
+                    width: width as i32,
+                    height: height as i32,
+                    data: super::rgba_to_argb(&rgba),
+                }],
+                Err(e) => {
+                    eprintln!("cannot load the icon: {e}");
+                    vec![]
+                }
+            }
+        }
+
+        fn tool_tip(&self) -> ksni::ToolTip {
+            ksni::ToolTip {
+                title: self.state.tooltip(),
+                ..Default::default()
+            }
+        }
+
+        fn activate(&mut self, _x: i32, _y: i32) {
+            (self.on_command)(MenuCommand::Open);
+        }
+
+        // Labels are read every time the menu opens: always the current language.
+        fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
+            MenuCommand::ALL
+                .into_iter()
+                .map(|command| {
+                    ksni::menu::StandardItem {
+                        label: command.label().replace('_', "__"),
+                        activate: Box::new(move |tray: &mut Self| (tray.on_command)(command)),
+                        ..Default::default()
+                    }
+                    .into()
+                })
+                .collect()
+        }
+
+        // The panel may come back later (a restarted desktop shell).
+        fn watcher_offline(&self, _reason: ksni::OfflineReason) -> bool {
+            true
+        }
+    }
+
+    thread_local! {
+        static ICON: RefCell<Option<Handle<Tray>>> = const { RefCell::new(None) };
+    }
+
+    /// Registers the icon on the session bus. It shows up whenever a panel
+    /// that shows icons runs; fails only without the session bus.
+    pub fn start(
+        state: TrayState,
+        on_command: impl Fn(MenuCommand) + Send + Sync + 'static,
+    ) -> Result<(), String> {
+        let tray = Tray {
+            state,
+            on_command: Arc::new(on_command),
+        };
+        let handle = tray
+            .assume_sni_available(true)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        ICON.with_borrow_mut(|slot| *slot = Some(handle));
+        Ok(())
+    }
+
+    /// Changes icon and tooltip by app state. Call from the core loop thread.
+    pub fn set_state(state: TrayState) -> Result<(), String> {
+        ICON.with_borrow(|slot| {
+            let handle = slot.as_ref().ok_or("the icon is not running")?;
+            handle
+                .update(|tray| tray.state = state)
+                .ok_or_else(|| "the icon service has ended".to_owned())
+        })
+    }
+
+    /// Shows the menu and tooltip in the current language.
+    pub fn refresh(state: TrayState) -> Result<(), String> {
+        set_state(state)
+    }
+
+    /// Desktop notification; `on_click` runs when the user clicks it.
+    pub fn notify(
+        title: &str,
+        text: &str,
+        on_click: impl Fn() + Send + 'static,
+    ) -> Result<(), String> {
+        let shown = notify_rust::Notification::new()
+            .appname(crate::APP_NAME)
+            .summary(title)
+            .body(text)
+            .action("default", &crate::i18n::tr("tray-open"))
+            .show()
+            .map_err(|e| e.to_string())?;
+        // Blocks until the notification is clicked or closed.
+        std::thread::spawn(move || {
+            shown.wait_for_action(|action| {
+                if action == "default" {
+                    on_click();
+                }
+            });
+        });
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,6 +344,14 @@ mod tests {
     #[test]
     fn error_tooltip_differs() {
         assert_ne!(TrayState::Normal.tooltip(), TrayState::Error.tooltip());
+    }
+
+    #[test]
+    fn argb_moves_alpha_first() {
+        assert_eq!(
+            rgba_to_argb(&[1, 2, 3, 4, 5, 6, 7, 8]),
+            [4, 1, 2, 3, 8, 5, 6, 7]
+        );
     }
 
     #[test]

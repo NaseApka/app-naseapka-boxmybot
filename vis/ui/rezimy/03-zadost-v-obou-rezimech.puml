@@ -1,0 +1,28 @@
+' title: Žádost agenta o povolení – v obou režimech stejně
+' type: wireframe
+' req: network/R12, ui/R12
+@startsalt
+{
+{^"<b>1 · Běžná žádost</b>"
+  Agent v projektu <b>Projekt A</b> žádá o povolení:
+  Doména     | <b>api.example.com</b>
+  Protokol   | [HTTPS          ▾]
+  Port       | "443"
+  Důvod      | <i>„Stahuje seznam zakázek z API pro export.“</i>
+  { [<color:#E67E22><b>Povolit</b></color>] | [<color:#E67E22><b>Zamítnout</b></color>] }
+}
+{^"<b>2 · Žádost o SSH / SFTP</b>"
+  Agent v projektu <b>Projekt A</b> žádá o povolení:
+  Doména     | <b>files.example.com</b>
+  Protokol   | [SSH / SFTP     ▾]
+  Port       | "22"
+  Důvod      | <i>„Nahrává výsledné soubory na server.“</i>
+  <color:#C0392B><b>Upozornění:</b> povolení přenosu souborů znamená</color>
+  <color:#C0392B>i spouštění příkazů na tomto serveru, pokud je server dovolí.</color>
+  { [<color:#E67E22><b>Povolit</b></color>] | [<color:#E67E22><b>Zamítnout</b></color>] }
+}
+<color:#757575>Stejné v začátečnickém i pokročilém režimu.</color>
+<color:#757575>Bezpečnostní upozornění a potvrzení se nezjednodušují,</color>
+<color:#757575>Povolit a Zamítnout jsou vždy dvě samostatné volby.</color>
+}
+@endsalt

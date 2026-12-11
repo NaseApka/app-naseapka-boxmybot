@@ -38,8 +38,15 @@ pub struct App {
     error: Option<String>,
     backend: Box<dyn Backend>,
     /// Start after sign-in; read from the registry when the window opens.
-    #[cfg(all(windows, feature = "tray"))]
+    #[cfg(core_process)]
     autostart: bool,
+    /// Uninstall from Settings (Linux and macOS): offered only when the app is
+    /// installed in the usual place; `Some` while the confirmation is open,
+    /// with the "delete data" choice.
+    #[cfg(unix)]
+    installed: bool,
+    #[cfg(unix)]
+    uninstall_confirm: Option<bool>,
 }
 
 impl App {
@@ -47,12 +54,12 @@ impl App {
         // The system does not say: light.
         ctx.options_mut(|options| options.fallback_theme = egui::Theme::Light);
         ctx.set_theme(theme_preference(settings.theme));
-        #[cfg(all(windows, feature = "tray"))]
+        #[cfg(core_process)]
         let (autostart, error) = match crate::autostart::system::enabled() {
             Ok(enabled) => (enabled, None),
             Err(e) => (false, Some(e)),
         };
-        #[cfg(not(all(windows, feature = "tray")))]
+        #[cfg(not(core_process))]
         let error = None;
         let (app_dirs, error) = match root_choice::app_dirs() {
             Ok(dirs) => (dirs, error),
@@ -72,8 +79,68 @@ impl App {
             settings,
             error,
             backend,
-            #[cfg(all(windows, feature = "tray"))]
+            #[cfg(core_process)]
             autostart,
+            #[cfg(unix)]
+            installed: crate::installation::program_dir().is_some(),
+            #[cfg(unix)]
+            uninstall_confirm: None,
+        }
+    }
+
+    /// Confirmation of the uninstall; the work runs in a new process of the
+    /// app (`--uninstall`), which first stops this one.
+    #[cfg(unix)]
+    fn uninstall_window(&mut self, ctx: &egui::Context) {
+        let Some(mut delete_data) = self.uninstall_confirm else {
+            return;
+        };
+        let (mut confirmed, mut cancelled) = (false, false);
+        egui::Window::new(tr_args(
+            "uninstall-title",
+            &[("app", crate::APP_NAME.into())],
+        ))
+        .id(egui::Id::new("uninstall"))
+        .default_pos([40.0, 70.0])
+        .collapsible(false)
+        .resizable(false)
+        .show(ctx, |ui| {
+            ui.label(tr("uninstall-text"));
+            ui.checkbox(&mut delete_data, tr("uninstall-delete-data"));
+            ui.horizontal(|ui| {
+                confirmed = ui.button(tr("uninstall-confirm")).clicked();
+                cancelled = ui.button(tr("uninstall-cancel")).clicked();
+            });
+        });
+        self.uninstall_confirm = (!cancelled).then_some(delete_data);
+        if !confirmed {
+            return;
+        }
+        self.uninstall_confirm = None;
+        let mut command = std::process::Command::new(match std::env::current_exe() {
+            Ok(exe) => exe,
+            Err(e) => {
+                self.error = Some(tr_args(
+                    "uninstall-failed",
+                    &[("reason", e.to_string().into())],
+                ));
+                return;
+            }
+        });
+        command.arg("--uninstall");
+        if delete_data {
+            command.arg("--delete-data");
+        }
+        match command.spawn() {
+            // With the core the uninstall stops it and the core closes this
+            // window; without it the window closes now.
+            Ok(_) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Err(e) => {
+                self.error = Some(tr_args(
+                    "uninstall-failed",
+                    &[("reason", e.to_string().into())],
+                ))
+            }
         }
     }
 
@@ -154,7 +221,7 @@ impl App {
                 if cfg!(feature = "auto-update") {
                     ui.checkbox(&mut self.settings.update_check, tr("settings-update-check"));
                 }
-                #[cfg(all(windows, feature = "tray"))]
+                #[cfg(core_process)]
                 if ui
                     .checkbox(&mut self.autostart, tr("settings-autostart"))
                     .changed()
@@ -162,6 +229,10 @@ impl App {
                 {
                     self.autostart = !self.autostart;
                     self.error = Some(e);
+                }
+                #[cfg(unix)]
+                if self.installed && ui.button(tr("settings-uninstall")).clicked() {
+                    self.uninstall_confirm = Some(false);
                 }
             });
         self.settings_open = open;
@@ -180,14 +251,18 @@ impl App {
                     "update-available",
                     &[("version", available.version.to_string().into())],
                 ));
-                if cfg!(windows) && available.installer.is_some() {
-                    if status.installing {
-                        ui.spinner();
-                    } else if ui.button(tr("update-install")).clicked() {
-                        self.backend.install_update();
+                match &available.package {
+                    Some(_) if crate::update::installs_itself() => {
+                        if status.installing {
+                            ui.spinner();
+                        } else if ui.button(tr("update-install")).clicked() {
+                            self.backend.install_update();
+                        }
                     }
-                } else {
-                    ui.hyperlink_to(tr("update-download"), &available.page_url);
+                    Some(package) => {
+                        ui.hyperlink_to(tr("update-download"), &package.url);
+                    }
+                    None => {}
                 }
             });
         }
@@ -436,6 +511,11 @@ impl App {
                 if ui.button(tr("about")).clicked() {
                     self.about_open = true;
                 }
+                // The desktop may not show the icon with its "Ukončit".
+                #[cfg(all(core_process, target_os = "linux"))]
+                if ui.button(tr("window-quit")).clicked() {
+                    self.backend.quit_app();
+                }
             });
             self.update_bar(ui);
             if let Some(e) = &self.error {
@@ -450,6 +530,8 @@ impl App {
         });
         self.settings_window(ctx);
         self.about_window(ctx);
+        #[cfg(unix)]
+        self.uninstall_window(ctx);
     }
 }
 
@@ -539,6 +621,17 @@ mod tests {
             let rect = ctx.memory(|m| m.area_rect(egui::Id::new(id))).unwrap();
             assert!(rect.top() >= 40.0, "{id}: {rect:?}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn uninstall_asks_with_the_data_choice() {
+        let ctx = egui::Context::default();
+        let mut app = App::new(&ctx, Settings::default(), Box::new(Fake(Running::Yes)));
+        app.uninstall_confirm = Some(false);
+        let texts = draw(&ctx, &mut app);
+        assert!(texts.contains(&tr("uninstall-delete-data")), "{texts}");
+        assert!(texts.contains(&tr("uninstall-confirm")));
     }
 
     #[test]

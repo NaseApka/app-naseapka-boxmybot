@@ -1,7 +1,7 @@
 //! The core process (SPEC.md §Běh na pozadí s ikonou): icon, notifications,
 //! update check and the app's background work, without any window. `Core`
 //! holds the rules and is tested without a display; `system` runs them on
-//! Windows.
+//! Windows and Linux.
 
 use crate::i18n::{tr, tr_args};
 use crate::ipc::{ConnId, Message};
@@ -32,6 +32,7 @@ pub enum Notice {
 impl Notice {
     pub fn text(&self) -> String {
         match self {
+            Notice::StillRunning if cfg!(target_os = "linux") => tr("notice-still-running-linux"),
             Notice::StillRunning => tr("notice-still-running"),
             Notice::NewVersion(version) => {
                 tr_args("update-available", &[("version", version.as_str().into())])
@@ -183,21 +184,18 @@ impl Core {
     }
 }
 
-#[cfg(all(windows, feature = "tray"))]
+#[cfg(core_process)]
 pub mod system {
-    //! Windows runtime: a winit event loop without windows pumps messages
-    //! for the icon; every other thread talks to it through `CoreHandle`.
+    //! Runtime of the core. `Runtime` applies the effects of `Core`; the
+    //! loop that pumps its signals is per system: on Windows a winit event
+    //! loop without windows (the icon needs its messages), on Linux a plain
+    //! channel (the icon talks D-Bus on its own thread).
 
     use std::collections::HashMap;
     use std::process::{Child, Command};
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
     use std::thread::JoinHandle;
     use std::time::{Duration, Instant};
-
-    use winit::application::ApplicationHandler;
-    use winit::event::WindowEvent;
-    use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
-    use winit::window::WindowId;
 
     use super::{Core, Effect, Event};
     use crate::i18n::{self, tr_args};
@@ -210,12 +208,15 @@ pub mod system {
     /// Time for the window to close and the app's work to stop. Then the
     /// window is killed and the core exits anyway.
     const QUIT_TIMEOUT: Duration = Duration::from_secs(5);
-    /// Right after sign-in the taskbar may not exist yet.
+    /// Right after sign-in the taskbar or the session bus may not exist yet.
     const ICON_RETRY: Duration = Duration::from_secs(2);
     const ICON_ATTEMPTS: u32 = 30;
+    /// On Windows the icon is the only way to quit; on Linux the window has
+    /// its own "Ukončit" and the app opens from the app list.
+    const ICON_REQUIRED: bool = cfg!(windows);
 
     #[derive(Debug)]
-    enum Signal {
+    pub(super) enum Signal {
         Core(Event),
         Opened(ConnId, Sender),
         State(TrayState),
@@ -224,18 +225,19 @@ pub mod system {
         Connector(ipc::Connector),
     }
 
+    type SendSignal = Arc<dyn Fn(Signal) + Send + Sync>;
+
     /// Access to the core for the app's background threads.
     #[derive(Clone)]
     pub struct CoreHandle {
-        proxy: Arc<Mutex<EventLoopProxy<Signal>>>,
+        send: SendSignal,
         #[cfg(feature = "mcp")]
         mcp: Arc<std::sync::OnceLock<Arc<crate::mcp::Host>>>,
     }
 
     impl CoreHandle {
         fn send(&self, signal: Signal) {
-            // Fails only when the loop has ended and the process is exiting.
-            let _ = self.proxy.lock().unwrap().send_event(signal);
+            (self.send)(signal);
         }
 
         /// Changes the icon and its tooltip.
@@ -259,6 +261,12 @@ pub mod system {
     /// Stops the app's background work; may block, runs on its own thread.
     pub type StopWork = Box<dyn FnOnce() + Send>;
 
+    /// What the loop does after handling the signals it had.
+    enum Next {
+        Exit,
+        Wait(Option<Instant>),
+    }
+
     struct Runtime {
         core: Core,
         handle: CoreHandle,
@@ -267,6 +275,7 @@ pub mod system {
         child: Option<Child>,
         state: TrayState,
         icon_ready: bool,
+        icon_given_up: bool,
         icon_attempts: u32,
         next_icon_attempt: Instant,
         quit_deadline: Option<Instant>,
@@ -284,62 +293,76 @@ pub mod system {
         open_window: bool,
         work: impl FnOnce(CoreHandle) -> StopWork,
     ) -> Result<(), String> {
-        let event_loop = EventLoop::<Signal>::with_user_event()
-            .build()
-            .map_err(|e| e.to_string())?;
-        let handle = CoreHandle {
-            proxy: Arc::new(Mutex::new(event_loop.create_proxy())),
-            #[cfg(feature = "mcp")]
-            mcp: Arc::default(),
-        };
-
-        let h = handle.clone();
-        ipc::serve(&primary, move |conn, event| {
-            h.send(match event {
-                ConnEvent::Opened(sender) => Signal::Opened(conn, sender),
-                ConnEvent::Message(message) => Signal::Core(Event::Message(conn, message)),
+        event_loop::run(|send| {
+            let handle = CoreHandle {
+                send,
                 #[cfg(feature = "mcp")]
-                ConnEvent::Connector(connector) => Signal::Connector(connector),
-                ConnEvent::Closed => Signal::Core(Event::Closed(conn)),
+                mcp: Arc::default(),
+            };
+            let h = handle.clone();
+            ipc::serve(&primary, move |conn, event| {
+                h.send(match event {
+                    ConnEvent::Opened(sender) => Signal::Opened(conn, sender),
+                    ConnEvent::Message(message) => Signal::Core(Event::Message(conn, message)),
+                    #[cfg(feature = "mcp")]
+                    ConnEvent::Connector(connector) => Signal::Connector(connector),
+                    ConnEvent::Closed => Signal::Core(Event::Closed(conn)),
+                });
+            })
+            .map_err(|e| tr_args("core-pipe-failed", &[("reason", e.to_string().into())]))?;
+
+            let h = handle.clone();
+            let updater = Updater::start(settings.update_check, move |status| {
+                h.send(Signal::Core(Event::UpdateChanged(status)));
             });
+            if open_window {
+                handle.send(Signal::Core(Event::OpenRequested));
+            }
+            let stop_work = work(handle.clone());
+            Ok(Runtime {
+                core: Core::default(),
+                handle,
+                updater,
+                conns: HashMap::new(),
+                child: None,
+                state: TrayState::default(),
+                icon_ready: false,
+                icon_given_up: false,
+                icon_attempts: 0,
+                next_icon_attempt: Instant::now(),
+                quit_deadline: None,
+                stop_work: Some(stop_work),
+                stopping: None,
+                error: None,
+                _primary: primary,
+            })
         })
-        .map_err(|e| tr_args("core-pipe-failed", &[("reason", e.to_string().into())]))?;
-
-        let h = handle.clone();
-        let updater = Updater::start(settings.update_check, move |status| {
-            h.send(Signal::Core(Event::UpdateChanged(status)));
-        });
-        if open_window {
-            handle.send(Signal::Core(Event::OpenRequested));
-        }
-        let stop_work = work(handle.clone());
-
-        let mut runtime = Runtime {
-            core: Core::default(),
-            handle,
-            updater,
-            conns: HashMap::new(),
-            child: None,
-            state: TrayState::default(),
-            icon_ready: false,
-            icon_attempts: 0,
-            next_icon_attempt: Instant::now(),
-            quit_deadline: None,
-            stop_work: Some(stop_work),
-            stopping: None,
-            error: None,
-            _primary: primary,
-        };
-        event_loop
-            .run_app(&mut runtime)
-            .map_err(|e| e.to_string())?;
-        match runtime.error.take() {
-            Some(e) => Err(e),
-            None => Ok(()),
-        }
     }
 
     impl Runtime {
+        fn signal(&mut self, signal: Signal) {
+            match signal {
+                Signal::Core(event) => self.core_event(event),
+                Signal::Opened(conn, sender) => {
+                    self.conns.insert(conn, sender);
+                }
+                Signal::State(state) => {
+                    self.state = state;
+                    if self.icon_ready
+                        && let Err(e) = tray::system::set_state(state)
+                    {
+                        eprintln!("cannot change the icon: {e}");
+                    }
+                }
+                Signal::Notify(text) => self.notify(&text),
+                #[cfg(feature = "mcp")]
+                Signal::Connector(connector) => match self.handle.mcp.get() {
+                    Some(host) => host.attach(connector),
+                    None => eprintln!("core: the app has not started the MCP server"),
+                },
+            }
+        }
+
         fn core_event(&mut self, event: Event) {
             if let Event::Closed(conn) = &event {
                 self.conns.remove(conn);
@@ -412,10 +435,16 @@ pub mod system {
                 Err(e) => {
                     self.icon_attempts += 1;
                     self.next_icon_attempt = Instant::now() + ICON_RETRY;
-                    if self.icon_attempts >= ICON_ATTEMPTS {
+                    if self.icon_attempts < ICON_ATTEMPTS {
+                        return;
+                    }
+                    if ICON_REQUIRED {
                         // Without the icon the user could not quit the app.
                         self.error = Some(tr_args("core-icon-failed", &[("reason", e.into())]));
                         self.core_event(Event::QuitRequested);
+                    } else {
+                        eprintln!("the core runs without the icon: {e}");
+                        self.icon_given_up = true;
                     }
                 }
             }
@@ -445,46 +474,19 @@ pub mod system {
             }
             ended
         }
-    }
 
-    impl ApplicationHandler<Signal> for Runtime {
-        fn resumed(&mut self, _event_loop: &ActiveEventLoop) {}
-
-        fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, _: WindowEvent) {}
-
-        fn user_event(&mut self, _event_loop: &ActiveEventLoop, signal: Signal) {
-            match signal {
-                Signal::Core(event) => self.core_event(event),
-                Signal::Opened(conn, sender) => {
-                    self.conns.insert(conn, sender);
-                }
-                Signal::State(state) => {
-                    self.state = state;
-                    if self.icon_ready
-                        && let Err(e) = tray::system::set_state(state)
-                    {
-                        eprintln!("cannot change the icon: {e}");
-                    }
-                }
-                Signal::Notify(text) => self.notify(&text),
-                #[cfg(feature = "mcp")]
-                Signal::Connector(connector) => match self.handle.mcp.get() {
-                    Some(host) => host.attach(connector),
-                    None => eprintln!("core: the app has not started the MCP server"),
-                },
-            }
-        }
-
-        fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        /// Timed work after the signals: the icon, quitting, the window that
+        /// is starting. Says when to come back.
+        fn next(&mut self) -> Next {
             let now = Instant::now();
-            if !self.icon_ready && self.quit_deadline.is_none() && now >= self.next_icon_attempt {
+            let icon_pending = !self.icon_ready && !self.icon_given_up;
+            if icon_pending && self.quit_deadline.is_none() && now >= self.next_icon_attempt {
                 self.start_icon();
             }
             if let Some(deadline) = self.quit_deadline {
                 let window_closed = self.reap_window();
                 if self.work_stopped() && window_closed {
-                    event_loop.exit();
-                    return;
+                    return Next::Exit;
                 }
                 if now >= deadline {
                     if let Some(mut child) = self.child.take() {
@@ -494,20 +496,117 @@ pub mod system {
                     if !self.work_stopped() {
                         eprintln!("the background work did not stop in time");
                     }
-                    event_loop.exit();
-                    return;
+                    return Next::Exit;
                 }
             } else if self.core.window_starting() && self.reap_window() {
                 self.core_event(Event::WindowExited);
             }
             let poll = self.quit_deadline.is_some() || self.core.window_starting();
-            event_loop.set_control_flow(if poll {
-                ControlFlow::WaitUntil(now + POLL)
-            } else if !self.icon_ready {
-                ControlFlow::WaitUntil(self.next_icon_attempt)
+            if poll {
+                Next::Wait(Some(now + POLL))
+            } else if !self.icon_ready && !self.icon_given_up {
+                Next::Wait(Some(self.next_icon_attempt))
             } else {
-                ControlFlow::Wait
+                Next::Wait(None)
+            }
+        }
+
+        fn finish(mut self) -> Result<(), String> {
+            match self.error.take() {
+                Some(e) => Err(e),
+                None => Ok(()),
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    mod event_loop {
+        use std::sync::{Arc, Mutex};
+
+        use winit::application::ApplicationHandler;
+        use winit::event::WindowEvent;
+        use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+        use winit::window::WindowId;
+
+        use super::{Next, Runtime, SendSignal, Signal};
+
+        pub(super) fn run(
+            start: impl FnOnce(SendSignal) -> Result<Runtime, String>,
+        ) -> Result<(), String> {
+            let event_loop = EventLoop::<Signal>::with_user_event()
+                .build()
+                .map_err(|e| e.to_string())?;
+            let proxy = Mutex::new(event_loop.create_proxy());
+            // Fails only when the loop has ended and the process is exiting.
+            let send: SendSignal = Arc::new(move |signal| {
+                let _ = proxy.lock().unwrap().send_event(signal);
             });
+            let mut runtime = start(send)?;
+            event_loop
+                .run_app(&mut runtime)
+                .map_err(|e| e.to_string())?;
+            runtime.finish()
+        }
+
+        impl ApplicationHandler<Signal> for Runtime {
+            fn resumed(&mut self, _event_loop: &ActiveEventLoop) {}
+
+            fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, _: WindowEvent) {}
+
+            fn user_event(&mut self, _event_loop: &ActiveEventLoop, signal: Signal) {
+                self.signal(signal);
+            }
+
+            fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+                match self.next() {
+                    Next::Exit => event_loop.exit(),
+                    Next::Wait(Some(at)) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
+                    Next::Wait(None) => event_loop.set_control_flow(ControlFlow::Wait),
+                }
+            }
+        }
+    }
+
+    #[cfg(not(windows))]
+    mod event_loop {
+        use std::sync::mpsc::{self, RecvTimeoutError};
+        use std::sync::{Arc, Mutex};
+        use std::time::Instant;
+
+        use super::{Next, Runtime, SendSignal, Signal};
+
+        pub(super) fn run(
+            start: impl FnOnce(SendSignal) -> Result<Runtime, String>,
+        ) -> Result<(), String> {
+            let (tx, rx) = mpsc::channel::<Signal>();
+            let tx = Mutex::new(tx);
+            // Fails only when the loop has ended and the process is exiting.
+            let send: SendSignal = Arc::new(move |signal| {
+                let _ = tx.lock().unwrap().send(signal);
+            });
+            let mut runtime = start(send)?;
+            loop {
+                let received = match runtime.next() {
+                    Next::Exit => break,
+                    Next::Wait(None) => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
+                    Next::Wait(Some(at)) => {
+                        rx.recv_timeout(at.saturating_duration_since(Instant::now()))
+                    }
+                };
+                match received {
+                    Ok(signal) => {
+                        runtime.signal(signal);
+                        // Everything already waiting, before the timed work.
+                        while let Ok(signal) = rx.try_recv() {
+                            runtime.signal(signal);
+                        }
+                    }
+                    Err(RecvTimeoutError::Timeout) => {}
+                    // The runtime holds a sender, so this cannot happen.
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
+            }
+            runtime.finish()
         }
     }
 }
@@ -528,8 +627,7 @@ mod tests {
         UpdateStatus {
             available: Some(Available {
                 version: version.parse().unwrap(),
-                page_url: "u".into(),
-                installer: None,
+                package: None,
             }),
             ..Default::default()
         }

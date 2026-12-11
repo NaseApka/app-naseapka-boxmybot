@@ -410,7 +410,11 @@ mod tests {
         fn start(dir: &Path) -> Self {
             let primary = ipc::acquire(dir).unwrap().unwrap();
             let root = dir.join("root");
-            let tools = Tools::new(Arc::new(move || Ok(root.clone())), dir.join("state.yaml"));
+            let tools = Tools::new(
+                Arc::new(move || Ok(root.clone())),
+                dir.join("state.yaml"),
+                crate::linux::Linux::without_image(dir),
+            );
             let host = Arc::new(Host::start(tools).unwrap());
             let h = host.clone();
             ipc::serve(&primary, move |_, event| {
@@ -498,6 +502,39 @@ mod tests {
         agent.list(2, json!({"extra": 1}));
         let answer = agent.read();
         assert!(answer["error"].is_object() || answer["result"]["isError"] == true);
+        agent.close().unwrap();
+        core.stop();
+    }
+
+    /// Codex 0.174 connects this way.
+    #[test]
+    fn agent_without_initialize_is_written_down_too() {
+        let meta = |name: &str| {
+            json!({
+                "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                "io.modelcontextprotocol/clientInfo": {"name": name, "version": "1"},
+                "io.modelcontextprotocol/clientCapabilities": {},
+            })
+        };
+        let names = |dir: &TempDir| -> Vec<String> {
+            let state = crate::store::State::load(&dir.0.join("state.yaml")).unwrap();
+            state.agent_clients.into_iter().map(|c| c.name).collect()
+        };
+        let dir = TempDir::new();
+        let core = Core::start(&dir.0);
+        let mut agent = Agent::start(&dir.0, Mode::Reconnect);
+        agent.send(
+            json!({"jsonrpc": "2.0", "id": 0, "method": "server/discover",
+            "params": {"_meta": meta("discovering")}}),
+        );
+        assert!(agent.read()["result"].is_object());
+        assert_eq!(names(&dir), ["discovering"]);
+        agent.send(
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params":
+            {"name": "list_projects", "arguments": {}, "_meta": meta("calling")}}),
+        );
+        assert_eq!(agent.read()["result"]["content"][0]["text"], "web");
+        assert_eq!(names(&dir), ["calling", "discovering"]);
         agent.close().unwrap();
         core.stop();
     }

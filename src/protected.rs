@@ -1,8 +1,10 @@
-//! Files in a project the agent may only read, because programs in Windows
-//! run commands by them (spec features/projects/files.md §Chráněné cesty).
+//! Files in a project the agent may only read, because programs on the
+//! computer run commands by them (spec features/projects/files.md §Chráněné cesty).
 //! The only place holding the list.
 
-use crate::projects::fold;
+use unicode_normalization::UnicodeNormalization;
+
+use crate::projects::{fold, fold_on_mac};
 
 /// Protected at any depth, with everything inside.
 const NAMES: &[&str] = &[
@@ -25,7 +27,25 @@ const REPO_MARKS: &[&str] = &["HEAD", "objects", "refs"];
 const REPO_DANGEROUS: &[&str] = &["config", "hooks"];
 
 fn is(name: &str, other: &str) -> bool {
-    fold(name) == fold(other)
+    if cfg!(target_os = "macos") {
+        is_on_mac(name, other)
+    } else {
+        fold(name) == fold(other)
+    }
+}
+
+/// Some Mac volumes leave invisible characters out of names.
+fn is_on_mac(name: &str, other: &str) -> bool {
+    let visible = |name: &str| -> String {
+        let shown = name.nfd().filter(|c| !invisible(*c));
+        fold_on_mac(&shown.collect::<String>())
+    };
+    visible(name) == visible(other)
+}
+
+/// Characters HFS+ ignores, the same list git protects `.git` with.
+fn invisible(c: char) -> bool {
+    matches!(c, '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{206a}'..='\u{206f}' | '\u{feff}')
 }
 
 fn any(names: &[&str], name: &str) -> bool {
@@ -102,6 +122,15 @@ mod tests {
         ] {
             assert!(by_name(&path(p)), "{p}");
         }
+    }
+
+    #[test]
+    fn names_a_mac_takes_for_the_same() {
+        for name in [".GIT", ".g\u{200c}it", "\u{feff}.git", ".gi\u{206b}t"] {
+            assert!(is_on_mac(name, ".git"), "{name:?}");
+        }
+        assert!(is_on_mac("\u{e9}", "E\u{301}"));
+        assert!(!is_on_mac(".gitx", ".git"));
     }
 
     #[test]

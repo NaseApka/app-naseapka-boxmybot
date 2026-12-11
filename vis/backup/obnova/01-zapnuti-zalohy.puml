@@ -1,0 +1,47 @@
+' title: Zapnutí zálohy nastavení
+' type: wireframe
+' req: backup/R1, backup/R4, backup/R7, backup/R3
+@startsalt
+{
+{^"<b>1 · Nabídka po připojení GitHubu</b>"
+  Připojili jste GitHub. Zálohovat nastavení?
+  Appka založí soukromý repozitář ve vašem účtu a uloží do něj
+  seznam projektů, výjimky sítě, vzdálené servery bez hesel
+  a zašifrovaná hesla.
+  [ ] Souhlasím se zálohou nastavení
+  --
+  <color:#B35C00>Kdo získá kód i přístup ke GitHubu, přečte i zálohovaná hesla.</color>
+  Doporučujeme zapnout dvoufázové ověření na GitHubu
+  i u e-mailu.
+  --
+  { [ Zapnout zálohu ] | [ Teď ne ] }
+}
+{^"<b>2 · Souhlas udělen</b>"
+  Připojili jste GitHub. Zálohovat nastavení?
+  [X] Souhlasím se zálohou nastavení
+  --
+  <color:#B35C00>Kdo získá kód i přístup ke GitHubu, přečte i zálohovaná hesla.</color>
+  Doporučujeme zapnout dvoufázové ověření na GitHubu
+  i u e-mailu.
+  --
+  { [ Zapnout zálohu ] | [ Teď ne ] }
+  <color:#27AE60>Záloha se zakládá. Dál si uschovejte obnovovací kód.</color>
+}
+{^"<b>3 · Záloha už existuje</b>"
+  <color:#B35C00>Do Hlavní zálohy už zálohoval jiný počítač.</color>
+  <color:#B35C00>Zálohy se budou přepisovat. Platí stav počítače, který zálohoval naposledy.</color>
+  --
+  Zadejte stávající obnovovací kód. Nový kód se nevytváří.
+  Obnovovací kód:
+  "XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
+  --
+  { [ Zapnout zálohu ] | [ Teď ne ] }
+}
+{^"<b>4 · Záloha vypnutá</b>"
+  Záloha nastavení je vypnutá.
+  Zapnout ji můžete kdykoli v nastavení.
+  <color:#757575>Projekty na GitHubu zatím nejsou zálohované.</color>
+  [ Zapnout zálohu ]
+}
+}
+@endsalt

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::domains::{self, BlockedList, DomainPattern};
+use crate::domains::{self, BlockedList, Permission, Protocol, Reason, SetRef};
 use crate::i18n::{tr, tr_args};
 use crate::projects::{self, ProjectError, fold};
 use crate::secrets::random_hex;
@@ -59,8 +59,8 @@ fn write_yaml<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ProjectConfig {
-    pub agent_manages_domains: bool,
-    pub allowed_domains: Vec<DomainPattern>,
+    pub allowed_domains: Vec<Permission>,
+    pub allowed_sets: Vec<SetRef>,
 }
 
 /// Key: full path of the project folder (`projects/R17`).
@@ -214,11 +214,11 @@ pub struct ProjectState {
     #[serde(default)]
     pub ports: Vec<u16>,
     #[serde(default)]
-    pub blocked_domains: BlockedList,
+    pub blocked_connections: BlockedList,
     /// Exceptions whose name came from the agent: `request_domain`, also
-    /// when confirmed by the user, and a ticked blocked domain.
+    /// when confirmed by the user, and a ticked blocked connection.
     #[serde(default)]
-    pub agent_originated_domains: Vec<DomainPattern>,
+    pub agent_originated_domains: Vec<Permission>,
 }
 
 /// Who chose the name of an exception (entities.md §DomainException).
@@ -241,6 +241,8 @@ pub struct State {
     pub agent_clients: Vec<crate::agents::AgentClient>,
     /// Start after sign-in was turned on once after the installation.
     pub autostart_initialized: bool,
+    /// The tray icon was made visible in the taskbar once (`ui/R6`).
+    pub tray_promoted: bool,
 }
 
 /// `state.yaml` belongs to the Linux disks of this computer.
@@ -305,7 +307,7 @@ impl State {
                     path: folder.to_owned(),
                     linux_user: None,
                     ports: Vec::new(),
-                    blocked_domains: BlockedList::default(),
+                    blocked_connections: BlockedList::default(),
                     agent_originated_domains: Vec::new(),
                 });
                 self.projects.len() - 1
@@ -332,11 +334,19 @@ impl State {
         Ok(user)
     }
 
-    /// Records a blocked access; never causes a question (`network/R11`).
-    pub fn record_blocked(&mut self, folder: &Path, domain: &str, now: u64) -> Result<(), String> {
+    /// Records a blocked connection; never causes a question (`network/R11`).
+    pub fn record_blocked(
+        &mut self,
+        folder: &Path,
+        domain: &str,
+        port: u16,
+        protocol: Option<Protocol>,
+        reason: Reason,
+        now: u64,
+    ) -> Result<(), String> {
         self.project_mut(folder)?
-            .blocked_domains
-            .record(domain, now);
+            .blocked_connections
+            .record(domain, port, protocol, reason, now);
         Ok(())
     }
 
@@ -358,7 +368,7 @@ impl State {
     pub fn find_project(&self, root: &Path, name: &str) -> Result<(String, PathBuf), ProjectError> {
         projects::find(root, name).map_err(|e| match e {
             ProjectError::Unknown(name)
-                if projects::windows_name_problem(&name).is_none()
+                if projects::name_problem(&name).is_none()
                     && self.project(&root.join(&name)).is_some() =>
             {
                 ProjectError::FolderMissing(name)
@@ -439,58 +449,48 @@ pub fn delete_data(
     Ok(Some(removed.project_id))
 }
 
-/// Whether the project may reach `host` (already normalized).
-pub fn project_allows(projects: &ProjectsFile, project: &Path, host: &str) -> bool {
-    domains::is_allowed(host, &projects.get(project).allowed_domains)
-}
-
-/// Whether `host` may lead to the local network: an exact name entered by
-/// the user.
-pub fn local_network_allowed(
+/// Permissions of the project for a connection to `host` (normalized).
+pub fn project_grants(
     projects: &ProjectsFile,
-    state: &State,
     project: &Path,
     host: &str,
-) -> bool {
-    let from_agent = state.project(project).is_some_and(|p| {
-        p.agent_originated_domains
-            .iter()
-            .any(|d| d.as_str() == host)
-    });
-    !from_agent
-        && projects
-            .get(project)
-            .allowed_domains
-            .iter()
-            .any(|d| d.as_str() == host)
+    port: u16,
+) -> Vec<domains::Grant> {
+    let config = projects.get(project);
+    domains::grants(host, port, &config.allowed_domains, &config.allowed_sets)
 }
 
-/// Adds an exception and keeps the origin and blocked domains consistent.
-/// The caller saves `state`.
+/// Whether `permission` may lead to the local network: an exact name the
+/// user entered, not one the agent proposed (entities.md §DomainException).
+pub fn local_network_allowed(state: &State, project: &Path, permission: &Permission) -> bool {
+    !permission.pattern().is_wildcard()
+        && !state
+            .project(project)
+            .is_some_and(|p| p.agent_originated_domains.contains(permission))
+}
+
+/// Adds an exception and keeps the origin and blocked connections
+/// consistent. The caller saves `state`.
 pub fn allow_domain(
     projects: &mut ProjectsFile,
     state: &mut State,
     project: &Path,
-    pattern: &DomainPattern,
+    permission: &Permission,
     origin: Origin,
 ) -> Result<(), String> {
     // Reads the file again, so it sees an edit the user made a moment ago.
     projects.reload();
-    let existed = projects.get(project).allowed_domains.contains(pattern);
+    let existed = projects.get(project).allowed_domains.contains(permission);
     // The origin goes first: if saving the file fails, nothing is allowed.
     let agent = &mut state.project_mut(project)?.agent_originated_domains;
     match origin {
-        Origin::User => agent.retain(|d| d != pattern),
-        Origin::Agent if !existed => {
-            domains::add_exception(agent, pattern.clone());
-        }
+        Origin::User => agent.retain(|d| d != permission),
+        Origin::Agent if !existed && !agent.contains(permission) => agent.push(permission.clone()),
         // Already entered by the user: the agent does not take it over.
         Origin::Agent => {}
     }
     if !existed {
-        projects.update(project, |c| {
-            domains::add_exception(&mut c.allowed_domains, pattern.clone());
-        })?;
+        projects.update(project, |c| c.allowed_domains.push(permission.clone()))?;
     }
     sync_domains(projects, state, project)
 }
@@ -500,14 +500,41 @@ pub fn remove_domain(
     projects: &mut ProjectsFile,
     state: &mut State,
     project: &Path,
-    pattern: &DomainPattern,
+    permission: &Permission,
 ) -> Result<(), String> {
-    projects.update(project, |c| c.allowed_domains.retain(|d| d != pattern))?;
+    projects.update(project, |c| c.allowed_domains.retain(|d| d != permission))?;
     sync_domains(projects, state, project)
 }
 
-/// Drops origins of removed exceptions and blocked domains allowed since.
-/// Call also after `projects.yaml` was changed by the user.
+/// Adds a set in its current version, or accepts its newer version.
+pub fn allow_set(
+    projects: &mut ProjectsFile,
+    state: &mut State,
+    project: &Path,
+    id: &str,
+) -> Result<(), String> {
+    let set = SetRef::current(id).ok_or_else(|| format!("unknown set {id}"))?;
+    projects.reload();
+    projects.update(project, |c| {
+        c.allowed_sets.retain(|s| s.id() != set.id());
+        c.allowed_sets.push(set);
+    })?;
+    sync_domains(projects, state, project)
+}
+
+/// Removes a set; addresses allowed on their own stay (`network/R18`).
+pub fn remove_set(
+    projects: &mut ProjectsFile,
+    state: &mut State,
+    project: &Path,
+    id: &str,
+) -> Result<(), String> {
+    projects.update(project, |c| c.allowed_sets.retain(|s| s.id() != id))?;
+    sync_domains(projects, state, project)
+}
+
+/// Drops origins of removed exceptions and blocked connections allowed
+/// since. Call also after `projects.yaml` was changed by the user.
 pub fn sync_domains(
     projects: &ProjectsFile,
     state: &mut State,
@@ -533,8 +560,8 @@ pub fn sync_domains(
         .agent_originated_domains
         .retain(|d| config.allowed_domains.contains(d));
     state
-        .blocked_domains
-        .forget_allowed(&config.allowed_domains);
+        .blocked_connections
+        .forget_allowed(&config.allowed_domains, &config.allowed_sets);
     Ok(())
 }
 
@@ -552,8 +579,12 @@ mod tests {
         Path::new(ROOT).join(name)
     }
 
-    fn d(s: &str) -> DomainPattern {
-        DomainPattern::parse(s).unwrap()
+    fn d(s: &str) -> Permission {
+        Permission::https(s).unwrap()
+    }
+
+    fn project_allows(file: &ProjectsFile, project: &Path, host: &str) -> bool {
+        !project_grants(file, project, host, 443).is_empty()
     }
 
     #[test]
@@ -574,13 +605,17 @@ mod tests {
         let mut file = ProjectsFile::open(path.clone());
         std::fs::write(
             &path,
-            format!("{ROOT}/Web:\n  allowed_domains: ['*.Example.com']\n"),
+            format!(
+                "{ROOT}/Web:\n  allowed_domains: [{{pattern: '*.Example.com', protocol: https}}]\n"
+            ),
         )
         .unwrap();
         file.reload();
         assert!(project_allows(&file, &f("web"), "www.example.com"));
 
-        let broken = format!("{ROOT}/Web:\n  allowed_domains: ['*.example.com', '*']\n");
+        let broken = format!(
+            "{ROOT}/Web:\n  allowed_domains: [{{pattern: '*.example.com', protocol: https}}, {{pattern: '*', protocol: https}}]\n"
+        );
         std::fs::write(&path, &broken).unwrap();
         file.reload();
         assert!(file.error().unwrap().contains("line"), "{:?}", file.error());
@@ -611,11 +646,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("projects.yaml");
         let mut file = ProjectsFile::open(path.clone());
-        std::fs::write(&path, format!("{ROOT}/X:\n  agent_manages_domains: true\n")).unwrap();
+        std::fs::write(
+            &path,
+            format!("{ROOT}/X:\n  allowed_sets: [{{id: npm, version: 1}}]\n"),
+        )
+        .unwrap();
         file.update(&f("Y"), |c| c.allowed_domains.push(d("a.cz")))
             .unwrap();
         let again = ProjectsFile::open(path);
-        assert!(again.get(&f("x")).agent_manages_domains);
+        assert!(project_allows(&again, &f("x"), "registry.npmjs.org"));
         assert!(project_allows(&again, &f("Y"), "a.cz"));
     }
 
@@ -627,7 +666,16 @@ mod tests {
         assert_eq!(state.linux_user(&f("Můj web")).unwrap(), "muj-web");
         assert_eq!(state.linux_user(&f("muj web")).unwrap(), "muj-web-2");
         assert_eq!(state.linux_user(&f("MŮJ WEB")).unwrap(), "muj-web");
-        state.record_blocked(&f("Můj web"), "evil.org", 5).unwrap();
+        state
+            .record_blocked(
+                &f("Můj web"),
+                "evil.org",
+                443,
+                Some(Protocol::Https),
+                Reason::NotAllowed,
+                5,
+            )
+            .unwrap();
         state.project_mut(&f("můj web")).unwrap().ports.push(6020);
         state.save(&path).unwrap();
         assert_eq!(State::load(&path).unwrap(), state);
@@ -641,39 +689,33 @@ mod tests {
         let mut file = ProjectsFile::open(path.clone());
         let mut state = State::default();
         let nas = d("nas.home.cz");
-        state.record_blocked(&f("Web"), "nas.home.cz", 1).unwrap();
+        state
+            .record_blocked(
+                &f("Web"),
+                "nas.home.cz",
+                443,
+                Some(Protocol::Https),
+                Reason::NotAllowed,
+                1,
+            )
+            .unwrap();
 
         allow_domain(&mut file, &mut state, &f("Web"), &nas, Origin::Agent).unwrap();
         assert!(project_allows(&file, &f("Web"), "nas.home.cz"));
-        assert!(!local_network_allowed(
-            &file,
-            &state,
-            &f("web"),
-            "nas.home.cz"
-        ));
+        assert!(!local_network_allowed(&state, &f("web"), &nas));
         assert!(
             state
                 .project_mut(&f("Web"))
                 .unwrap()
-                .blocked_domains
+                .blocked_connections
                 .is_empty()
         );
 
         // Entering the same name by the user takes the origin over for good.
         allow_domain(&mut file, &mut state, &f("Web"), &nas, Origin::User).unwrap();
-        assert!(local_network_allowed(
-            &file,
-            &state,
-            &f("web"),
-            "nas.home.cz"
-        ));
+        assert!(local_network_allowed(&state, &f("web"), &nas));
         allow_domain(&mut file, &mut state, &f("Web"), &nas, Origin::Agent).unwrap();
-        assert!(local_network_allowed(
-            &file,
-            &state,
-            &f("web"),
-            "nas.home.cz"
-        ));
+        assert!(local_network_allowed(&state, &f("web"), &nas));
         assert_eq!(file.get(&f("Web")).allowed_domains.len(), 1);
 
         allow_domain(
@@ -684,8 +726,7 @@ mod tests {
             Origin::User,
         )
         .unwrap();
-        assert!(!local_network_allowed(&file, &state, &f("Web"), "a.lan.cz"));
-        assert!(!local_network_allowed(&file, &state, &f("Web"), "pypi.org"));
+        assert!(!local_network_allowed(&state, &f("Web"), &d("*.lan.cz")));
     }
 
     #[test]
@@ -708,17 +749,14 @@ mod tests {
         // Written to the file by hand it counts as entered by the user.
         std::fs::write(
             &path,
-            format!("{ROOT}/Web:\n  allowed_domains: [nas.home.cz]\n"),
+            format!(
+                "{ROOT}/Web:\n  allowed_domains: [{{pattern: nas.home.cz, protocol: https}}]\n"
+            ),
         )
         .unwrap();
         file.reload();
         sync_domains(&file, &mut state, &f("Web")).unwrap();
-        assert!(local_network_allowed(
-            &file,
-            &state,
-            &f("Web"),
-            "nas.home.cz"
-        ));
+        assert!(local_network_allowed(&state, &f("Web"), &nas));
     }
 
     #[test]
@@ -751,7 +789,9 @@ mod tests {
             let (projects, state) = (&mut files.projects, &mut files.state);
             allow_domain(projects, state, &web, &d("nas.home.cz"), Origin::Agent).unwrap();
             state.linux_user(&web).unwrap();
-            state.record_blocked(&web, "evil.org", 1).unwrap();
+            state
+                .record_blocked(&web, "evil.org", 443, None, Reason::NotAllowed, 1)
+                .unwrap();
             state.project_mut(&web).unwrap().ports.push(6020);
             files
         }
@@ -795,12 +835,7 @@ mod tests {
         let before = f.state.project(&web).unwrap().clone();
         f.attach("web", "Nový web").unwrap();
         assert!(project_allows(&f.projects, &new, "nas.home.cz"));
-        assert!(!local_network_allowed(
-            &f.projects,
-            &f.state,
-            &new,
-            "nas.home.cz"
-        ));
+        assert!(!local_network_allowed(&f.state, &new, &d("nas.home.cz")));
         let after = State::load(&f.state_path()).unwrap();
         let expected = ProjectState {
             path: new.clone(),
@@ -890,7 +925,7 @@ mod tests {
         let file = ProjectsFile::open(dir.path().join("projects.yaml"));
         let mut state = State::default();
         sync_domains(&file, &mut state, &f("Web")).unwrap();
-        assert!(!local_network_allowed(&file, &state, &f("Web"), "a.cz"));
+        assert!(local_network_allowed(&state, &f("Web"), &d("a.cz")));
         assert!(state.projects.is_empty());
     }
 }

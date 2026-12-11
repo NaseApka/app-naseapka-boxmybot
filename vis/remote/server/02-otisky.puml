@@ -1,0 +1,35 @@
+' title: Ověření otisku serveru
+' type: wireframe
+' req: remote/R4
+@startsalt
+{
+{^"<b>1 · První připojení: otisk k potvrzení</b>"
+  Server | "sftp.example.com:22"
+  Otisk serveru, který appka ještě nezná:
+  "SHA256:abc123…example"
+  <color:#B35C00>Server se připojuje poprvé. Porovnejte otisk se správcem serveru</color>
+  <color:#B35C00>a potvrďte ho.</color>
+  --
+  { [ Potvrdit a uložit ] | [ Zrušit ] }
+}
+{^"<b>2 · Více otisků najednou</b>"
+  Server | "sftp.example.com:22"
+  Otisky serveru (každý na samostatný řádek):
+  "SHA256:abc123…example"
+  "SHA256:def456…example"
+  "SHA256:ghi789…example"
+  <color:#757575>Uloží se 3 otisky. Otisky vložte jen tehdy, když jste je ověřili u správce.</color>
+  --
+  { [ Uložit otisky ] | [ Zrušit ] }
+}
+{^"<b>3 · Neznámý otisk zastavil přenos</b>"
+  Server | "sftp.example.com:22"
+  Uložené otisky | <color:#757575>zatím žádný</color>
+  Otisk, který server ukázal | "SHA256:zzz999…example"
+  <color:#C0392B>Přenos je zastavený, dokud otisk nepotvrdíte.</color>
+  <color:#757575>Agent: čeká na potvrzení uživatele, sám otisk potvrdit nemůže.</color>
+  --
+  { [ Potvrdit a uložit ] | [ Zrušit přenos ] }
+}
+}
+@endsalt

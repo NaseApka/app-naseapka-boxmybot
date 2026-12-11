@@ -6,7 +6,7 @@
 {^"<b>Potvrzení obnovy prostředí</b>"
   Obnovit prostředí projektu?
   Smaže se domov a prostředí projektu. Soubory projektu zůstanou beze změny.
-  [ Zrušit ] | [ Obnovit prostředí ]
+  { [ Zrušit ] | [ Obnovit prostředí ] }
 }
 }
 @endsalt

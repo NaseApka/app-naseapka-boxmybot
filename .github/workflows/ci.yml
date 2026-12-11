@@ -33,14 +33,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Same toolchain shape as the aibox-rust image (SPEC.md §CI).
-      - name: Toolchain, mingw-w64 a NSIS
+      # Only what `make check` needs (SPEC.md §CI).
+      - name: Toolchain a mingw-w64
         run: |
           rustup toolchain install stable --profile minimal --component clippy,rustfmt
           rustup default stable
           rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-gnu
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 nsis zip
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
 
       - name: Verze Rustu pro klíč mezipaměti
         id: rust
@@ -77,21 +77,3 @@ jobs:
         run: |
           cargo install cargo-deny --locked
           cargo deny check licenses
-
-      # Both release builds must link (and the installer, if the app has it on).
-      - run: make linux windows
-
-      # For trying out a build without a release (SPEC.md §CI); releases come
-      # from release.yml.
-      - uses: actions/upload-artifact@v7
-        with:
-          name: packages
-          path: |
-            dist/*-setup.exe
-            dist/*-setup.exe.sha256
-            dist/*-windows.zip
-            dist/*-linux.tar.gz
-          if-no-files-found: error
-          retention-days: 14
-          overwrite: true
-          compression-level: 0

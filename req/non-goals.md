@@ -1,7 +1,7 @@
 # Co appka nedělá
 
 ## R1 · omezení · zákazník
-Verze pro macOS není v aktuálním rozsahu (plánovaná později).
+Verze pro Macy s procesorem Intel není v aktuálním rozsahu.
 
 ## R2 · omezení · zákazník
-Podpis appky certifikátem není v aktuálním rozsahu ([[platform/R3]]).
+Podpis verze pro Windows certifikátem není v aktuálním rozsahu, pokud si ho nevyžádá zkouška podle [[platform/R3]].

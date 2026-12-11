@@ -1,18 +1,24 @@
 name: Release
 
 # Release of a new version (SPEC.md §Automatická aktualizace): a human pushes
-# tag v<version>; the tag must equal `version` in Cargo.toml.
+# tag v<version>; the tag must equal `version` in Cargo.toml. Builds the
+# packages of all platforms the app has on, signs release.json in the
+# environment `release` (secret RELEASE_SIGNING_KEY, only for tags v*) and
+# publishes the release by the channel in Cargo.toml (SPEC.md §Cesty vydání).
 on:
   push:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  build:
     if: ${{ !startsWith(github.repository, 'NaseApka/template-') }}
     runs-on: ubuntu-24.04
+    outputs:
+      macos: ${{ steps.platforms.outputs.macos }}
+      prebuilt: ${{ steps.platforms.outputs.prebuilt }}
     steps:
       - uses: actions/checkout@v7
 
@@ -24,6 +30,16 @@ jobs:
             exit 1
           fi
 
+      # Before the long build: fails for no or the undecided private channel.
+      - name: Cesta vydání
+        run: python3 scripts/release.py channel "${GITHUB_REPOSITORY}"
+
+      - name: Staví se macOS?
+        id: platforms
+        run: |
+          echo "macos=$(sed -n 's/^MACOS := *\([01]\) *$/\1/p' Makefile)" >> "$GITHUB_OUTPUT"
+          if [ -f package/prebuild.sh ]; then echo "prebuilt=1" >> "$GITHUB_OUTPUT"; fi
+
       # Same toolchain shape as ci.yml and the aibox-rust image.
       - name: Toolchain, mingw-w64 a NSIS
         run: |
@@ -33,11 +49,104 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 nsis zip
 
-      - run: make check dist
+      # release-files: other files of the release made by the app's
+      # package/release-files.sh, e.g. sources (SPEC.md §Automatická aktualizace).
+      - run: make check prebuilt dist release-files
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-linux-windows
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/*-setup.exe
+            dist/release-files/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+      # Files only Linux can build (SPEC.md §Soubory sestavené na Linuxu).
+      - uses: actions/upload-artifact@v7
+        if: ${{ steps.platforms.outputs.macos == '1' && steps.platforms.outputs.prebuilt == '1' }}
+        with:
+          name: prebuilt
+          path: dist/prebuilt/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
+
+  macos:
+    needs: build
+    if: ${{ needs.build.outputs.macos == '1' }}
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+          rustup target add aarch64-apple-darwin
+
+      - run: cargo clippy --all-targets --all-features --locked -- -D warnings
+      - run: cargo test --all-features --locked
+
+      - uses: actions/download-artifact@v8
+        if: ${{ needs.build.outputs.prebuilt == '1' }}
+        with:
+          name: prebuilt
+          path: dist/prebuilt/
+
+      - run: make macos
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-macos
+          path: dist/*-macos.dmg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  publish:
+    needs: [build, macos]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.macos.result == 'success' || needs.macos.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    # Holds RELEASE_SIGNING_KEY; allowed only for tags v* (doc/development.md §Nové vydání).
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: packages-*
+          path: dist/
+          merge-multiple: true
+
+      # Fails without the files in required_files of Cargo.toml.
+      - name: Podpis popisu vydání
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          python3 scripts/release.py sign dist
+          python3 scripts/release.py verify dist
+
+      - name: Instalační skripty
+        run: python3 scripts/release.py scripts dist/install
+
+      # Channel github (SPEC.md §Cesty vydání): a draft gets all files, the
+      # signed description last; publishing makes it "latest" and, with
+      # immutable releases on, locks its files. Nothing older is deleted.
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" --generate-notes \
-            dist/*.zip dist/*.tar.gz $(ls dist/*-setup.exe dist/*-setup.exe.sha256 2>/dev/null)
+          [ "$(python3 scripts/release.py channel "${GITHUB_REPOSITORY}")" = github ]
+          gh release create "${GITHUB_REF_NAME}" --verify-tag --draft \
+            --title "${GITHUB_REF_NAME}" --generate-notes
+          gh release upload "${GITHUB_REF_NAME}" \
+            dist/*.zip dist/*.tar.gz $(ls dist/*-setup.exe dist/*.dmg 2>/dev/null) \
+            $(ls dist/release-files/* 2>/dev/null) dist/install/install.sh dist/install/install.ps1
+          gh release upload "${GITHUB_REF_NAME}" dist/release.json dist/release.json.sig
+          gh release edit "${GITHUB_REF_NAME}" --draft=false --latest

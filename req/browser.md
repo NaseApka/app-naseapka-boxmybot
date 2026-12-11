@@ -11,7 +11,7 @@ Agent si samostatnou operací, nezávislou na snímku ([[R1]]), vyžádá stav s
 @zdůvodnění: zákazník nechal rozhodnutí na konzultantovi; oddělení šetří kontext agenta, protože chyby jsou levný text a snímek si vyžádá jen tehdy, když ho potřebuje.
 
 ## R4 · funkční · zákazník
-Snímek ([[R1]]) jde pořídit z viditelné části stránky, nebo z celé stránky po celé její délce.
+Snímek ([[R1]]) jde pořídit z viditelné části stránky, nebo z celé stránky po celé její délce. Agent zvolí šířku stránky, připravené jsou velikosti pro počítač a mobil. Stejnou volbu má zjištění chyb stránky ([[R3]]).
 
 ## R5 · kvalitativní · zákazník
 Prohlížeč se spouští pro každý snímek ([[R1]]) nebo zjištění stavu stránky ([[R3]]) znovu a hned po něm se celý ukončí; mezi použitími nezabírá žádnou paměť.

@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 use naseapka_mcp_buddy::project_fs::ProjectFs;
 use naseapka_mcp_buddy::sftp;
 use naseapka_mcp_buddy::vm_link::{Keys, Link, Output};
-use naseapka_mcp_buddy::vm_process::{self, Machine};
+use naseapka_mcp_buddy::vm_process::{self, Machine, Tuning};
+use naseapka_mcp_buddy::vm_speed;
 
 const PROJECTS: u8 = 5;
 /// Slow computers included.
@@ -57,7 +58,11 @@ fn main() -> ExitCode {
     if args.get(1).is_some_and(|a| a == "--probe") {
         return probe(&args[2..]);
     }
-    let folder = std::env::args_os().nth(1).map_or_else(
+    let mut args = std::env::args_os().skip(1).peekable();
+    // Only compares settings of the emulator, about 5 minutes.
+    let comparing = args.next_if(|a| a == "--compare").is_some();
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut folder = args.next().map_or_else(
         || {
             let exe = std::env::current_exe().unwrap_or_default();
             exe.parent().unwrap_or(Path::new(".")).join("vm")
@@ -68,10 +73,23 @@ fn main() -> ExitCode {
         failed: 0,
         lines: Vec::new(),
     };
+    // Where the app will have it: an AppContainer may be unable to reach a
+    // network, shared or removable drive whatever its rights are.
+    #[cfg(windows)]
+    let original = folder.clone();
+    #[cfg(windows)]
+    match local_copy(&mut report, &folder) {
+        Ok(copy) => folder = copy,
+        Err(e) => {
+            println!("FAIL  copy to the local disk: {e}");
+            return ExitCode::FAILURE;
+        }
+    }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build();
     let result = match runtime {
+        Ok(runtime) if comparing => runtime.block_on(compare(&mut report, &folder)),
         Ok(runtime) => runtime.block_on(all(&mut report, &folder)),
         Err(e) => Err(e.to_string()),
     };
@@ -80,6 +98,13 @@ fn main() -> ExitCode {
         report.say(format!("STOP  {e}"));
     }
     report.say(format!("{} failed", report.failed));
+    #[cfg(windows)]
+    {
+        if let Some(copy) = folder.parent() {
+            let _ = std::fs::remove_dir_all(copy);
+        }
+        folder = original;
+    }
     let text = report.lines.join("\n") + "\n";
     let path = folder.join("report.txt");
     match std::fs::write(&path, text) {
@@ -95,6 +120,45 @@ fn main() -> ExitCode {
     } else {
         ExitCode::FAILURE
     }
+}
+
+/// Copies the machine to the local data of the user; returns the copy.
+#[cfg(windows)]
+fn local_copy(report: &mut Report, from: &Path) -> Step<PathBuf> {
+    fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(to)?;
+        for entry in std::fs::read_dir(from)? {
+            let entry = entry?;
+            let target = to.join(entry.file_name());
+            if entry.file_type()?.is_dir() {
+                // Left by an earlier run.
+                if entry.file_name() != "prototype-data" {
+                    copy(&entry.path(), &target)?;
+                }
+            } else {
+                std::fs::copy(entry.path(), target)?;
+            }
+        }
+        Ok(())
+    }
+    let version = std::process::Command::new("cmd")
+        .args(["/c", "ver"])
+        .output();
+    let version = version.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned());
+    report.say(format!("      {}", version.unwrap_or_default()));
+    let dirs = directories::BaseDirs::new().ok_or("no user folder")?;
+    let base = dirs.data_local_dir().join("naseapka-mcp-buddy-prototype");
+    if base.exists() {
+        std::fs::remove_dir_all(&base).map_err(|e| format!("{}: {e}", base.display()))?;
+    }
+    let to = base.join("vm");
+    report.say(format!(
+        "      {} runs from {}",
+        from.display(),
+        to.display()
+    ));
+    copy(from, &to).map_err(|e| e.to_string())?;
+    Ok(to)
 }
 
 /// Runs inside the isolation of the emulator and tries to get out. The exit
@@ -176,6 +240,98 @@ async fn run(link: &Link, command: &str) -> Step<String> {
     }
 }
 
+/// Compares the clocks of both sides. A wrong one breaks every time limit
+/// in Linux and can keep it busy with its own timers.
+async fn clock(report: &mut Report, link: &Link) -> Step<()> {
+    let about = "cat /sys/devices/system/clocksource/clocksource0/current_clocksource; nproc; dmesg | grep -iE 'tsc|clocksource|lockup|stall' | tail -n 15";
+    for line in run(link, about).await?.lines() {
+        report.say(format!("      {line}"));
+    }
+    let read = async || {
+        let text = run(link, "cut -d' ' -f1 /proc/uptime").await?;
+        let uptime: f64 = text.trim().parse().map_err(|_| "no uptime")?;
+        Step::Ok((Instant::now(), uptime))
+    };
+    // The first command is slower, its answer would be late.
+    read().await?;
+    let (started, uptime) = read().await?;
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    let (ended, uptime_end) = read().await?;
+    let speed = (uptime_end - uptime) / (ended - started).as_secs_f64();
+    if (0.95..1.05).contains(&speed) {
+        Ok(())
+    } else {
+        Err(format!("{speed:.3} times the speed of the real one"))
+    }
+}
+
+/// Starts Linux with every setting and measures the same few things.
+async fn compare(report: &mut Report, folder: &Path) -> Step<()> {
+    let started = Instant::now();
+    for _ in 0..100_000 {
+        std::hint::black_box(Instant::now());
+    }
+    let look = started.elapsed().as_secs_f64() * 10.0;
+    let available = std::thread::available_parallelism().map_or(0, |n| n.get());
+    report.say(format!(
+        "      one look at the clock here: {look:.2} us; {available} processors"
+    ));
+    if look > 1.0 {
+        // QEMU looks at it all the time, so nothing below is worth much.
+        report.say("      SLOW CLOCK: a virtual Windows without hypervclock?".to_owned());
+    }
+    // Twice, to see how much the numbers differ by chance.
+    for processors in [1, 2, 4, 1, 2, 4] {
+        let tuning = Tuning {
+            processors,
+            ..Tuning::default()
+        };
+        report.say(format!("{processors} processors for Linux"));
+        let (data, projects) = fresh(folder)?;
+        let keys = Keys::generate()?;
+        let started = Instant::now();
+        let one = async {
+            let machine =
+                Machine::start_with(folder, &data, &keys, 512, Some(START), tuning).await?;
+            let control = machine
+                .connect(1, &keys, "root", Some(Duration::from_secs(60)))
+                .await
+                .map_err(|e| format!("{e}; emulator says: {}", machine.messages()))?;
+            Ok((machine, control))
+        };
+        let one = one.await;
+        let Some((machine, control)) = report.check("Linux is ready", started, one) else {
+            continue;
+        };
+        let started = Instant::now();
+        let result = async {
+            run(&control, "/usr/lib/buddy/project-start 2 p1").await?;
+            vm_speed::quick(&machine, &keys, &control, (2, "p1"), &projects, |line| {
+                report.say(format!("      {line}"));
+            })
+            .await
+        };
+        let result = result.await;
+        report.check("measured", started, result);
+        machine.kill();
+    }
+    Ok(())
+}
+
+/// Empty folders for the data of Linux and for projects.
+fn fresh(folder: &Path) -> Step<(PathBuf, PathBuf)> {
+    let data = folder.join("prototype-data");
+    // Outside of what the emulator may read.
+    let projects = folder.parent().unwrap_or(folder).join("prototype-projects");
+    for folder in [&data, &projects] {
+        if folder.exists() {
+            std::fs::remove_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        }
+        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    }
+    Ok((data, projects))
+}
+
 async fn refuses(link: &Link, command: &str) -> Step<()> {
     let output = tokio::time::timeout(LIMIT, link.run(command));
     let output = output.await.map_err(|_| format!("`{command}` hangs"))?;
@@ -186,27 +342,18 @@ async fn refuses(link: &Link, command: &str) -> Step<()> {
 }
 
 async fn all(report: &mut Report, folder: &Path) -> Step<()> {
-    let data = folder.join("prototype-data");
-    if data.exists() {
-        std::fs::remove_dir_all(&data).map_err(|e| format!("{}: {e}", data.display()))?;
-    }
-    // Outside of what the emulator may read.
-    let projects = folder.parent().unwrap_or(folder).join("prototype-projects");
-    if projects.exists() {
-        std::fs::remove_dir_all(&projects).map_err(|e| e.to_string())?;
-    }
-    for folder in [&data, &projects] {
-        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-    }
-
+    let (data, projects) = fresh(folder)?;
+    println!("      starting, 10 to 25 minutes in total; the program says when it ends");
     let keys = Keys::generate()?;
     let started = Instant::now();
-    let machine = Machine::start(folder, &data, &keys, 512).await;
+    let machine = Machine::start(folder, &data, &keys, 512, Some(START)).await;
     let Some(mut machine) = report.check("emulator starts", started, machine) else {
         return Ok(());
     };
     let started = Instant::now();
-    if let Some(result) = isolation(&machine, folder, &projects) {
+    if std::env::var_os("BUDDY_SPEED_ONLY").is_none()
+        && let Some(result) = isolation(&machine, folder, &projects)
+    {
         report.check(
             "emulator cannot read files or reach the network",
             started,
@@ -228,13 +375,13 @@ async fn all(report: &mut Report, folder: &Path) -> Step<()> {
     let keys = Keys::generate()?;
     let started = Instant::now();
     let again = async {
-        let machine = Machine::start(folder, &data, &keys, 512).await?;
-        let control = machine.connect(1, &keys, "root", START).await?;
+        let machine = Machine::start(folder, &data, &keys, 512, Some(START)).await?;
+        let control = machine.connect(1, &keys, "root", Some(START)).await?;
         expect(&control, "cat /home/p1/kept", "kept").await?;
         Ok(machine)
     };
     let again = again.await;
-    if let Some(mut machine) = report.check("home survives a restart", started, again) {
+    if let Some(machine) = report.check("home survives a restart", started, again) {
         machine.kill();
     }
     Ok(())
@@ -247,17 +394,20 @@ async fn inside(
     projects: &Path,
 ) -> Step<()> {
     let started = Instant::now();
-    let control = machine.connect(1, keys, "root", START).await;
+    let control = machine.connect(1, keys, "root", Some(START)).await;
     let mut control = report
         .check("Linux is ready (control connection)", started, control)
         .ok_or("no control connection")?;
     report.say(format!("      memory: {}", machine.memory()));
+    let started = Instant::now();
+    let clock = clock(report, &control).await;
+    report.check("clock of Linux runs at the right speed", started, clock);
 
     let started = Instant::now();
     let again = async {
         for _ in 0..5 {
             control.close().await?;
-            control = machine.connect(1, keys, "root", START).await?;
+            control = machine.connect(1, keys, "root", Some(START)).await?;
             expect(&control, "id -u", "0").await?;
         }
         Ok(control)
@@ -270,7 +420,7 @@ async fn inside(
     let started = Instant::now();
     let wrong = Keys::generate()?;
     let refused = match machine
-        .connect(7, &wrong, "root", Duration::from_secs(3))
+        .connect(7, &wrong, "root", Some(Duration::from_secs(3)))
         .await
     {
         Ok(_) => Err("a port without a server answered".to_owned()),
@@ -288,7 +438,9 @@ async fn inside(
                 &format!("/usr/lib/buddy/project-start {port} p{i}"),
             )
             .await?;
-            let link = machine.connect(port, keys, &format!("p{i}"), START).await?;
+            let link = machine
+                .connect(port, keys, &format!("p{i}"), Some(START))
+                .await?;
             expect(&link, "id -un", &format!("p{i}")).await?;
             expect(&link, "ls /sys/class/net | xargs", "lo")
                 .await
@@ -301,6 +453,25 @@ async fn inside(
         links.extend(report.check(&format!("project {i}"), started, project));
     }
     report.say(format!("      memory: {}", machine.memory()));
+    // The last project has its port measured.
+    let last = links.pop().ok_or("no project")?;
+    last.close().await?;
+    let user = format!("p{PROJECTS}");
+    let measured = vm_speed::measure(
+        machine,
+        keys,
+        &control,
+        (PROJECTS + 1, &user),
+        projects,
+        |line| report.say(format!("SPEED {line}")),
+    );
+    if let Err(e) = measured.await {
+        report.failed += 1;
+        report.say(format!("FAIL  speed: {e}"));
+    }
+    if std::env::var_os("BUDDY_SPEED_ONLY").is_some() {
+        return Ok(());
+    }
     let [first, ..] = links.as_slice() else {
         return Err("no project works".into());
     };
@@ -386,7 +557,7 @@ async fn files(report: &mut Report, link: &Link, projects: &Path) {
         std::fs::write(git.join("config"), config).map_err(|e| e.to_string())?;
         let fs = Arc::new(ProjectFs::open(&folder).map_err(|e| e.to_string())?);
         let stream = link.stream(vm_process::MOUNT).await?;
-        tokio::spawn(sftp::serve(stream, fs));
+        tokio::spawn(sftp::serve(stream, fs, Arc::default()));
         for _ in 0..100 {
             if run(link, "mountpoint -q ~/project").await.is_ok() {
                 return expect(link, "cat ~/project/from-windows.txt", "hello").await;

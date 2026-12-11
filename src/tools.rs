@@ -5,13 +5,14 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use rmcp::handler::server::tool::ToolCallContext;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-    ServerCapabilities, ServerConfig,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, DiscoverResult,
+    Implementation, ServerCapabilities, ServerConfig,
 };
 use rmcp::service::{NotificationContext, RequestContext};
 use rmcp::{ErrorData, RoleServer, ServerHandler, schemars, tool, tool_handler, tool_router};
@@ -20,19 +21,32 @@ use serde_json::json;
 
 use crate::agents::{self, AgentClient};
 use crate::file_tools::{self, FileContent, Lines, Listing, Truncation};
+use crate::linux::{Call, Captured, Command, Linux, NotReady, Project};
+use crate::output::{ANSWER_LIMIT, shorten};
 use crate::project_fs::ProjectFs;
 use crate::projects;
-use crate::store::State;
+use crate::store::{self, State};
 
 /// Rules every agent gets when it connects (`mcp/R16`).
 const INSTRUCTIONS: &str = "\
 MCP Buddy gives you access to the user's projects. A project is a folder; start with \
 list_projects and pass its name as `project` in every call.
-Paths are relative to the project folder; `~/project/...` means the same. Nothing outside \
-the project folder can be reached.
-Some files are read-only for you, because programs in Windows run commands by them: .claude, \
+Paths are relative to the project folder; `~/project/...` means the same. Files under \
+`~/tmp/...` can be read too. Nothing else can be reached by the file tools.
+run_command runs bash in an isolated Linux, in ~/project, as a user of this project. Only \
+~/project belongs to the user and is permanent; the rest of the home may be deleted, ~/tmp is \
+for temporary files. Linux has Python, uv, git, ripgrep, jq and xmlstarlet. There is no \
+internet access from it in this version.
+Put a Python environment in ~/venv (uv venv ~/venv), not in the project; its programs come \
+first in PATH.
+Writing many small files to ~/project is slow (tens of ms per file): keep packages and build \
+results in the home.
+Servers and other long commands: start_background_command.
+The answer linux_starting is not an error: call the same tool again right away and keep \
+retrying for at least 2 minutes.
+Some files are read-only for you, because programs on the computer run commands by them: .claude, \
 .mcp.json, .codex, .agents, .vscode, .idea, .devcontainer, and hooks and config in .git. \
-Only the user can change them, directly in Windows.
+Only the user can change them, outside of MCP Buddy.
 git init fails in the project folder; start version history there with init_git, then use \
 git as usual.
 Links that lead out of the project are refused and new links cannot be created.
@@ -44,14 +58,40 @@ pub const ROOT_NOT_CHOSEN: &str =
 /// Current root directory; it may change while the app runs.
 pub type Root = Arc<dyn Fn() -> Result<PathBuf, String> + Send + Sync>;
 
+/// Characters of a command's output in one answer; the rest is for what is
+/// said about it.
+const OUTPUT_LIMIT: usize = ANSWER_LIMIT - 1_000;
+const DEFAULT_TIMEOUT: u64 = 120;
+/// Agents give up on a call a little later (`mcp/R14`).
+const MAX_TIMEOUT: u64 = 200;
+/// Largest file read from the home in Linux.
+const HOME_FILE_LIMIT: usize = 20_000_000;
+
+/// Asking about a command is no reason to start Linux.
+const LINUX_OFF: &str = "no background command runs: Linux is turned off and has forgotten them";
+
 struct Shared {
+    linux: Linux,
     root: Root,
     state: PathBuf,
     /// Folders in use. Calls for one project share its value and with it the
     /// order of changes; an unused folder is closed, so that the user can
     /// rename it.
     open: Mutex<HashMap<PathBuf, Weak<ProjectFs>>>,
+    /// Agents without `initialize` and when they were last written down.
+    recorded: Mutex<HashMap<String, Instant>>,
+    /// How long a call waits for Linux to start (`sandbox/R10`).
+    start_wait: Duration,
 }
+
+/// A call that needs Linux waits this long for its start, then answers
+/// linux_starting (spec features/mcp/interface.md).
+const START_WAIT: Duration = Duration::from_secs(30);
+const START_POLL: Duration = Duration::from_millis(250);
+
+/// An agent without `initialize` names itself in every request; it is not
+/// written down every time.
+const RECORD_AGAIN: Duration = Duration::from_secs(60);
 
 #[derive(Clone)]
 pub struct Tools {
@@ -103,6 +143,67 @@ fn listing(listing: Listing) -> CallToolResult {
     CallToolResult::success(content)
 }
 
+fn file(content: FileContent) -> CallToolResult {
+    let content = match content {
+        FileContent::Text(part) => {
+            let mut about = part.truncation.as_ref().map_or_else(|| json!({}), note);
+            about["first_line"] = part.first_line.into();
+            about["total_lines"] = part.total_lines.into();
+            vec![
+                ContentBlock::text(part.text),
+                ContentBlock::text(about.to_string()),
+            ]
+        }
+        FileContent::Image { mime, bytes } => {
+            let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+            vec![ContentBlock::image(data, mime)]
+        }
+        FileContent::Binary { kind, size } => {
+            vec![ContentBlock::text(format!("{kind}, {size} bytes"))]
+        }
+    };
+    CallToolResult::success(content)
+}
+
+/// `~/tmp/...` relative to the home, when the path leads there.
+fn in_tmp(path: &str, linux_user: Option<&str>) -> Option<String> {
+    let home = linux_user.map(|user| format!("/home/{user}"));
+    let inside = path
+        .strip_prefix('~')
+        .or_else(|| path.strip_prefix(home.as_deref()?))?
+        .strip_prefix("/tmp/")?;
+    let plain = |part: &str| !matches!(part, "" | "." | "..");
+    inside
+        .split('/')
+        .all(plain)
+        .then(|| format!("tmp/{inside}"))
+}
+
+/// How many characters of both streams fit; the shorter one keeps all it can.
+fn shares(stdout: usize, stderr: usize) -> (usize, usize) {
+    let half = OUTPUT_LIMIT / 2;
+    if stderr <= half {
+        (OUTPUT_LIMIT - stderr, stderr)
+    } else if stdout <= half {
+        (stdout, OUTPUT_LIMIT - stdout)
+    } else {
+        (half, half)
+    }
+}
+
+fn not_ready(why: NotReady) -> Answer {
+    match why {
+        NotReady::Failed(reason) => refused(format!("Linux cannot run: {reason}")),
+        NotReady::Starting => Ok(text(
+            json!({
+                "status": "linux_starting",
+                "message": "Linux is still starting, this is not an error. Call the same tool again right away and keep retrying for at least 2 minutes.",
+            })
+            .to_string(),
+        )),
+    }
+}
+
 /// Path inside the project folder. Names invalid in Windows, `..` and links
 /// are judged by `ProjectFs`.
 fn in_project(path: &str, linux_user: Option<&str>) -> Result<String, String> {
@@ -151,10 +252,55 @@ pub struct InitGit {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
 #[serde(deny_unknown_fields)]
+pub struct RunCommand {
+    /// Project name from list_projects.
+    project: String,
+    /// Command for bash, run in ~/project.
+    command: String,
+    /// Ends the command after this many seconds, 1 to 200; 120 when missing.
+    timeout_seconds: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct StartBackgroundCommand {
+    /// Project name from list_projects.
+    project: String,
+    /// Command for bash, run in ~/project.
+    command: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct ReadBackgroundOutput {
+    /// Project name from list_projects.
+    project: String,
+    /// From start_background_command.
+    command_id: String,
+    /// Where to read from: next_offset of the previous answer; the beginning when missing.
+    #[serde(default)]
+    offset: u64,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct StopBackgroundCommand {
+    /// Project name from list_projects.
+    project: String,
+    /// From start_background_command.
+    command_id: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
 pub struct ReadFile {
     /// Project name from list_projects.
     project: String,
-    /// File, relative to the project folder.
+    /// File, relative to the project folder, or ~/tmp/...
     path: String,
     /// First line to return, counted from 1.
     start_line: Option<usize>,
@@ -233,14 +379,129 @@ pub struct FindFiles {
 }
 
 impl Tools {
-    pub fn new(root: Root, state: PathBuf) -> Self {
+    pub fn new(root: Root, state: PathBuf, linux: Linux) -> Self {
         Self {
             shared: Arc::new(Shared {
+                linux,
                 root,
                 state,
                 open: Mutex::default(),
+                recorded: Mutex::default(),
+                start_wait: START_WAIT,
             }),
         }
+    }
+
+    /// Writes the agent down for the window.
+    async fn record(&self, client: &Implementation) {
+        let client = AgentClient::new(&client.name, &client.version);
+        let shared = self.shared.clone();
+        let saving = tokio::task::spawn_blocking(move || agents::seen(&shared.state, client));
+        match saving.await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => eprintln!("mcp: cannot save the agent: {e}"),
+            Err(e) => eprintln!("mcp: {e}"),
+        }
+    }
+
+    /// Since the protocol of 2026-07-28 an agent (Codex) need not send
+    /// `initialize`; it names itself in the requests instead.
+    async fn record_from_request(&self, context: &RequestContext<RoleServer>) {
+        let Some(client) = context.meta.client_info() else {
+            return;
+        };
+        {
+            let mut recorded = self.shared.recorded.lock().expect("recorded lock");
+            recorded.retain(|_, at| at.elapsed() < RECORD_AGAIN);
+            if recorded.contains_key(&client.name) {
+                return;
+            }
+            recorded.insert(client.name.clone(), Instant::now());
+        }
+        self.record(&client).await;
+    }
+
+    /// The project for work in Linux; gives it a Linux user on first use.
+    async fn linux_project(&self, name: String) -> Result<Project, String> {
+        let shared = self.shared.clone();
+        let find = move || {
+            let (folder, fs, user) = shared.project(&name)?;
+            let user = match user {
+                Some(user) => user,
+                None => store::change_state(&shared.state, |state| state.linux_user(&folder))?,
+            };
+            Ok(Project { folder, user, fs })
+        };
+        let found = tokio::task::spawn_blocking(find).await;
+        found.map_err(|e| e.to_string())?
+    }
+
+    /// Runs `work` in Linux, or says that it is only starting.
+    async fn in_linux<F: Future<Output = Result<CallToolResult, String>>>(
+        &self,
+        project: String,
+        work: impl FnOnce(Call, Project) -> F,
+    ) -> Answer {
+        // A wrong name is reported even while Linux starts.
+        let project = match self.linux_project(project).await {
+            Ok(project) => project,
+            Err(reason) => return refused(reason),
+        };
+        let deadline = Instant::now() + self.shared.start_wait;
+        let call = loop {
+            match self.shared.linux.ready() {
+                Ok(call) => break call,
+                Err(NotReady::Starting) if Instant::now() < deadline => {
+                    tokio::time::sleep(START_POLL).await;
+                }
+                Err(why) => return not_ready(why),
+            }
+        };
+        work(call, project).await.or_else(refused)
+    }
+
+    async fn run(&self, input: RunCommand, cancelled: impl Future<Output = ()>) -> Answer {
+        let timeout = input.timeout_seconds.unwrap_or(DEFAULT_TIMEOUT);
+        if !(1..=MAX_TIMEOUT).contains(&timeout) {
+            return refused(format!(
+                "timeout_seconds must be 1 to {MAX_TIMEOUT}; use start_background_command for longer commands"
+            ));
+        }
+        self.in_linux(input.project, async move |call, project| {
+            let command = Command {
+                text: input.command,
+                secrets: Vec::new(),
+            };
+            let limit = Duration::from_secs(timeout);
+            let done = call.run(&project, &command, limit, cancelled).await?;
+            let mut about = json!({
+                "exit_code": done.exit_code,
+                "duration_seconds": (done.took.as_secs_f64() * 10.0).round() / 10.0,
+            });
+            if done.timed_out {
+                about["timed_out"] = true.into();
+                about["hint"] = "the command was ended after the time limit; run long commands with start_background_command".into();
+            }
+            let [out, err] = [&done.stdout, &done.stderr]
+                .map(|stream| String::from_utf8_lossy(&stream.bytes));
+            let (out_limit, err_limit) = shares(out.chars().count(), err.chars().count());
+            let mut content = Vec::new();
+            for (name, all, limit, captured) in [
+                ("stdout", out, out_limit, &done.stdout),
+                ("stderr", err, err_limit, &done.stderr),
+            ] {
+                let short = shorten(&all, limit);
+                if short.truncated {
+                    about[name] = save(&call, &project, name, captured).await;
+                }
+                if !short.text.is_empty() {
+                    content.push(ContentBlock::text(format!("{name}:\n{}", short.text)));
+                }
+            }
+            content.insert(0, ContentBlock::text(about.to_string()));
+            Ok(CallToolResult::success(content))
+        })
+        .await
     }
 
     /// Runs `work` with the folder of the project and the checked path.
@@ -254,7 +515,7 @@ impl Tools {
     ) -> Answer {
         let shared = self.shared.clone();
         blocking(move || {
-            let (fs, user) = shared.project(&project)?;
+            let (_, fs, user) = shared.project(&project)?;
             let path = in_project(&path, user.as_deref())?;
             work(&fs, &path).map_err(|e| e.to_string())
         })
@@ -262,8 +523,30 @@ impl Tools {
     }
 }
 
+/// Keeps a shortened output whole in the home and says where.
+async fn save(call: &Call, project: &Project, name: &str, output: &Captured) -> serde_json::Value {
+    let id = store::random_u64().map_or_else(|_| String::new(), |n| format!("{n:08x}-"));
+    let saved = call
+        .save_output(project, &format!("{id}{name}.txt"), &output.bytes)
+        .await;
+    let mut about = json!({ "truncated": true, "total_bytes": output.total });
+    match saved {
+        Ok(path) => {
+            about["how_to_continue"] =
+                format!("call read_file with path={path} and start_line or tail_lines").into();
+            if output.total > output.bytes.len() as u64 {
+                about["saved_bytes"] = output.bytes.len().into();
+            }
+        }
+        Err(e) => about["not_saved"] = e.into(),
+    }
+    about
+}
+
+type Found = (PathBuf, Arc<ProjectFs>, Option<String>);
+
 impl Shared {
-    fn project(&self, name: &str) -> Result<(Arc<ProjectFs>, Option<String>), String> {
+    fn project(&self, name: &str) -> Result<Found, String> {
         let root = (self.root)()?;
         let state = State::load(&self.state).unwrap_or_else(|e| {
             // Only the Linux name of the project comes from here.
@@ -275,13 +558,13 @@ impl Shared {
         let mut open = self.open.lock().expect("projects lock");
         open.retain(|_, fs| fs.strong_count() > 0);
         if let Some(fs) = open.get(&folder).and_then(Weak::upgrade) {
-            return Ok((fs, user));
+            return Ok((folder, fs, user));
         }
         let fs = ProjectFs::open(&folder)
             .map_err(|e| format!("the project folder cannot be opened: {e}"))?;
         let fs = Arc::new(fs);
-        open.insert(folder, Arc::downgrade(&fs));
-        Ok((fs, user))
+        open.insert(folder.clone(), Arc::downgrade(&fs));
+        Ok((folder, fs, user))
     }
 }
 
@@ -356,32 +639,133 @@ impl Tools {
                 return refused("tail_lines cannot be combined with start_line or end_line");
             }
         };
+        let user = {
+            let (shared, project) = (self.shared.clone(), input.project.clone());
+            let find = move || shared.project(&project).map(|(_, _, user)| user);
+            tokio::task::spawn_blocking(find).await
+        };
+        // Other problems of the project are reported below.
+        let user = user.ok().and_then(Result::ok).flatten();
+        if let Some(path) = in_tmp(&input.path, user.as_deref()) {
+            return self
+                .in_linux(input.project, async move |call, project| {
+                    let bytes = call.read_home(&project, &path, HOME_FILE_LIMIT).await?;
+                    let content = file_tools::content(bytes, lines).map_err(|e| e.to_string())?;
+                    Ok(file(content))
+                })
+                .await;
+        }
         self.in_project(input.project, input.path, move |fs, path| {
-            let content = match file_tools::read_file(fs, path, lines)? {
-                FileContent::Text(part) => {
-                    let mut about = part.truncation.as_ref().map_or_else(|| json!({}), note);
-                    about["first_line"] = part.first_line.into();
-                    about["total_lines"] = part.total_lines.into();
-                    vec![
-                        ContentBlock::text(part.text),
-                        ContentBlock::text(about.to_string()),
-                    ]
-                }
-                FileContent::Image { mime, bytes } => {
-                    let data = base64::engine::general_purpose::STANDARD.encode(bytes);
-                    vec![ContentBlock::image(data, mime)]
-                }
-                FileContent::Binary { kind, size } => {
-                    vec![ContentBlock::text(format!("{kind}, {size} bytes"))]
-                }
+            Ok(file(file_tools::read_file(fs, path, lines)?))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Runs a bash command in Linux, in ~/project of the project, and waits for it. Returns stdout, stderr and the exit code; a nonzero code is not an error of the tool. Can change or delete files of the project. The first call starts Linux and waits for it; if it answers linux_starting, call again right away.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn run_command(
+        &self,
+        Parameters(input): Parameters<RunCommand>,
+        context: RequestContext<RoleServer>,
+    ) -> Answer {
+        self.run(input, context.ct.cancelled()).await
+    }
+
+    #[tool(
+        description = "Starts a bash command, such as a server, that keeps running after the answer. Returns command_id for read_background_output and stop_background_command. It runs until it ends, is stopped or Linux turns off.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn start_background_command(
+        &self,
+        Parameters(input): Parameters<StartBackgroundCommand>,
+    ) -> Answer {
+        self.in_linux(input.project, async move |call, project| {
+            let command = Command {
+                text: input.command,
+                secrets: Vec::new(),
             };
+            let id = call.start(&project, command).await?;
+            Ok(text(json!({ "command_id": id }).to_string()))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Returns stdout and stderr of a background command from a position, whether it still runs and its exit code.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn read_background_output(
+        &self,
+        Parameters(input): Parameters<ReadBackgroundOutput>,
+    ) -> Answer {
+        if !self.shared.linux.is_on() {
+            return refused(LINUX_OFF);
+        }
+        self.in_linux(input.project, async move |call, project| {
+            let report = call.read(&project, &input.command_id, input.offset, OUTPUT_LIMIT)?;
+            let part = report.part;
+            let mut about = json!({
+                "status": if report.running { "running" } else { "ended" },
+                "next_offset": part.next_offset,
+            });
+            if !report.running {
+                about["exit_code"] = report.exit_code.into();
+            }
+            if part.more {
+                about["truncated"] = true.into();
+                about["how_to_continue"] =
+                    format!("call again with offset={}", part.next_offset).into();
+            }
+            if part.older_part_lost {
+                about["starts_at"] = part.start.into();
+                about["older_part_lost"] = true.into();
+            }
+            let mut content = vec![ContentBlock::text(about.to_string())];
+            if !part.text.is_empty() {
+                content.push(ContentBlock::text(part.text));
+            }
             Ok(CallToolResult::success(content))
         })
         .await
     }
 
     #[tool(
-        description = "Creates a file or replaces its whole content, with missing folders. Change a part of an existing file with edit_file. Files that programs in Windows run commands by are read-only.",
+        description = "Ends a background command and everything it started. Nothing happens when it has already ended.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn stop_background_command(
+        &self,
+        Parameters(input): Parameters<StopBackgroundCommand>,
+    ) -> Answer {
+        if !self.shared.linux.is_on() {
+            return refused(LINUX_OFF);
+        }
+        self.in_linux(input.project, async move |call, project| {
+            call.stop(&project, &input.command_id).await?;
+            Ok(text("Stopped."))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Creates a file or replaces its whole content, with missing folders. Change a part of an existing file with edit_file. Files that programs on the computer run commands by are read-only.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -463,6 +847,7 @@ impl ServerHandler for Tools {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
+        self.record_from_request(&context).await;
         let call = ToolCallContext::new(self, request, context);
         crate::mcp::guard(Self::tool_router().call(call)).await
     }
@@ -471,14 +856,18 @@ impl ServerHandler for Tools {
         let Some(info) = context.peer.peer_info() else {
             return;
         };
-        let client = AgentClient::new(&info.client_info.name, &info.client_info.version);
-        let shared = self.shared.clone();
-        let saving = tokio::task::spawn_blocking(move || agents::seen(&shared.state, client));
-        match saving.await {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => eprintln!("mcp: cannot save the agent: {e}"),
-            Err(e) => eprintln!("mcp: {e}"),
-        }
+        self.record(&info.client_info).await;
+    }
+
+    async fn discover(
+        &self,
+        context: RequestContext<RoleServer>,
+    ) -> Result<DiscoverResult, ErrorData> {
+        self.record_from_request(&context).await;
+        Ok(DiscoverResult::from_server_info(
+            self.supported_protocol_versions().into_owned(),
+            self.get_info(),
+        ))
     }
 
     fn get_info(&self) -> ServerConfig {
@@ -497,6 +886,23 @@ impl ServerHandler for Tools {
 mod tests {
     use super::*;
 
+    impl Tools {
+        /// The same tools with another wait for the start of Linux.
+        fn waiting(&self, wait: Duration) -> Self {
+            let shared = &self.shared;
+            Self {
+                shared: Arc::new(Shared {
+                    linux: shared.linux.clone(),
+                    root: shared.root.clone(),
+                    state: shared.state.clone(),
+                    open: Mutex::default(),
+                    recorded: Mutex::default(),
+                    start_wait: wait,
+                }),
+            }
+        }
+    }
+
     fn world() -> (tempfile::TempDir, Tools) {
         let dir = tempfile::tempdir().unwrap();
         for project in ["root/web", "root/api"] {
@@ -505,7 +911,7 @@ mod tests {
         let state = dir.path().join("state.yaml");
         let root = dir.path().join("root");
         let root: Root = Arc::new(move || Ok(root.clone()));
-        let tools = Tools::new(root, state);
+        let tools = Tools::new(root, state, Linux::without_image(dir.path()));
         (dir, tools)
     }
 
@@ -529,6 +935,129 @@ mod tests {
             let read_only = annotations.read_only_hint.unwrap();
             assert!(read_only || annotations.destructive_hint.is_some());
         }
+    }
+
+    /// `doc/mcp-buddy/mcp-interface.md` describes exactly the offered tools
+    /// and their parameters (spec features/app/documentation.md).
+    #[test]
+    fn training_docs_describe_every_tool_and_parameter() {
+        type Described = std::collections::BTreeMap<String, Vec<(String, bool)>>;
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/doc/mcp-buddy/mcp-interface.md"
+        );
+        let docs = std::fs::read_to_string(path).unwrap();
+        let mut described = Described::new();
+        for section in docs.split("\n## ").skip(1) {
+            let (heading, body) = section.split_once('\n').unwrap();
+            if !heading.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
+                continue; // not a tool
+            }
+            // | `name` | type | required | meaning |
+            let rows = body.lines().filter_map(|row| row.strip_prefix("| `"));
+            let mut parameters: Vec<_> = rows
+                .map(|row| {
+                    let (name, rest) = row.split_once("` |").unwrap();
+                    let required = rest.split('|').nth(1).unwrap().trim();
+                    assert!(matches!(required, "ano" | "ne"), "{heading}: {row}");
+                    (name.to_owned(), required == "ano")
+                })
+                .collect();
+            parameters.sort();
+            for part in ["**Vrací:**", "**Chyby:**", "**Omezení:**"] {
+                assert!(body.contains(part), "{heading}: {part}");
+            }
+            assert!(described.insert(heading.to_owned(), parameters).is_none());
+        }
+        let mut offered = Described::new();
+        for tool in Tools::tool_router().list_all() {
+            let schema = serde_json::Value::Object((*tool.input_schema).clone());
+            let names = schema["properties"].as_object().into_iter().flatten();
+            let required = schema["required"].as_array();
+            let mut parameters: Vec<_> = names
+                .map(|(name, _)| {
+                    let required = required.is_some_and(|all| all.iter().any(|r| r == name));
+                    (name.clone(), required)
+                })
+                .collect();
+            parameters.sort();
+            offered.insert(tool.name.to_string(), parameters);
+        }
+        assert_eq!(described, offered);
+        let planned = docs
+            .split("\n## Nástroje, které zatím nefungují\n")
+            .nth(1)
+            .and_then(|rest| rest.split("\n## ").next())
+            .unwrap();
+        assert!(planned.contains("**Zatím nefunguje:**"));
+        let rows = planned.lines().filter_map(|row| row.strip_prefix("| `"));
+        for name in rows.map(|row| row.split('`').next().unwrap()) {
+            assert!(!offered.contains_key(name), "{name} works already");
+        }
+    }
+
+    #[tokio::test]
+    async fn command_waits_for_the_start_and_failure_is_told() {
+        let (dir, tools) = world();
+        let input = json!({"project": "web", "command": "true"});
+        // Linux without its image fails within the wait: the reason comes at once.
+        let (texts, failed) = read(
+            tools
+                .run(parse(input.clone()).0, std::future::pending())
+                .await,
+        );
+        assert!(failed && texts[0].contains("no-image"), "{texts:?}");
+        // The project has got its user in Linux.
+        let state = State::load(&dir.path().join("state.yaml")).unwrap();
+        assert_eq!(state.projects[0].linux_user.as_deref(), Some("web"));
+        // Without waiting the call says that Linux starts, not an error.
+        let impatient = tools.waiting(Duration::ZERO);
+        let (texts, failed) = read(impatient.run(parse(input).0, std::future::pending()).await);
+        assert!(texts[0].contains("\"status\":\"linux_starting\"") && !failed);
+        assert!(texts[0].contains("right away"));
+    }
+
+    #[tokio::test]
+    async fn wrong_calls_do_not_start_linux() {
+        let (_dir, tools) = world();
+        for input in [
+            json!({"project": "none", "command": "true"}),
+            json!({"project": "web", "command": "true", "timeout_seconds": 201}),
+        ] {
+            assert!(read(tools.run(parse(input).0, std::future::pending()).await).1);
+        }
+        let input = json!({"project": "web", "command_id": "c1"});
+        assert!(read(tools.read_background_output(parse(input.clone())).await).1);
+        assert!(read(tools.stop_background_command(parse(input)).await).1);
+        assert!(!tools.shared.linux.is_on());
+    }
+
+    #[test]
+    fn only_tmp_of_the_home_can_be_read() {
+        let tmp = |path| in_tmp(path, Some("web"));
+        assert_eq!(tmp("~/tmp/a/b.txt").unwrap(), "tmp/a/b.txt");
+        assert_eq!(tmp("/home/web/tmp/a").unwrap(), "tmp/a");
+        for path in [
+            "~/tmp/../x",
+            "~/tmp/",
+            "~/tmpx/a",
+            "/home/api/tmp/a",
+            "/tmp/a",
+            "tmp/a",
+            "~/.ssh/x",
+        ] {
+            assert_eq!(tmp(path), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn shorter_stream_keeps_all() {
+        assert_eq!(shares(100_000, 50), (OUTPUT_LIMIT - 50, 50));
+        assert_eq!(shares(50, 100_000), (50, OUTPUT_LIMIT - 50));
+        assert_eq!(
+            shares(100_000, 100_000),
+            (OUTPUT_LIMIT / 2, OUTPUT_LIMIT / 2)
+        );
     }
 
     #[tokio::test]
@@ -567,7 +1096,7 @@ mod tests {
             "../api/secret",
             "/etc/passwd",
             "C:\\Windows\\win.ini",
-            "~/tmp/x",
+            "~/other/x",
             "~/projects/x",
             "~/project/../../api/secret",
         ] {

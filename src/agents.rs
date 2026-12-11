@@ -47,16 +47,35 @@ impl AgentClient {
     /// Name for the user; an unknown agent keeps its own.
     pub fn display_name(&self) -> &str {
         match self.name.as_str() {
-            "claude-ai" | "claude-code" => "Claude",
+            "claude-ai" => "Claude",
+            // The Code tab of Claude Desktop adds the name of the server.
+            name if name.starts_with("local-agent-mode-") => "Claude",
             "codex-mcp-client" => "ChatGPT/Codex",
             other => other,
         }
     }
 }
 
-/// The window only reads the state, the core writes it.
+/// For the window: one line per name the user sees. Claude Desktop connects
+/// twice, for the chat and for the Code tab. The window only reads the state,
+/// the core writes it.
 pub fn load() -> Result<Vec<AgentClient>, String> {
-    State::load(&state_path()?).map(|state| state.agent_clients)
+    State::load(&state_path()?).map(|state| latest_by_display_name(state.agent_clients))
+}
+
+fn latest_by_display_name(agents: Vec<AgentClient>) -> Vec<AgentClient> {
+    let mut shown: Vec<AgentClient> = Vec::new();
+    for agent in agents {
+        match shown
+            .iter_mut()
+            .find(|other| other.display_name() == agent.display_name())
+        {
+            Some(other) if other.last_seen_at < agent.last_seen_at => *other = agent,
+            Some(_) => {}
+            None => shown.push(agent),
+        }
+    }
+    shown
 }
 
 /// How long ago, for the user. Without a time zone database it is simpler
@@ -105,6 +124,31 @@ mod tests {
         let long = format!("x\n{}", "y".repeat(500));
         assert_eq!(AgentClient::new(&long, "").name.len(), NAME_CHARS);
         assert_eq!(AgentClient::new("claude-ai", "").display_name(), "Claude");
-        assert_eq!(AgentClient::new("other", "").display_name(), "other");
+        let code_tab = AgentClient::new("local-agent-mode-mcp-buddy", "");
+        assert_eq!(code_tab.display_name(), "Claude");
+        let codex = AgentClient::new("codex-mcp-client", "");
+        assert_eq!(codex.display_name(), "ChatGPT/Codex");
+        // Claude Code in a terminal is not covered by the guide.
+        for other in ["claude-code", "other"] {
+            assert_eq!(AgentClient::new(other, "").display_name(), other);
+        }
+    }
+
+    #[test]
+    fn one_agent_under_two_names_is_shown_once_with_the_last_connection() {
+        let seen = |name, at| AgentClient {
+            last_seen_at: at,
+            ..AgentClient::new(name, "")
+        };
+        let shown = latest_by_display_name(vec![
+            seen("claude-ai", 5),
+            seen("other", 1),
+            seen("local-agent-mode-mcp-buddy", 9),
+        ]);
+        let shown: Vec<_> = shown
+            .iter()
+            .map(|a| (a.display_name(), a.last_seen_at))
+            .collect();
+        assert_eq!(shown, [("Claude", 9), ("other", 1)]);
     }
 }

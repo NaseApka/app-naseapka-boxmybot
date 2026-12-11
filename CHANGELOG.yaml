@@ -1,4 +1,25 @@
 - type: novinka
+  title: Aktualizace jedním potvrzením
+  text: Appka si sama zjistí, že vyšla nová verze, a nabídne ji. Stačí potvrdit, nastavení a projekty zůstanou. Kontrolu jde vypnout v Nastavení.
+- type: vylepšení
+  title: Ikona vždy po ruce
+  text: Ve Windows 11 je ikona MCP Buddy po instalaci vidět přímo v liště vedle hodin, ne schovaná pod šipkou. Když ji schováte, appka to nechá být.
+- type: novinka
+  title: Příkazy v odděleném Linuxu
+  text: Agent spouští příkazy v malém odděleném Linuxu, který je součástí appky. Najde v něm Python, git a další běžné nástroje. Linux se spustí s prvním příkazem, agent počká, až naběhne, a vidí jen projekty, ve kterých pracuje.
+- type: oprava
+  title: Velikost dat při odinstalaci
+  text: Odinstalátor správně spočítá velikost vašich dat i ve chvíli, kdy appka ještě běží. Když ji spočítat nejde, řekne to.
+- type: oprava
+  title: Okno se otevře i bez ovladače grafiky
+  text: Okno appky se ve Windows otevře i na počítači, kde chybí ovladač grafické karty.
+- type: vylepšení
+  title: Vlastní ikona appky
+  text: MCP Buddy má vlastní ikonu. Uvidíte ji v okně, vedle hodin, u programu i v instalátoru.
+- type: novinka
+  title: Přehled připojených agentů
+  text: Hlavní okno ukazuje, kteří agenti se k appce připojili a kdy to bylo naposledy.
+- type: novinka
   title: Složka pro projekty
   text: Při prvním spuštění si vyberete složku pro projekty. Appka předem ukáže, které podsložky se stanou projekty, a potom je vypíše v okně. Složku jde později změnit.
 - type: novinka
@@ -10,6 +31,3 @@
 - type: novinka
   title: Nastavení vzhledu
   text: V Nastavení si zvolíte světlý nebo tmavý vzhled, nebo vzhled podle systému.
-- type: novinka
-  title: Přehled připojených agentů
-  text: Hlavní okno ukazuje, kteří agenti se k appce připojili a kdy to bylo naposledy.

@@ -75,9 +75,50 @@ impl fmt::Display for ProjectError {
 
 impl std::error::Error for ProjectError {}
 
-/// Compares names the way Windows does.
+/// Names with the same result name the same file on this computer, or would
+/// on another one: letter case never matters (`projects/R13`).
 pub fn fold(name: &str) -> String {
+    if cfg!(target_os = "macos") {
+        fold_on_mac(name)
+    } else {
+        upper(name)
+    }
+}
+
+fn upper(name: &str) -> String {
     name.chars().flat_map(char::to_uppercase).collect()
+}
+
+/// A Mac does not tell apart a letter with an accent from the letter and the
+/// accent written separately (spec macos.md §Soubory projektu).
+pub fn fold_on_mac(name: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    upper(&name.nfd().collect::<String>()).nfd().collect()
+}
+
+/// Why a file or folder name must not be used on this computer.
+pub fn name_problem(name: &str) -> Option<&'static str> {
+    if cfg!(target_os = "macos") {
+        mac_name_problem(name)
+    } else {
+        windows_name_problem(name)
+    }
+}
+
+/// `file/..namedfork/data` is another way to the same file.
+pub fn mac_name_problem(name: &str) -> Option<&'static str> {
+    if name.is_empty() {
+        return Some("the name is empty");
+    }
+    if name.len() > 255 {
+        return Some("the name is longer than 255 bytes");
+    }
+    if name.contains(['/', ':', '\0']) {
+        return Some("the name contains a character a Mac does not allow");
+    }
+    fold_on_mac(name)
+        .starts_with("..NAMEDFORK")
+        .then_some("the name is reserved by the system")
 }
 
 /// Why a file or folder name cannot exist on Windows; `None` when it can.
@@ -142,7 +183,7 @@ pub fn find(root: &Path, name: &str) -> Result<(String, PathBuf), ProjectError> 
 
 /// Creates a new project folder (`mcp/R6`).
 pub fn create(root: &Path, name: &str) -> Result<PathBuf, ProjectError> {
-    if let Some(problem) = windows_name_problem(name) {
+    if let Some(problem) = name_problem(name) {
         return Err(ProjectError::InvalidName(problem));
     }
     // Any entry blocks the name, not only another project.
@@ -215,6 +256,24 @@ mod tests {
 
     fn user(name: &str) -> String {
         linux_user(name, &BTreeSet::new())
+    }
+
+    #[test]
+    fn mac_names() {
+        assert_eq!(fold_on_mac("caf\u{e9}"), fold_on_mac("CAFE\u{301}"));
+        assert_ne!(fold_on_mac("cafe"), fold_on_mac("caf\u{e9}"));
+        for name in [
+            "a:b",
+            "..namedfork",
+            "..NamedFork",
+            "",
+            &"\u{e9}".repeat(128),
+        ] {
+            assert!(mac_name_problem(name).is_some(), "{name:?}");
+        }
+        for name in ["NUL", "a.", "web~1", "..data"] {
+            assert!(mac_name_problem(name).is_none(), "{name:?}");
+        }
     }
 
     #[test]

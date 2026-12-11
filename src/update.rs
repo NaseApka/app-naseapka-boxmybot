@@ -1,55 +1,88 @@
 //! Automatic update (SPEC.md §Automatická aktualizace). The decision logic
-//! (version comparison, asset selection, checksum) is plain and tested
-//! without network; HTTP and starting the installer exist only with the
-//! `auto-update` feature.
+//! (signature, release description, package choice, checksum) is plain and
+//! tested without network; HTTP and starting the installer exist only with
+//! the `auto-update` feature.
 
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::i18n::{tr, tr_args};
-
-/// Suffix of the Windows installer asset (SPEC.md §Instalátor pro Windows);
-/// the app updates to the build for the same processor.
-pub const INSTALLER_SUFFIX: &str = if cfg!(target_arch = "aarch64") {
-    "-aarch64-windows-setup.exe"
-} else {
-    "-x86_64-windows-setup.exe"
-};
+use crate::i18n::tr_args;
 
 /// How often the running app asks for a new release.
 pub const CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 
-/// Subset of the GitHub "latest release" response we use.
+/// Where releases are published: `release.json`, `release.json.sig` and
+/// `<version>/<package>` lie under it. From `[package.metadata.release]`
+/// `update_url` in Cargo.toml (scripts/build.rs).
+pub const UPDATE_URL: &str = env!("UPDATE_URL");
+
+/// Public release keys of NašeApka, primary and backup (PEM, SPKI).
+pub const PUBLIC_KEYS: [&str; 2] = [
+    include_str!("../installer/release-keys/primary.pem"),
+    include_str!("../installer/release-keys/backup.pem"),
+];
+
+/// Package this build installs or offers: (system, kind) for the platform the
+/// app runs on, processor from `std::env::consts::ARCH`.
+pub const PACKAGE_OS_KIND: (&str, &str) = if cfg!(windows) {
+    ("windows", "installer")
+} else if cfg!(target_os = "macos") {
+    ("macos", "dmg")
+} else {
+    ("linux", "archive")
+};
+
+/// `release.json` (SPEC.md §Automatická aktualizace, Popis vydání).
 #[derive(Debug, Clone, Deserialize)]
-pub struct Release {
-    pub tag_name: String,
-    pub html_url: String,
+#[serde(deny_unknown_fields)]
+pub struct ReleaseInfo {
+    pub app: String,
+    pub version: String,
+    pub date: String,
+    pub packages: Vec<Package>,
+    /// Other files of the release (e.g. sources); the app does not use them.
     #[serde(default)]
-    pub assets: Vec<Asset>,
+    pub files: Vec<ReleaseFile>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct Asset {
+#[serde(deny_unknown_fields)]
+pub struct ReleaseFile {
     pub name: String,
-    pub browser_download_url: String,
+    pub path: String,
+    pub size: u64,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Package {
+    pub os: String,
+    pub arch: String,
+    pub kind: String,
+    pub name: String,
+    /// Relative to `UPDATE_URL`, e.g. `1.2.0/app-1.2.0-x86_64-windows-setup.exe`.
+    pub path: String,
+    pub size: u64,
+    pub sha256: String,
 }
 
 /// A newer release ready to be offered to the user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Available {
     pub version: Version,
-    pub page_url: String,
-    /// Installer and its checksum file; `None` when the release has no
-    /// Windows installer (then the app only links to the release page).
-    pub installer: Option<InstallerAssets>,
+    /// Package for this platform; `None` when the release has none (then the
+    /// app only tells about the new version).
+    pub package: Option<Download>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InstallerAssets {
+pub struct Download {
     pub name: String,
     pub url: String,
-    pub sha256_url: String,
+    pub size: u64,
+    pub sha256: String,
 }
 
 /// What the window shows about updates.
@@ -59,78 +92,200 @@ pub struct UpdateStatus {
     pub installing: bool,
     /// Why the last installation failed.
     pub error: Option<String>,
-    /// The installer runs and waits for the app to quit.
+    /// The installer (Windows) or the new version (Linux) runs and waits for
+    /// the app to quit.
     pub installer_started: bool,
 }
 
-/// `owner/repo` from the `repository` URL in Cargo.toml.
-pub fn github_repo(repository: &str) -> Option<String> {
-    let rest = repository
-        .trim()
-        .trim_end_matches('/')
-        .strip_prefix("https://github.com/")?;
-    let rest = rest.strip_suffix(".git").unwrap_or(rest);
-    let mut parts = rest.split('/');
-    let (owner, repo) = (parts.next()?, parts.next()?);
-    if owner.is_empty() || repo.is_empty() || parts.next().is_some() {
-        return None;
+/// The app installs an offered version itself: on Windows by the installer,
+/// on Linux when installed by the install script (SPEC.md §Instalace na
+/// Linuxu a macOS). Elsewhere it offers the download.
+pub fn installs_itself() -> bool {
+    #[cfg(target_os = "linux")]
+    return crate::installation::program_dir().is_some();
+    #[cfg(not(target_os = "linux"))]
+    return cfg!(windows);
+}
+
+/// URL of a file under `base` (`UPDATE_URL`).
+pub fn file_url(base: &str, path: &str) -> String {
+    format!("{}/{path}", base.trim_end_matches('/'))
+}
+
+/// Offer for a release whose signature is already verified: checks the app
+/// id, returns `None` when not newer than `current`, picks the package for
+/// `os`/`arch`/`kind`.
+pub fn evaluate(
+    info: &ReleaseInfo,
+    app: &str,
+    current: &str,
+    base: &str,
+    (os, kind): (&str, &str),
+    arch: &str,
+) -> Result<Option<Available>, String> {
+    if info.app != app {
+        return Err(tr_args(
+            "update-wrong-app",
+            &[("app", info.app.clone().into())],
+        ));
     }
-    Some(format!("{owner}/{repo}"))
-}
-
-pub fn latest_release_url(repo: &str) -> String {
-    format!("https://api.github.com/repos/{repo}/releases/latest")
-}
-
-/// Version from a tag `v1.2.3` (or `1.2.3`).
-pub fn tag_version(tag: &str) -> Option<Version> {
-    Version::parse(tag.strip_prefix('v').unwrap_or(tag)).ok()
-}
-
-/// Offer for `release` when it is newer than `current`; `None` otherwise or
-/// when the tag is not a version.
-pub fn evaluate(current: &str, release: &Release) -> Option<Available> {
-    let current = Version::parse(current).ok()?;
-    let version = tag_version(&release.tag_name)?;
+    let version = Version::parse(&info.version).map_err(|e| e.to_string())?;
+    let current = Version::parse(current).map_err(|e| e.to_string())?;
     if version <= current {
-        return None;
+        return Ok(None);
     }
-    Some(Available {
-        version,
-        page_url: release.html_url.clone(),
-        installer: installer_assets(release),
-    })
+    let mut package = None;
+    for p in &info.packages {
+        if !valid_path(&p.path, &info.version) || !is_sha256(&p.sha256) {
+            return Err(tr_args(
+                "update-bad-package",
+                &[("name", p.name.clone().into())],
+            ));
+        }
+        if p.os == os && p.kind == kind && p.arch == arch {
+            package = Some(Download {
+                name: p.name.clone(),
+                url: file_url(base, &p.path),
+                size: p.size,
+                sha256: p.sha256.to_ascii_lowercase(),
+            });
+        }
+    }
+    Ok(Some(Available { version, package }))
 }
 
-fn installer_assets(release: &Release) -> Option<InstallerAssets> {
-    let installer = release
-        .assets
-        .iter()
-        .find(|a| a.name.ends_with(INSTALLER_SUFFIX))?;
-    let sha_name = format!("{}.sha256", installer.name);
-    let sha = release.assets.iter().find(|a| a.name == sha_name)?;
-    Some(InstallerAssets {
-        name: installer.name.clone(),
-        url: installer.browser_download_url.clone(),
-        sha256_url: sha.browser_download_url.clone(),
-    })
+/// `<version>/<file name>`, or just `<file name>` on GitHub Releases
+/// (SPEC.md §Cesty vydání): nothing outside the release directory.
+fn valid_path(path: &str, version: &str) -> bool {
+    let name = path
+        .strip_prefix(version)
+        .and_then(|rest| rest.strip_prefix('/'))
+        .unwrap_or(path);
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
 }
 
-/// Checks `data` against a `.sha256` file (`<hex>  <file>` or just `<hex>`).
-pub fn verify_sha256(data: &[u8], sha_file: &str) -> Result<(), String> {
-    let expected = sha_file
-        .split_whitespace()
-        .next()
-        .ok_or_else(|| tr("update-checksum-empty"))?
-        .to_ascii_lowercase();
+fn is_sha256(hex: &str) -> bool {
+    hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// Checks the downloaded package against the release description.
+pub fn verify_download(data: &[u8], expected: &Download) -> Result<(), String> {
+    if data.len() as u64 != expected.size {
+        return Err(tr_args(
+            "update-size-mismatch",
+            &[
+                ("expected", expected.size.to_string().into()),
+                ("actual", data.len().to_string().into()),
+            ],
+        ));
+    }
     let actual = format!("{:x}", Sha256::digest(data));
-    if expected == actual {
+    if actual != expected.sha256 {
+        return Err(tr_args(
+            "update-checksum-mismatch",
+            &[
+                ("expected", expected.sha256.clone().into()),
+                ("actual", actual.into()),
+            ],
+        ));
+    }
+    Ok(())
+}
+
+/// Standard base64 (PEM body) to bytes.
+fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let (mut acc, mut bits) = (0u32, 0u32);
+    let mut padding = 0;
+    for c in text.bytes().filter(|c| !c.is_ascii_whitespace()) {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => {
+                padding += 1;
+                continue;
+            }
+            _ => return None,
+        };
+        if padding > 0 {
+            return None;
+        }
+        acc = (acc << 6) | u32::from(v);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+        }
+    }
+    (padding <= 2).then_some(out)
+}
+
+/// One DER element at the start of `der`: (tag, contents, rest).
+fn der_element(der: &[u8]) -> Option<(u8, &[u8], &[u8])> {
+    let (&tag, rest) = der.split_first()?;
+    let (&first, rest) = rest.split_first()?;
+    let (len, rest) = if first < 0x80 {
+        (usize::from(first), rest)
+    } else {
+        let n = usize::from(first & 0x7f);
+        if n == 0 || n > 2 || rest.len() < n {
+            return None;
+        }
+        let len = rest[..n]
+            .iter()
+            .fold(0usize, |a, &b| (a << 8) | usize::from(b));
+        (len, &rest[n..])
+    };
+    (rest.len() >= len).then(|| (tag, &rest[..len], &rest[len..]))
+}
+
+/// PKCS#1 RSAPublicKey from a PEM `PUBLIC KEY` (SubjectPublicKeyInfo).
+pub fn rsa_public_key(pem: &str) -> Option<Vec<u8>> {
+    let body = pem
+        .trim()
+        .strip_prefix("-----BEGIN PUBLIC KEY-----")?
+        .strip_suffix("-----END PUBLIC KEY-----")?;
+    let der = base64_decode(body)?;
+    let (0x30, spki, []) = der_element(&der)? else {
+        return None;
+    };
+    let (0x30, _algorithm, rest) = der_element(spki)? else {
+        return None;
+    };
+    let (0x03, bits, []) = der_element(rest)? else {
+        return None;
+    };
+    let (&0, key) = bits.split_first()? else {
+        return None;
+    };
+    Some(key.to_vec())
+}
+
+/// Checks `signature` (RSA PKCS#1 v1.5, SHA-256) of `data` with any of the
+/// PEM keys; a key that is not a valid public key is skipped.
+#[cfg(feature = "auto-update")]
+pub fn verify_signature(data: &[u8], signature: &[u8], keys: &[&str]) -> Result<(), String> {
+    use ring::signature::{RSA_PKCS1_2048_8192_SHA256, UnparsedPublicKey};
+    let valid = keys
+        .iter()
+        .filter_map(|pem| rsa_public_key(pem))
+        .any(|key| {
+            UnparsedPublicKey::new(&RSA_PKCS1_2048_8192_SHA256, key)
+                .verify(data, signature)
+                .is_ok()
+        });
+    if valid {
         Ok(())
     } else {
-        Err(tr_args(
-            "update-checksum-mismatch",
-            &[("expected", expected.into()), ("actual", actual.into())],
-        ))
+        Err(crate::i18n::tr("update-bad-signature"))
     }
 }
 
@@ -238,7 +393,7 @@ mod runner {
         /// Installs the offered version on a background thread.
         pub fn install(&self) {
             let status = self.status();
-            let Some(installer) = status.available.and_then(|a| a.installer) else {
+            let Some(package) = status.available.and_then(|a| a.package) else {
                 return;
             };
             if status.installing {
@@ -250,7 +405,7 @@ mod runner {
             });
             let u = self.clone();
             std::thread::spawn(move || {
-                let result = net::install(&installer);
+                let result = net::install(&package);
                 u.change(|state| match result {
                     Ok(()) => state.status.installer_started = true,
                     Err(e) => {
@@ -266,70 +421,67 @@ mod runner {
 
 #[cfg(feature = "auto-update")]
 pub mod net {
-    //! Network side: query GitHub, download and start the installer.
+    //! Network side: read the signed release description, download and start
+    //! the installer.
 
     use super::*;
+    #[cfg(not(windows))]
+    use crate::i18n::tr;
 
-    /// Repository from Cargo.toml; the build fails when it is missing.
-    pub const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
-    const _: () = assert!(
-        !REPOSITORY.is_empty(),
-        "auto-update needs `repository` in Cargo.toml"
-    );
-
+    const MAX_DESCRIPTION: u64 = 1024 * 1024;
     const MAX_DOWNLOAD: u64 = 500 * 1024 * 1024;
 
     fn agent() -> ureq::Agent {
         ureq::Agent::config_builder()
             .timeout_global(Some(std::time::Duration::from_secs(120)))
+            // GitHub Releases redirect; never follow one to plain HTTP.
+            .https_only(true)
             .build()
             .into()
     }
 
-    fn user_agent() -> String {
-        format!("{}/{}", crate::APP_NAME, crate::VERSION)
-    }
-
-    /// Asks GitHub for the latest release; `Ok(None)` when nothing newer.
-    pub fn check() -> Result<Option<Available>, String> {
-        let repo = github_repo(REPOSITORY)
-            .ok_or_else(|| format!("`repository` {REPOSITORY} is not a GitHub repo"))?;
-        let release: Release = agent()
-            .get(&latest_release_url(&repo))
-            .header("User-Agent", &user_agent())
-            .header("Accept", "application/vnd.github+json")
-            .call()
-            .map_err(|e| e.to_string())?
-            .body_mut()
-            .read_json()
-            .map_err(|e| e.to_string())?;
-        Ok(evaluate(crate::VERSION, &release))
-    }
-
-    fn download(url: &str) -> Result<Vec<u8>, String> {
+    fn download(url: &str, limit: u64) -> Result<Vec<u8>, String> {
         agent()
             .get(url)
-            .header("User-Agent", &user_agent())
+            .header(
+                "User-Agent",
+                &format!("{}/{}", crate::APP_NAME, crate::VERSION),
+            )
             .call()
-            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("{url}: {e}"))?
             .body_mut()
             .with_config()
-            .limit(MAX_DOWNLOAD)
+            .limit(limit)
             .read_to_vec()
-            .map_err(|e| e.to_string())
+            .map_err(|e| format!("{url}: {e}"))
+    }
+
+    /// Reads and verifies the release description; `Ok(None)` when nothing
+    /// newer.
+    pub fn check() -> Result<Option<Available>, String> {
+        // A release build without the address does not build (scripts/build.rs).
+        if UPDATE_URL.is_empty() {
+            return Err("update_url is not set in Cargo.toml".into());
+        }
+        let json = download(&file_url(UPDATE_URL, "release.json"), MAX_DESCRIPTION)?;
+        let signature = download(&file_url(UPDATE_URL, "release.json.sig"), MAX_DESCRIPTION)?;
+        verify_signature(&json, &signature, &PUBLIC_KEYS)?;
+        let info: ReleaseInfo = serde_json::from_slice(&json).map_err(|e| e.to_string())?;
+        evaluate(
+            &info,
+            crate::APP_NAME,
+            crate::VERSION,
+            UPDATE_URL,
+            PACKAGE_OS_KIND,
+            std::env::consts::ARCH,
+        )
     }
 
     /// Downloads and verifies the installer, starts it silently. The caller
     /// then quits the app; the installer replaces it and starts it again.
-    pub fn install(installer: &InstallerAssets) -> Result<(), String> {
-        let data = download(&installer.url)?;
-        let sha = String::from_utf8(download(&installer.sha256_url)?)
-            .map_err(|_| tr("update-checksum-not-text"))?;
-        verify_sha256(&data, &sha)?;
-        let dir = std::env::temp_dir().join(format!("{}-update", crate::APP_NAME));
-        crate::paths::ensure_at(&dir).map_err(|e| e.to_string())?;
-        let path = dir.join(&installer.name);
-        std::fs::write(&path, data).map_err(|e| format!("{}: {e}", path.display()))?;
+    #[cfg(windows)]
+    pub fn install(package: &Download) -> Result<(), String> {
+        let path = fetch(package)?;
         std::process::Command::new(&path)
             .arg("/S")
             .spawn()
@@ -341,85 +493,209 @@ pub mod net {
             })?;
         Ok(())
     }
+
+    /// Downloads and verifies the archive, replaces the program in
+    /// `~/.local/lib/<app-id>` and starts the new version, which waits until
+    /// this one quits (SPEC.md §Instalace na Linuxu a macOS).
+    #[cfg(target_os = "linux")]
+    pub fn install(package: &Download) -> Result<(), String> {
+        let dir = crate::installation::program_dir().ok_or_else(|| tr("update-not-supported"))?;
+        let archive = fetch(package)?;
+        let replace_failed =
+            |reason: String| tr_args("update-replace-failed", &[("reason", reason.into())]);
+        let exe = crate::installation::replace(&dir, &archive).map_err(replace_failed)?;
+        let _ = std::fs::remove_file(&archive);
+        std::process::Command::new(&exe)
+            .arg("--after-update")
+            .spawn()
+            .map_err(|e| replace_failed(format!("{}: {e}", exe.display())))?;
+        Ok(())
+    }
+
+    #[cfg(not(any(windows, target_os = "linux")))]
+    pub fn install(_package: &Download) -> Result<(), String> {
+        Err(tr("update-not-supported"))
+    }
+
+    /// Downloads and verifies the package into a temporary file.
+    #[cfg(any(windows, target_os = "linux"))]
+    fn fetch(package: &Download) -> Result<std::path::PathBuf, String> {
+        let data = download(&package.url, package.size.min(MAX_DOWNLOAD))?;
+        verify_download(&data, package)?;
+        let dir = std::env::temp_dir().join(format!("{}-update", crate::APP_NAME));
+        crate::paths::ensure_at(&dir).map_err(|e| e.to_string())?;
+        let path = dir.join(&package.name);
+        std::fs::write(&path, data).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(path)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn asset(name: &str) -> Asset {
-        Asset {
+    const SETUP: &str = "app-1.3.0-x86_64-windows-setup.exe";
+    const SUM: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+    fn package(os: &str, arch: &str, kind: &str, name: &str) -> Package {
+        Package {
+            os: os.into(),
+            arch: arch.into(),
+            kind: kind.into(),
             name: name.into(),
-            browser_download_url: format!("https://dl/{name}"),
+            path: format!("1.3.0/{name}"),
+            size: 3,
+            sha256: SUM.into(),
         }
     }
 
-    fn release(tag: &str, assets: &[&str]) -> Release {
-        Release {
-            tag_name: tag.into(),
-            html_url: "https://github.com/o/r/releases/tag/x".into(),
-            assets: assets.iter().map(|a| asset(a)).collect(),
+    fn info(app: &str, version: &str, packages: Vec<Package>) -> ReleaseInfo {
+        ReleaseInfo {
+            app: app.into(),
+            version: version.into(),
+            date: "2026-12-11".into(),
+            packages,
+            files: vec![],
         }
     }
 
-    #[test]
-    fn parses_github_repo() {
-        assert_eq!(
-            github_repo("https://github.com/NaseApka/app/").as_deref(),
-            Some("NaseApka/app")
-        );
-        assert_eq!(
-            github_repo("https://github.com/o/r.git").as_deref(),
-            Some("o/r")
-        );
-        assert_eq!(github_repo("https://gitlab.com/o/r"), None);
-        assert_eq!(github_repo("https://github.com/o"), None);
-        assert_eq!(github_repo(""), None);
-    }
-
-    #[test]
-    fn newer_version_is_offered_with_installer() {
-        let setup = &format!("app-1.3.0{INSTALLER_SUFFIX}");
-        let sha = format!("{setup}.sha256");
-        let found = evaluate("1.2.9", &release("v1.3.0", &["app.zip", setup, &sha])).unwrap();
-        assert_eq!(found.version, Version::new(1, 3, 0));
-        let inst = found.installer.unwrap();
-        assert_eq!(&inst.name, setup);
-        assert_eq!(inst.sha256_url, format!("https://dl/{sha}"));
-    }
-
-    #[test]
-    fn same_or_older_or_invalid_is_ignored() {
-        assert!(evaluate("1.3.0", &release("v1.3.0", &[])).is_none());
-        assert!(evaluate("1.3.0", &release("v1.2.0", &[])).is_none());
-        assert!(evaluate("1.3.0", &release("nightly", &[])).is_none());
-        // semver, not string order
-        assert!(evaluate("1.9.0", &release("v1.10.0", &[])).is_some());
-    }
-
-    #[test]
-    fn installer_without_checksum_is_not_offered() {
-        let found = evaluate(
-            "1.0.0",
-            &release("v2.0.0", &[&format!("a{INSTALLER_SUFFIX}")]),
+    fn windows(info: &ReleaseInfo, current: &str) -> Result<Option<Available>, String> {
+        evaluate(
+            info,
+            "app",
+            current,
+            "https://u/app/",
+            ("windows", "installer"),
+            "x86_64",
         )
-        .unwrap();
-        assert_eq!(found.installer, None);
     }
 
     #[test]
-    fn checksum_matches_and_mismatches() {
-        let sum = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-        assert!(verify_sha256(b"abc", &format!("{sum}  file.exe\n")).is_ok());
-        assert!(verify_sha256(b"abc", &sum.to_uppercase()).is_ok());
-        assert!(verify_sha256(b"abd", sum).is_err());
-        assert!(verify_sha256(b"abc", "").is_err());
+    fn newer_version_is_offered_with_package_for_this_platform() {
+        let release = info(
+            "app",
+            "1.3.0",
+            vec![
+                package(
+                    "linux",
+                    "x86_64",
+                    "archive",
+                    "app-1.3.0-x86_64-linux.tar.gz",
+                ),
+                package(
+                    "windows",
+                    "aarch64",
+                    "installer",
+                    "app-1.3.0-aarch64-windows-setup.exe",
+                ),
+                package("windows", "x86_64", "installer", SETUP),
+            ],
+        );
+        let found = windows(&release, "1.2.9").unwrap().unwrap();
+        assert_eq!(found.version, Version::new(1, 3, 0));
+        let p = found.package.unwrap();
+        assert_eq!(p.name, SETUP);
+        assert_eq!(p.url, format!("https://u/app/1.3.0/{SETUP}"));
     }
 
     #[test]
-    fn parses_github_response() {
-        let json = r#"{"tag_name":"v0.2.0","html_url":"u","assets":[{"name":"n","browser_download_url":"d","size":1}],"other":1}"#;
-        let r: Release = serde_yaml_ng::from_str(json).unwrap();
-        assert_eq!(r.assets[0].name, "n");
+    fn same_or_older_version_is_ignored() {
+        assert_eq!(windows(&info("app", "1.3.0", vec![]), "1.3.0"), Ok(None));
+        assert_eq!(windows(&info("app", "1.2.0", vec![]), "1.3.0"), Ok(None));
+        // semver, not string order
+        assert!(
+            windows(&info("app", "1.10.0", vec![]), "1.9.0")
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn release_without_package_for_this_platform_only_tells() {
+        let release = info(
+            "app",
+            "1.3.0",
+            vec![package("linux", "x86_64", "archive", "a.tar.gz")],
+        );
+        assert_eq!(windows(&release, "1.0.0").unwrap().unwrap().package, None);
+    }
+
+    #[test]
+    fn other_app_or_bad_description_is_an_error() {
+        assert!(windows(&info("other", "2.0.0", vec![]), "1.0.0").is_err());
+        assert!(windows(&info("app", "nightly", vec![]), "1.0.0").is_err());
+        for path in [
+            "1.3.0/../x",
+            "x/a.exe",
+            "1.3.0/",
+            "1.3.0/a/b",
+            "1.3.0/..",
+            "..",
+            "1.2.0/a.exe",
+            "https://e/a",
+        ] {
+            let mut p = package("windows", "x86_64", "installer", SETUP);
+            p.path = path.into();
+            assert!(
+                windows(&info("app", "1.3.0", vec![p]), "1.0.0").is_err(),
+                "{path}"
+            );
+        }
+        let mut p = package("windows", "x86_64", "installer", SETUP);
+        p.sha256 = "abc".into();
+        assert!(windows(&info("app", "1.3.0", vec![p]), "1.0.0").is_err());
+    }
+
+    #[test]
+    fn github_release_has_files_without_directory() {
+        let mut p = package("windows", "x86_64", "installer", SETUP);
+        p.path = SETUP.into();
+        let offer = windows(&info("app", "1.3.0", vec![p]), "1.0.0")
+            .unwrap()
+            .unwrap();
+        assert_eq!(offer.package.unwrap().url, format!("https://u/app/{SETUP}"));
+    }
+
+    #[test]
+    fn download_is_checked_for_size_and_checksum() {
+        let d = Download {
+            name: SETUP.into(),
+            url: "u".into(),
+            size: 3,
+            sha256: SUM.into(),
+        };
+        assert!(verify_download(b"abc", &d).is_ok());
+        assert!(verify_download(b"abd", &d).is_err());
+        assert!(verify_download(b"abcd", &d).is_err());
+    }
+
+    #[test]
+    fn parses_public_key_and_rejects_garbage() {
+        let key = rsa_public_key(include_str!("../tests/fixtures/release/test-key.pem")).unwrap();
+        assert_eq!(key[0], 0x30); // RSAPublicKey is a SEQUENCE
+        assert!(rsa_public_key("PLACEHOLDER").is_none());
+        assert!(
+            rsa_public_key("-----BEGIN PUBLIC KEY-----\n!!\n-----END PUBLIC KEY-----").is_none()
+        );
+        assert_eq!(base64_decode("YWJj").as_deref(), Some(&b"abc"[..]));
+        assert_eq!(base64_decode("YWI=").as_deref(), Some(&b"ab"[..]));
+        assert_eq!(base64_decode("YW=I"), None);
+    }
+
+    #[cfg(feature = "auto-update")]
+    #[test]
+    fn signature_made_by_openssl_is_verified() {
+        // Made by tests/test_release.py's key: scripts/release.py signs with openssl.
+        let json = include_bytes!("../tests/fixtures/release/release.json");
+        let sig = include_bytes!("../tests/fixtures/release/release.json.sig");
+        let key = include_str!("../tests/fixtures/release/test-key.pem");
+        let other = include_str!("../tests/fixtures/release/other-key.pem");
+        assert!(verify_signature(json, sig, &["PLACEHOLDER", key]).is_ok());
+        assert!(verify_signature(json, sig, &[other]).is_err());
+        let mut changed = json.to_vec();
+        changed[10] ^= 1;
+        assert!(verify_signature(&changed, sig, &[key]).is_err());
+        let info: ReleaseInfo = serde_json::from_slice(json).unwrap();
+        assert_eq!(info.app, "app");
     }
 }

@@ -2,8 +2,8 @@
 
 Appka pro Windows 10 a 11, která agentovi (např. Claude nebo Codex) zpřístupní
 jen jednu vybranou složku a příkazy spouští v odděleném Linuxu. Je ve vývoji:
-zatím umí vybrat složku pro projekty a ukázat jejich seznam, agenta ještě
-připojit nejde.
+co zatím umí a co ne, popisuje `doc/mcp-buddy/capabilities.md` v repozitáři.
+Návod k propojení s agentem v okně ještě chybí.
 
 ## Instalace na Windows a SmartScreen
 
@@ -25,7 +25,7 @@ Hotové binárky leží v `dist/` v kořeni repa (gitignorované). Verze je
 
 ## Licence
 
-Všechna práva vyhrazena, viz `LICENSE`.
+Appka je svobodný software pod licencí GNU GPL verze 3 nebo pozdější (GPL-3.0-or-later), úplné znění je v `LICENSE`.
 
 ## Vývoj
 

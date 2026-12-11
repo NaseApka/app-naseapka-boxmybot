@@ -8,10 +8,13 @@ use std::path::Path;
 /// adds its own items; `delete_data`: the user also chose to delete data.
 pub fn run(delete_data: bool) -> Result<(), String> {
     let _ = delete_data;
-    #[cfg(all(windows, feature = "tray"))]
+    #[cfg(core_process)]
     {
         crate::autostart::system::set(false)?;
         crate::vault::open()?.clear()?;
+        // The installer has already ended the app and the emulator with it.
+        #[cfg(all(windows, feature = "vm"))]
+        crate::vm_process::delete_profile()?;
         crate::autostart::forget_initialized(&crate::store::state_path()?)?;
     }
     Ok(())

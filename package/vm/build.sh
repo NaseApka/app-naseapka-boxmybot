@@ -9,25 +9,23 @@ branch=v3.25
 mirror=https://dl-cdn.alpinelinux.org/alpine/$branch
 minirootfs=alpine-minirootfs-3.25.0-x86_64.tar.gz
 minirootfs_sha=2ca566adec81d9e0002c2a50366c3a139236bfc9b5763165fd02809613bab568
-apk_static=apk-tools-static-3.0.11-r0.apk
 
 mkdir -p "$work" "$out"
 work=$(cd "$work" && pwd) out=$(cd "$out" && pwd)
 cd "$work"
 [ -f $minirootfs ] || curl -fsSO $mirror/releases/x86_64/$minirootfs
 echo "$minirootfs_sha  $minirootfs" | sha256sum -c - >/dev/null
-[ -f $apk_static ] || curl -fsSO $mirror/main/x86_64/$apk_static
-rm -rf keys apk rootfs tools initramfs && mkdir keys apk
-# Keys of Alpine from the verified archive check every package.
-tar xzf $minirootfs -C keys ./etc/apk/keys
-tar xzf $apk_static -C apk sbin/apk.static 2>/dev/null
+rm -rf base rootfs tools initramfs && mkdir base
+# The verified archive has apk and the keys that check every package. Releases
+# stay on the server; old versions of packages, such as a static apk, do not.
+tar xzf $minirootfs -C base ./etc/apk/keys ./sbin/apk ./lib ./usr/lib
 printf '%s\n' $mirror/main $mirror/community > repositories
 
 install() { # <root> <packages...>
     root=$1; shift
-    mkdir -p "$root/etc/apk" && cp -r keys/etc/apk/keys "$root/etc/apk/"
-    apk/sbin/apk.static --root "$root" --usermode --initdb --arch x86_64 \
-        --keys-dir "$work/keys/etc/apk/keys" --repositories-file "$work/repositories" \
+    mkdir -p "$root/etc/apk" && cp -r base/etc/apk/keys "$root/etc/apk/"
+    base/lib/ld-musl-x86_64.so.1 --library-path base/lib:base/usr/lib base/sbin/apk --root "$root" --usermode --initdb --arch x86_64 \
+        --keys-dir "$work/base/etc/apk/keys" --repositories-file "$work/repositories" \
         --no-scripts --no-chown --no-progress --quiet add "$@"
 }
 # Tools of Alpine run on any Linux through its own loader.

@@ -1,24 +1,26 @@
 # Běhové uspořádání
 
+Popisuje Windows; rozdíly na Macu jsou v `macos.md`, na Ubuntu v `ubuntu.md`. Kód závislý na systému je oddělený od společného, který se testuje na všech.
+
 ## Zásada: skládat z hotového
 
 Vlastní kód je jen pravidlo (co je povoleno) a propojení hotových částí. Vlastní souborový systém, protokol ani program běžící v Linuxu nevzniká. Kdyby některá hotová část v prototypu nevyhověla, implementátor ji nenahrazuje vlastním složitým řešením, ale nahlásí to editorovi specifikace.
 
 | Potřeba | Hotová část |
 |---|---|
-| emulace | QEMU pro Windows (přibalené), softwarový režim TCG |
+| emulace | Windows: QEMU (přibalené) pro svůj procesor, softwarový režim TCG; Mac: Virtualization.framework; Ubuntu: QEMU (přibalené) s KVM, jinak TCG |
 | Linux | Alpine, balíčky z jeho repozitáře, skripty v `sh` |
 | spojení s Linuxem, příkazy, výstupy, tunely | OpenSSH `sshd -i` v Linuxu, klient SSH v Rustu (`russh`) |
 | složka projektu v Linuxu | `sshfs` v režimu `passive` proti SFTP serveru v jádře (`russh-sftp`) |
 | přístup k souborům omezený na složku | `cap-std` |
 | MCP | šablona, featura `mcp` (`rmcp`) |
-| sledování změn ve Windows | `notify` |
-| tajemství, koš | `keyring`, `trash` |
+| sledování změn v počítači | `notify` |
+| tajemství, koš | `keyring` (Správce pověření, Klíčenka, Secret Service), `trash` |
 | oddělení sítě projektů | síťové jmenné prostory Linuxu |
 | snímek stránky | Chromium řízené přes DevTools protokol |
 | záloha | `git` v Linuxu |
 
-Konkrétní knihovny smí implementátor zaměnit za rovnocenné hotové. Všechny musí jít sestavit `make windows` pro `x86_64`; ověří se to dřív, než se na nich staví.
+Konkrétní knihovny smí implementátor zaměnit za rovnocenné hotové. Všechny musí jít sestavit `make windows` pro `x86_64` i `aarch64`, `make linux` a společné i pro Mac (`aarch64`); ověří se to dřív, než se na nich staví.
 
 ## Procesy ve Windows
 
@@ -34,7 +36,7 @@ Jádro, okno, jediná instance, roura mezi nimi a ukončení jsou ze šablony (�
 - `russh` běží na témže runtime `tokio` jako MCP server (`Host::handle`), vlastní nezakládá.
 - Emulátor a Chromium jsou v objektu Job, který je při konci jádra ukončí, i po jeho pádu. Jinak by držely soubory instalace a zablokovaly aktualizaci.
 - MCP ani ovládání nenaslouchá na žádném síťovém portu. Na síti naslouchají jen zpřístupněné servery (`features/network/published-servers.md`) a po dobu snímku proxy pro Chromium, vždy jen na loopbacku (`network/R13`).
-- Volání Windows bez bezpečné náhrady (AppContainer a spuštění procesu v něm, Job, konzole pro `--test`, ukončení kopie spojky při odinstalaci, zjištění programu, který drží port, uvolnění místa na disku) patří do `src/win32/` podle šablony §Volání Windows API.
+- Volání Windows bez bezpečné náhrady (AppContainer a spuštění procesu v něm, Job, konzole pro `--test`, ukončení kopie spojky při odinstalaci, zjištění programu, který drží port, uvolnění místa na disku) patří do `src/win32/` podle šablony §Volání systému s `unsafe`.
 
 ## Ukončení
 
@@ -48,7 +50,7 @@ Funkce vrácená z `work` má podle šablony 5 sekund. Jádro proto při ukonče
 4. `sshd -i` nikdy nečte port přímo, čekání nad ním občas neprobudí nová data a příkaz se zasekne. Port čte `cat` a `sshd` dostává data rourou.
 5. Init spustí na řídicím portu `sshd -i` pro roota. Řídicí spojení používá jen jádro a spouští přes něj jen pevně dané skripty z obrazu.
 6. Při prvním použití projektu jádro řídicím spojením založí uživatele (`projects/R2`), síťový jmenný prostor jen s loopbackem a na volném portu spustí v tomto prostoru `sshd -i`, který přijme pouze uživatele tohoto projektu.
-7. Spojení projektu nese všechno jeho: příkazy (kanál SSH s odděleným stdout, stderr a návratovým kódem), složku `~/project` (SFTP), zpětný tunel k proxy a přímé tunely ke zpřístupněným serverům. **Projekt je vždy určen spojením, nikdy údajem z Linuxu.**
+7. Spojení projektu nese všechno jeho: příkazy (kanál SSH s odděleným stdout, stderr a návratovým kódem), složku `~/project` (SFTP), zpětný tunel brány `netgate` k jádru a přímé tunely ke zpřístupněným serverům. **Projekt je vždy určen spojením, nikdy údajem z Linuxu.**
 8. Dojdou-li porty, uvolní se projekt nejdéle bez požadavku a bez běžících příkazů; není-li takový, agent dostane srozumitelnou chybu.
 
 Díky samostatnému síťovému prostoru smí dva projekty používat stejný port, aniž by se ovlivnily (`mcp/R9`).
@@ -57,7 +59,7 @@ Díky samostatnému síťovému prostoru smí dva projekty používat stejný po
 
 - Nedůvěryhodné je vše z Linuxu (i od roota), obsah stránek i argumenty MCP. Jádro je kontroluje samo.
 - Emulátor nemá přístup ani ke kořenové složce: soubory projektů dostává jen přes SFTP jádra. Je to přísnější, než dovoluje `sandbox/R7`.
-- Proces téhož uživatele Windows, který běží mimo appku, se za útočníka nepovažuje.
+- Proces téhož uživatele počítače, který běží mimo appku, se za útočníka nepovažuje.
 
 ## Protokolování
 
@@ -65,12 +67,16 @@ Jádro vede v adresáři cache šablony rotovaný protokol (5 souborů po 1 MB):
 
 ## Co ověřit prototypem jako první
 
+Pro Windows; pro Mac je seznam v `macos.md`.
+
 Pořadí podle rizika; spuštění na Windows dělá člověk. Dokud bod neprojde, nestaví se na něm další funkce.
 
-1. Sestavení předepsaných knihoven `make windows`; QEMU v AppContaineru bez správce: TCG běží, roury portů vytvoří QEMU v prostoru `LOCAL\` a jádro se ke všem 31 připojí; trvalé připojení i střídání spojení na něm fungují.
-2. `sshd -i` nad virtio-serial portem: opakované spojení na témže portu, 5 souběžných spojení, rychlost. S linuxovým QEMU 11.1.4 prošlo 1 500 příkazů bez zaseknutí; na Windows zbývá ověřit.
-3. `sshfs -o passive` proti SFTP v jádře: čtení, zápis, `git status`, `uv venv`, instalace balíčku Pythonu; rychlost na 5 000 souborech.
-4. Paměť: 50 MB v klidu, 700 MB s Linuxem, 1 GB se snímkem (`platform/R8`); doba startu na počítači se 4 jádry.
-5. Dotyk nadřazené složky u Vite, `sparse-checkout` s chráněnými soubory (`features/github/backup.md`).
+Body 1 až 3 prošly 11. 12. 2026 ve Windows 10.0.26300 a smí se na nich stavět. Zbývají body 4 až 7.
+
+1. **Ověřeno.** QEMU v AppContaineru bez správce: TCG běží, jádro se připojí ke všem 31 portům, program v téže izolaci nečte cizí soubory a nemá síť.
+2. **Ověřeno.** `sshd -i` nad virtio-serial portem: 5 opakovaných spojení na jednom portu, 5 projektů současně, 500 příkazů za sebou za 18 s, 20 najednou za 0,8 s.
+3. **Ověřeno.** `sshfs -o passive` proti SFTP v jádře: čtení, zápis, chráněné soubory, uložení verze gitem, `uv venv`, instalace balíčku Pythonu. Na 5 000 souborech: zápis 178 s (asi 36 ms na soubor), `git add` 187 s, `git status` 15 s, výpis 6 s. Zápis mnoha malých souborů je známý limit: patří do `doc/operations.md` a agent má pravidlo, jak se mu vyhnout (`features/mcp/interface.md`).
+4. Paměť celé appky: 50 MB v klidu, 700 MB s Linuxem, 1 GB se snímkem (`platform/R8`), poslední dvě i s otevřeným oknem; doba startu na počítači se 4 jádry. Zatím změřeno jen QEMU, nejvýš 523 MB, a opakovaný start za 8 s; první start jednou trval přes 30 s.
+5. Dotyk nadřazené složky u Vite, `sparse-checkout` s chráněnými soubory (`features/github/backup.md`); Vite v `~/project` s balíčky v `~/node_modules`.
 6. Vynucené nastavení agentů a propojení (`features/mcp/connection.md` §Ověření).
-7. Defender ve výchozím nastavení (`platform/R9`).
+7. Defender ve výchozím nastavení (`platform/R9`), i jeho vliv na první start.

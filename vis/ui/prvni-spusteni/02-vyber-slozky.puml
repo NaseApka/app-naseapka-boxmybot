@@ -6,14 +6,14 @@
 {^"<b>1 · Výběr složky</b>"
   Kořenová složka projektů (nabídnuta při prvním spuštění)
   "  MCP Buddy   (v domovské složce)  "
-  [Použít tuto složku] | [Vybrat jinou]
+  { [Použít tuto složku] | [Vybrat jinou] }
 }
 {^"<b>2 · Složka už obsahuje podsložky</b>"
   Tyto podsložky se stanou projekty přístupnými agentovi:
   "  ▸ podsložka-a"
   "  ▸ podsložka-b"
   "  ▸ …"
-  [Potvrdit] | [Vybrat jinou]
+  { [Potvrdit] | [Vybrat jinou] }
 }
 }
 @endsalt

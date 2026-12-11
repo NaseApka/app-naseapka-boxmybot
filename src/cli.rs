@@ -23,13 +23,20 @@ pub enum Action {
         /// File for the reason of a failure, read by the uninstaller.
         report: Option<PathBuf>,
     },
+    /// Put the app into the app list (Linux install script).
+    Register,
+    /// The update replaced the program: tidy up and start like `Run`.
+    AfterUpdate,
+    /// Uninstall from the window on Linux and macOS: stop the app, clean up,
+    /// remove the program and, when chosen, the data.
+    Uninstall { delete_data: bool },
     /// Unknown argument: print the message and exit with an error.
     Error(String),
 }
 
 /// `--background` and `--window` exist only with the icon on Windows
 /// (SPEC.md §Běh na pozadí s ikonou).
-const HAS_BACKGROUND: bool = cfg!(all(windows, feature = "tray"));
+const HAS_BACKGROUND: bool = cfg!(core_process);
 
 pub fn no_background() -> String {
     tr("cli-no-background")
@@ -51,6 +58,9 @@ where
             "--background" => action = Action::Background,
             "--window" => action = Action::Window,
             "--quit" => action = Action::Quit,
+            "--register" if cfg!(target_os = "linux") => action = Action::Register,
+            "--after-update" => action = Action::AfterUpdate,
+            "--uninstall" if cfg!(unix) => action = Action::Uninstall { delete_data: false },
             "--uninstall-cleanup" => {
                 action = Action::UninstallCleanup {
                     delete_data: false,
@@ -74,6 +84,7 @@ where
             delete_data,
             report,
         } => (*delete_data, *report) = (delete, report_to),
+        Action::Uninstall { delete_data } if report_to.is_none() => *delete_data = delete,
         _ if delete || report_to.is_some() => {
             return Action::Error(tr("cli-cleanup-only"));
         }
@@ -139,6 +150,27 @@ mod tests {
         );
         // Never delete anything on a mistyped command.
         assert!(matches!(parse(["--delete-data"]), Action::Error(_)));
+        assert!(matches!(
+            parse(["--after-update", "--delete-data"]),
+            Action::Error(_)
+        ));
+    }
+
+    #[test]
+    fn uninstall_from_the_window_only_outside_windows() {
+        let parsed = parse(["--uninstall", "--delete-data"]);
+        if cfg!(unix) {
+            assert_eq!(parsed, Action::Uninstall { delete_data: true });
+            assert!(matches!(
+                parse(["--uninstall", "--report=x"]),
+                Action::Error(_)
+            ));
+        } else {
+            assert!(matches!(parsed, Action::Error(_)));
+        }
+        assert_eq!(parse(["--after-update"]), Action::AfterUpdate);
+        let register = parse(["--register"]);
+        assert_eq!(register == Action::Register, cfg!(target_os = "linux"));
     }
 
     #[test]

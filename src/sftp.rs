@@ -2,10 +2,10 @@
 //! features/projects/files.md). Translates the protocol to `ProjectFs`; all
 //! rules are there. One server sees one project.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use russh_sftp::protocol::{
     Attrs, Data, File as Item, FileAttributes, Handle, Name, OpenFlags, Packet, SftpHandle, Status,
@@ -29,8 +29,45 @@ enum Open {
     Dir(std::vec::IntoIter<Entry>),
 }
 
+/// Number of requests of each kind and the time the core spent on them.
+#[derive(Default)]
+pub struct Stats(Mutex<BTreeMap<&'static str, (u32, Duration)>>);
+
+impl Stats {
+    /// Takes what has been counted so far.
+    pub fn take(&self) -> BTreeMap<&'static str, (u32, Duration)> {
+        std::mem::take(&mut *self.0.lock().expect("stats lock"))
+    }
+}
+
+struct Timer {
+    stats: Arc<Stats>,
+    kind: &'static str,
+    started: Instant,
+}
+
+impl Timer {
+    fn start(stats: &Arc<Stats>, kind: &'static str) -> Self {
+        Self {
+            stats: stats.clone(),
+            kind,
+            started: Instant::now(),
+        }
+    }
+}
+
+impl Drop for Timer {
+    fn drop(&mut self) {
+        let mut stats = self.stats.0.lock().expect("stats lock");
+        let (count, time) = stats.entry(self.kind).or_default();
+        *count += 1;
+        *time += self.started.elapsed();
+    }
+}
+
 struct Server {
     fs: Arc<ProjectFs>,
+    stats: Arc<Stats>,
     open: HashMap<u64, Open>,
     next: u64,
 }
@@ -39,9 +76,11 @@ struct Server {
 pub async fn serve(
     stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
     fs: Arc<ProjectFs>,
+    stats: Arc<Stats>,
 ) {
     let server = Server {
         fs,
+        stats,
         open: HashMap::new(),
         next: 0,
     };
@@ -180,6 +219,7 @@ impl Handler for Server {
         flags: OpenFlags,
         _: FileAttributes,
     ) -> Reply<Handle> {
+        let _time = Timer::start(&self.stats, "open");
         let path = relative(&path);
         let has = |flag| flags.contains(flag);
         let file = block_in_place(|| {
@@ -202,12 +242,14 @@ impl Handler for Server {
     }
 
     async fn close(&mut self, id: u32, handle: SftpHandle) -> Reply<Status> {
+        let _time = Timer::start(&self.stats, "close");
         let item = key(&handle).and_then(|key| self.open.remove(&key));
         block_in_place(|| drop(item));
         Ok(ok(id))
     }
 
     async fn read(&mut self, id: u32, handle: SftpHandle, offset: u64, len: u32) -> Reply<Data> {
+        let _time = Timer::start(&self.stats, "read");
         let file = self.file(&handle)?;
         let data = block_in_place(|| {
             file.seek(SeekFrom::Start(offset))?;
@@ -229,6 +271,7 @@ impl Handler for Server {
         offset: u64,
         data: Vec<u8>,
     ) -> Reply<Status> {
+        let _time = Timer::start(&self.stats, "write");
         let file = self.file(&handle)?;
         block_in_place(|| {
             file.seek(SeekFrom::Start(offset))?;
@@ -239,14 +282,17 @@ impl Handler for Server {
     }
 
     async fn lstat(&mut self, id: u32, path: String) -> Reply<Attrs> {
+        let _time = Timer::start(&self.stats, "lstat");
         self.attributes_of(id, &path, false)
     }
 
     async fn stat(&mut self, id: u32, path: String) -> Reply<Attrs> {
+        let _time = Timer::start(&self.stats, "stat");
         self.attributes_of(id, &path, true)
     }
 
     async fn fstat(&mut self, id: u32, handle: SftpHandle) -> Reply<Attrs> {
+        let _time = Timer::start(&self.stats, "fstat");
         let meta = self.file(&handle)?.metadata().map_err(|e| io(&e))?;
         let entry = Entry {
             name: String::new(),
@@ -261,6 +307,7 @@ impl Handler for Server {
     }
 
     async fn setstat(&mut self, id: u32, path: String, wanted: FileAttributes) -> Reply<Status> {
+        let _time = Timer::start(&self.stats, "setstat");
         let path = relative(&path);
         block_in_place(|| {
             let entry = self.fs.metadata(path, true).map_err(refused)?;
@@ -280,18 +327,21 @@ impl Handler for Server {
         handle: SftpHandle,
         wanted: FileAttributes,
     ) -> Reply<Status> {
+        let _time = Timer::start(&self.stats, "fsetstat");
         let file = self.file(&handle)?;
         block_in_place(|| apply(file, &wanted)).map_err(|e| io(&e))?;
         Ok(ok(id))
     }
 
     async fn opendir(&mut self, id: u32, path: String) -> Reply<Handle> {
+        let _time = Timer::start(&self.stats, "opendir");
         let path = relative(&path);
         let entries = block_in_place(|| self.fs.list(path)).map_err(refused)?;
         Ok(self.remember(id, Open::Dir(entries.into_iter())))
     }
 
     async fn readdir(&mut self, id: u32, handle: SftpHandle) -> Reply<Name> {
+        let _time = Timer::start(&self.stats, "readdir");
         let Open::Dir(entries) = self.find(&handle)? else {
             return Err(StatusCode::Failure.with_message("not a folder"));
         };
@@ -306,24 +356,28 @@ impl Handler for Server {
     }
 
     async fn remove(&mut self, id: u32, path: String) -> Reply<Status> {
+        let _time = Timer::start(&self.stats, "remove");
         let path = relative(&path);
         block_in_place(|| self.fs.remove_file(path)).map_err(refused)?;
         Ok(ok(id))
     }
 
     async fn mkdir(&mut self, id: u32, path: String, _: FileAttributes) -> Reply<Status> {
+        let _time = Timer::start(&self.stats, "mkdir");
         let path = relative(&path);
         block_in_place(|| self.fs.create_dir(path)).map_err(refused)?;
         Ok(ok(id))
     }
 
     async fn rmdir(&mut self, id: u32, path: String) -> Reply<Status> {
+        let _time = Timer::start(&self.stats, "rmdir");
         let path = relative(&path);
         block_in_place(|| self.fs.remove_dir(path)).map_err(refused)?;
         Ok(ok(id))
     }
 
     async fn realpath(&mut self, id: u32, path: String) -> Reply<Name> {
+        let _time = Timer::start(&self.stats, "realpath");
         let path = match relative(&path) {
             "." => "/".to_owned(),
             path => format!("/{path}"),
@@ -335,12 +389,14 @@ impl Handler for Server {
     }
 
     async fn rename(&mut self, id: u32, from: String, to: String) -> Reply<Status> {
+        let _time = Timer::start(&self.stats, "rename");
         let (from, to) = (relative(&from), relative(&to));
         block_in_place(|| self.fs.rename(from, to)).map_err(refused)?;
         Ok(ok(id))
     }
 
     async fn readlink(&mut self, id: u32, path: String) -> Reply<Name> {
+        let _time = Timer::start(&self.stats, "readlink");
         let path = relative(&path);
         let target = block_in_place(|| self.fs.read_link(path)).map_err(refused)?;
         Ok(Name {
@@ -350,6 +406,7 @@ impl Handler for Server {
     }
 
     async fn symlink(&mut self, _: u32, link: String, target: String) -> Reply<Status> {
+        let _time = Timer::start(&self.stats, "symlink");
         Err(match self.fs.symlink(&target, relative(&link)) {
             Err(e) => refused(e),
             Ok(()) => StatusCode::OpUnsupported.into(),
@@ -357,6 +414,7 @@ impl Handler for Server {
     }
 
     async fn extended(&mut self, id: u32, request: String, data: Vec<u8>) -> Reply<Packet> {
+        let _time = Timer::start(&self.stats, "extended");
         let mut rest = data.as_slice();
         let mut next = || string(&mut rest).ok_or(StatusReply::new(StatusCode::BadMessage));
         match request.as_str() {
@@ -403,7 +461,9 @@ mod tests {
         std::fs::write(web.join(".git/config"), "original").unwrap();
         std::fs::write(temp.path().join("secret"), "secret").unwrap();
         let (ours, theirs) = tokio::io::duplex(1 << 16);
-        tokio::spawn(serve(theirs, Arc::new(ProjectFs::open(&web).unwrap())));
+        let stats = Arc::new(Stats::default());
+        let fs = Arc::new(ProjectFs::open(&web).unwrap());
+        tokio::spawn(serve(theirs, fs, stats.clone()));
         let client = SftpSession::new(ours).await.unwrap();
 
         let content = vec![7; 700_000];
@@ -439,5 +499,6 @@ mod tests {
             std::fs::read_to_string(web.join(".git/config")).unwrap(),
             "original"
         );
+        assert_eq!(stats.take()["mkdir"].0, 1);
     }
 }

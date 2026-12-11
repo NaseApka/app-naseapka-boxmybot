@@ -1,7 +1,12 @@
 title: MCP Buddy
 description: Appka pro NašeApka — appka ze šablony template-rust-desktop, verze v1.
 customer: NašeApka
-artifacts: []
+artifacts:
+- id: doc_mcp_buddy
+  title: MCP Buddy pro školení
+  path: doc/mcp-buddy/
+  kind: directory
+  exclude: []
 agent_context:
 - agents:
   - app-requirements-editor

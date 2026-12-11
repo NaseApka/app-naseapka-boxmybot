@@ -1,13 +1,13 @@
 # Platforma a distribuce
 
 ## R1 · omezení · zákazník
-Appka běží na Windows 10 a Windows 11 na architektuře x86-64.
+Appka běží na Windows 10 a 11 s procesorem x86-64, na Windows 11 s procesorem ARM, na počítačích Mac s procesorem Apple (M1 a novější) s macOS 15 a novějším a na Ubuntu 24.04 LTS a novějších vydáních LTS s procesorem x86-64. Na všech systémech má stejné funkce a stejná bezpečnostní pravidla; kde se postup liší, říká to příslušný požadavek. Macy s procesorem Intel podporované nejsou. Na jiných distribucích Linuxu se appka neověřuje.
 
 ## R2 · funkční · zákazník
-Appka se distribuuje jako instalační balíček; instalace nepotřebuje práva správce a uživatel ji zvládne bez technických znalostí. Splněno, když jde nainstalovat a spustit na čistém Windows 10 i 11 ([[R1]]) pod běžným uživatelem.
+Uživatel appku nainstaluje jedním příkazem, který zkopíruje z návodu do terminálu; pro každý podporovaný systém je v návodu jeden. Příkaz ověří počítač ([[R11]]), stáhne appku, nainstaluje ji jen pro přihlášeného uživatele a spustí ji. Nepotřebuje práva správce ani jiný instalační nástroj. Návod popíše krok za krokem i otevření terminálu. Splněno, když jde takto nainstalovat a spustit pod běžným uživatelem na čisté instalaci každého podporovaného systému, u macOS a Ubuntu nejstarší i nejnovější podporované verze ([[R1]]).
 
 ## R3 · omezení · zákazník
-Appka se zatím vydává nepodepsaná a varování Windows jsou přijatelná ([[R7]]).
+Verze pro Windows se vydává nepodepsaná, verze pro Mac jen s místním podpisem bez účtu Applu a bez ověření Applem, verze pro Ubuntu bez podpisu pro systém. První uživatelé appku zkoušejí nepodepsanou a případné varování systému schválí po osobní domluvě. Objeví-li se u nich výrazné varování nebo Windows či Microsoft Defender appku zablokují, vyřeší se podpis dřív, než ji dostanou další lidé, přednostně bezplatnou službou pro open source projekty.
 
 ## R4 · funkční · zákazník
 Appka sama zjistí, že je k dispozici nová verze, upozorní uživatele ([[ui/R6]]) a na jeho potvrzení se aktualizuje bez ruční instalace. Splněno, když po vydání nové verze stačí uživateli jedno potvrzení.
@@ -16,10 +16,10 @@ Appka sama zjistí, že je k dispozici nová verze, upozorní uživatele ([[ui/R
 Aktualizace ([[R4]]) nesmaže ani nepoškodí nastavení appky, výjimky domén ([[network/R6]]) ani data projektů ([[projects/R3]]). Agent propojený před aktualizací ([[mcp/R3]]) funguje po ní dál bez nového propojení; nejvýš je potřeba agentní aplikaci restartovat. Nejde-li starší propojení výjimečně použít, uživatel i agent dostanou srozumitelnou zprávu, jak ho obnovit.
 
 ## R6 · omezení · zákazník
-Balíček appky u přibaleného emulátoru QEMU ([[sandbox/R1]]) uvádí jeho verzi a odkud pochází (adresu, ze které je sestavení převzaté) a odkaz na oficiální zdrojový kód QEMU (jeho zrcadlo na GitHubu). Vlastní kopii zdrojového kódu QEMU appka nezpřístupňuje.
+Balíček appky obsahuje seznam přibalených cizích programů pod GPL a podobnými licencemi, tedy QEMU ([[sandbox/R1]]) i programů v Linuxu ([[sandbox/R4]]), s verzí, licencí a původem. Jejich úplné zdrojové kódy přesně těchto verzí, včetně úprav a postupu sestavení, jsou ke stažení na téže veřejné adrese jako appka ([[R14]]), nejméně 3 roky od posledního vydání dané verze appky. Archiv vzniká automaticky při každém vydání; bez úplného archivu se vydání nevytvoří.
 
 ## R7 · omezení · konzultant
-Instalátor a appka nejsou podepsané ([[R3]]), Windows SmartScreen proto při prvním spuštění instalátoru varuje. Je to známý limit: v návodu ke stažení je krátký postup s obrázkem („Další informace“ → „Přesto spustit“), podle kterého to zvládne uživatel bez technických znalostí.
+Při instalaci příkazem ([[R2]]) se varování systému neočekává. Návod přesto obsahuje krátký postup pro případ, že se objeví, a postup pro počítač, kde systém nepodepsané programy blokuje úplně.
 @schváleno: zákazník
 
 ## R8 · kvalitativní · konzultant
@@ -27,15 +27,18 @@ Appka je použitelná na počítači s 8 GB RAM a 4 jádry procesoru, na kterém
 @schváleno: zákazník
 
 ## R9 · kvalitativní · konzultant
-Appka se nainstaluje a funguje na Windows se zapnutým Microsoft Defenderem ve výchozím nastavení, bez přidávání výjimek. Ověřuje se před každým vydáním. Jiné antiviry se neověřují, uživateli s nimi pomůže [[R10]].
+Appka se nainstaluje a funguje na každém podporovaném systému ([[R1]]) s jeho vestavěnou ochranou ve výchozím nastavení, ve Windows se zapnutým Microsoft Defenderem, bez přidávání výjimek. Ověřuje se před každým vydáním. Jiné antiviry se neověřují, uživateli s nimi pomůže [[R10]].
 
 ## R10 · funkční · zákazník
 Když se některá část appky nespustí a příčinou je pravděpodobně antivirus, appka to uživateli srozumitelně řekne ([[ui/R4]]) a nabídne tlačítkem zkopírovat text pro jeho AI. Text popisuje, co se nespustilo, jaký antivirus je v počítači a kde appka leží, a žádá AI o postup, jak v něm povolit jen MCP Buddy; vypnutí celého antiviru výslovně nechce. Obecná verze textu je i v návodu ke stažení ([[R7]]) pro případ, že antivirus zablokuje už instalaci.
 
 ## R11 · funkční · konzultant
-Minimální požadavky na počítač ([[R1]], [[R8]]) jsou uvedené v návodu ke stažení. Instalátor je ověří a srozumitelně řekne, co počítač nesplňuje.
+Minimální požadavky na počítač ([[R1]], [[R8]]) jsou uvedené v návodu ke stažení. Instalační příkaz je ověří ještě před stažením appky a srozumitelně řekne, co počítač nesplňuje.
 @schváleno: zákazník
 
 ## R13 · funkční · konzultant
-Odinstalace ukončí appku i její Linux ([[sandbox/R1]]) a vždy odstraní program, spouštění po přihlášení a přihlašovací údaje uložené appkou, včetně připojení GitHubu ([[github/R2]]) a tajemství projektů ([[projects/R10]]). Nastavení, Linux a domovy projektů ([[projects/R6]]) smaže, jen když to uživatel v odinstalátoru zaškrtne; vidí u toho, kolik místa zabírají. Složky projektů s uživatelovými soubory ([[projects/R1]]) ani zálohy na GitHubu ([[github/R3]]) odinstalace nikdy nesmaže. Propojení nastavené v agentní aplikaci si uživatel odebere sám, odinstalátor mu to připomene.
+Odinstalace ukončí appku i její Linux ([[sandbox/R1]]) a vždy odstraní program, spouštění po přihlášení a přihlašovací údaje uložené appkou, včetně připojení GitHubu ([[github/R2]]) a tajemství projektů ([[projects/R10]]). Nastavení, Linux a domovy projektů ([[projects/R6]]) smaže, jen když to uživatel v odinstalátoru zaškrtne; vidí u toho, kolik místa zabírají. Složky projektů s uživatelovými soubory ([[projects/R1]]) ani zálohy na GitHubu ([[github/R3]]) odinstalace nikdy nesmaže. Propojení nastavené v agentní aplikaci si uživatel odebere sám, odinstalátor mu to připomene. Na Macu a Ubuntu appka odinstalátor nemá, stejnou odinstalaci se stejnou volbou spustí uživatel tlačítkem v nastavení appky. Návod upozorní, že pouhé přesunutí appky do koše její data ani přihlašovací údaje nesmaže.
 @schváleno: zákazník
+
+## R14 · funkční · zákazník
+Instalační příkaz i appka se stahují z vydání ve veřejném repozitáři appky na GitHubu, odkud se appka také aktualizuje ([[R4]]). Přihlášení není potřeba, právo appku používat určuje licence ([[constraints/R2]]). Zdrojový kód je ve veřejném repozitáři ([[constraints/R1]]). Instalace i aktualizace před použitím ověří, že stažený balíček vydala NašeApka a že není poškozený.

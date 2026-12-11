@@ -16,7 +16,7 @@ use std::sync::{Mutex, MutexGuard};
 use cap_std::ambient_authority;
 use cap_std::fs::{Dir, File, Metadata, OpenOptions};
 
-use crate::projects::{fold, windows_name_problem};
+use crate::projects::{fold, name_problem};
 use crate::protected;
 
 /// Most links followed while resolving one path.
@@ -46,8 +46,8 @@ impl fmt::Display for FsError {
             ),
             Self::Protected(path) => write!(
                 f,
-                "\"{path}\" is protected: programs in Windows run commands by this file, so only \
-                 the user can change it, directly in Windows. Reading is allowed"
+                "\"{path}\" is protected: programs on the computer run commands by this file, so only \
+                 the user can change it, outside of MCP Buddy. Reading is allowed"
             ),
             Self::LinkLoop => write!(f, "too many links in the path"),
             Self::NotSupported(what) => write!(f, "{what} not supported in the project folder"),
@@ -211,7 +211,7 @@ impl ProjectFs {
             }
             // Checked everywhere, not only for new names: `config.` or
             // `config::$DATA` would open `config`.
-            if let Some(problem) = windows_name_problem(&part) {
+            if let Some(problem) = name_problem(&part) {
                 return Err(FsError::InvalidName(part, problem));
             }
             real.0.push(part);
@@ -250,7 +250,8 @@ impl ProjectFs {
 
     /// `GIT~1` opens `.git`. Such an alias is refused, the real name works.
     fn refuse_short_name(&self, real: &Real) -> Result<()> {
-        let Some(name) = real.0.last().filter(|n| n.contains('~')) else {
+        let short = |n: &&String| n.contains('~') && !cfg!(target_os = "macos");
+        let Some(name) = real.0.last().filter(short) else {
             return Ok(());
         };
         let wanted = fold(name);
@@ -409,6 +410,11 @@ impl ProjectFs {
             let options = OpenOptions::new().write(true).create_new(true).clone();
             let mut file = self.dir.open_with(&temp, &options)?;
             file.write_all(content)?;
+            // A replaced script stays executable, a new file never is.
+            #[cfg(unix)]
+            if let Ok(old) = self.dir.symlink_metadata(real.path()) {
+                file.set_permissions(old.permissions())?;
+            }
             file.sync_all()?;
             drop(file);
             self.dir.rename(&temp, &self.dir, real.path())
@@ -698,6 +704,25 @@ mod tests {
         assert!(!fs.init_git().unwrap());
         assert!(!dir.path().join(".gitignore").exists());
         assert_eq!(git(dir.path(), &["log", "--format=%s"]), "first\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn writing_does_not_make_a_program() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let fs = ProjectFs::open(dir.path()).unwrap();
+        let mode = |name: &str| {
+            let meta = std::fs::metadata(dir.path().join(name)).unwrap();
+            meta.permissions().mode() & 0o111
+        };
+        fs.write("new.sh", b"1").unwrap();
+        assert_eq!(mode("new.sh"), 0);
+        let old = dir.path().join("old.sh");
+        std::fs::write(&old, "1").unwrap();
+        std::fs::set_permissions(&old, PermissionsExt::from_mode(0o700)).unwrap();
+        fs.write("old.sh", b"2").unwrap();
+        assert_eq!(mode("old.sh"), 0o100);
     }
 
     #[test]

@@ -1,5 +1,6 @@
-//! Start after sign-in (SPEC.md §Běh na pozadí s ikonou). The registry is
-//! the only source of truth; the choice is not kept in `settings.yaml`.
+//! Start after sign-in (SPEC.md §Běh na pozadí s ikonou). The system is the
+//! only source of truth (the registry on Windows, `~/.config/autostart` on
+//! Linux); the choice is not kept in `settings.yaml`.
 
 use std::path::Path;
 
@@ -90,6 +91,45 @@ pub fn forget_initialized(state_path: &Path) -> Result<(), String> {
         return Ok(());
     }
     state.save(state_path)
+}
+
+#[cfg(target_os = "linux")]
+pub mod system {
+    use crate::desktop;
+    use crate::i18n::tr_args;
+
+    fn own_entry() -> Result<String, String> {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        Ok(desktop::entry(&exe, &["--background"], true))
+    }
+
+    /// On only when the entry starts this very binary.
+    pub fn enabled() -> Result<bool, String> {
+        let path = desktop::system::autostart_file()?;
+        match std::fs::read_to_string(&path) {
+            Ok(text) => Ok(text == own_entry()?),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(tr_args(
+                "autostart-read-failed",
+                &[("reason", e.to_string().into())],
+            )),
+        }
+    }
+
+    pub fn set(enabled: bool) -> Result<(), String> {
+        let path = desktop::system::autostart_file()?;
+        let written = if enabled {
+            desktop::system::write(&path, own_entry()?.as_bytes())
+        } else {
+            desktop::system::remove(&path)
+        };
+        written.map_err(|e| {
+            tr_args(
+                "autostart-write-failed",
+                &[("reason", e.to_string().into())],
+            )
+        })
+    }
 }
 
 #[cfg(test)]

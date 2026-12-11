@@ -1,0 +1,17 @@
+' title: Potvrzení smazání projektu
+' type: wireframe
+' req: projects/R8, projects/R9, network/R1, network/R5, network/R10, github/R3, github/R5
+@startsalt
+{
+{^"<b>Potvrzení smazání projektu</b>"
+  Smazat projekt nazev-projektu?
+  Složka projektu se přesune do koše, odkud ji lze obnovit.
+  Obnovená složka se chová jako nový projekt.
+  Natrvalo se smažou: domov a uživatel projektu v Linuxu, tajemství,
+  výjimky a zablokovaná spojení, nastavení a přidělené porty.
+  Repozitář na GitHubu zůstane.
+  <color:#B35C00>Projekt má změny neodeslané na GitHub.</color>
+  { [ Zrušit ] | [ Smazat projekt ] }
+}
+}
+@endsalt

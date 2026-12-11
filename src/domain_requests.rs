@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::domains::DomainPattern;
+use crate::domains::Permission;
 
 /// How long one call waits for the user.
 pub const WAIT: Duration = Duration::from_secs(45);
@@ -21,7 +21,7 @@ pub enum Answer {
 
 /// Full path of the project folder, so that a request never moves to a
 /// project of the same name in another root.
-type Key = (PathBuf, DomainPattern);
+type Key = (PathBuf, Permission);
 
 #[derive(Default)]
 struct Request {
@@ -42,11 +42,11 @@ impl DomainRequests {
     pub fn ask(
         &self,
         project: &Path,
-        pattern: &DomainPattern,
+        permission: &Permission,
         wait: Duration,
         on_new: impl FnOnce(),
     ) -> Answer {
-        let key = (project.to_owned(), pattern.clone());
+        let key = (project.to_owned(), permission.clone());
         let deadline = Instant::now() + wait;
         let mut entries = self.entries.lock().expect("requests lock");
         let is_new = !entries.contains_key(&key);
@@ -83,9 +83,9 @@ impl DomainRequests {
     }
 
     /// The user's decision. `false` when there is no such open request.
-    pub fn decide(&self, project: &Path, pattern: &DomainPattern, allowed: bool) -> bool {
+    pub fn decide(&self, project: &Path, permission: &Permission, allowed: bool) -> bool {
         let mut entries = self.entries.lock().expect("requests lock");
-        let key = (project.to_owned(), pattern.clone());
+        let key = (project.to_owned(), permission.clone());
         match entries.get_mut(&key) {
             Some(request) if request.decision.is_none() => {
                 request.decision = Some(allowed);
@@ -97,7 +97,7 @@ impl DomainRequests {
     }
 
     /// Requests waiting for the user.
-    pub fn open(&self) -> Vec<(PathBuf, DomainPattern)> {
+    pub fn open(&self) -> Vec<(PathBuf, Permission)> {
         self.entries
             .lock()
             .expect("requests lock")
@@ -114,8 +114,8 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    fn d() -> DomainPattern {
-        DomainPattern::parse("example.com").unwrap()
+    fn d() -> Permission {
+        Permission::https("example.com").unwrap()
     }
 
     #[test]
