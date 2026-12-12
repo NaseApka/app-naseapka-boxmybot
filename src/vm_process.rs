@@ -364,6 +364,21 @@ impl Machine {
         }
     }
 
+    /// Like [`Machine::connect`], with channels forwarded from Linux.
+    pub async fn connect_forwarding(
+        &self,
+        port: u8,
+        keys: &Keys,
+        user: &str,
+        limit: Duration,
+    ) -> Result<(Link, crate::vm_link::Forwards), String> {
+        let stream = self.port(port)?;
+        let link = Link::open_forwarding(stream, keys, user, CIPHERS);
+        tokio::time::timeout(limit, link)
+            .await
+            .map_err(|_| format!("port {port} does not answer"))?
+    }
+
     /// The port itself, for a program in Linux that reads it directly.
     pub fn port(
         &self,

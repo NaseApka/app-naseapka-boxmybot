@@ -1,6 +1,18 @@
 //! Port numbers of published servers (spec
 //! features/network/published-servers.md §Čísla portů).
 
+/// A server of a project published on this computer, for the window.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PublishedAddress {
+    pub folder: std::path::PathBuf,
+    /// Port of the server in Linux.
+    pub linux_port: u16,
+    /// Port on this computer: `http://localhost:<port>/`.
+    pub port: u16,
+    /// The remembered number is used by another program; the address is temporary.
+    pub occupied: Option<u16>,
+}
+
 /// First number handed out to a project.
 pub const FIRST_PORT: u16 = 6020;
 

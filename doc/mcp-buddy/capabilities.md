@@ -20,11 +20,15 @@
 
 - **Agent se přes appku dostane jen do vašich projektů.** Cesta mimo složku
   projektu skončí chybou, i když vede přes odkaz na jinou složku.
-- **Příkazy běží odděleně.** Linux nemá síť a soubory počítače vidí jen
-  ty, které mu appka podá: složky projektů, ve kterých agent právě pracuje.
+- **Příkazy běží odděleně.** Linux nemá síťovou kartu a soubory počítače vidí
+  jen ty, které mu appka podá: složky projektů, ve kterých agent právě pracuje.
   Nejde-li oddělení zajistit, Linux se nespustí.
-- **Z příkazů se nic samo neodešle na internet.** V této verzi nemají příkazy
-  přístup k internetu vůbec.
+- **Příkazy se dostanou jen na povolené adresy.** Bez ptaní jen na balíčky pro
+  Python a Alpine Linux. Každou další adresu povolujete vy, a to pro jeden
+  projekt: doménu, protokol (například `https` nebo `ssh`) a port. Agent o ni
+  může požádat; povolit ji může jen člověk v okně appky. Do místní sítě
+  a na tento počítač se příkazy nedostanou, ledaže adresu do místní sítě
+  zadáte sami přesným jménem.
 - **Agent nezmění soubory, podle kterých programy v počítači samy spouštějí
   příkazy.** Jde o nastavení agentů a editorů a o část nastavení gitu. Číst je
   smí. Přehled je v [rozhraní MCP](mcp-interface.md).
@@ -38,16 +42,13 @@ Tyto části jsou v plánu, v této verzi ale **zatím nefungují**:
 
 - verze pro Mac,
 - návod k propojení v okně appky,
-- přístup příkazů k internetu a povolování jednotlivých adres (domén). Agent
-  proto nestáhne ani balíčky pro Python,
 - tajemství projektu: hesla a klíče, které dostanou příkazy, ale agent neuvidí
   jejich hodnotu,
-- otevření webu z Linuxu ve vašem prohlížeči,
 - snímek stránky a zjištění chyb na stránce,
 - záloha projektu na GitHub,
-- detail projektu, smazání projektu a vrácení prostředí do výchozího stavu,
+- smazání projektu a vrácení prostředí do výchozího stavu,
 - stav Linuxu v okně a jeho ruční vypnutí,
-- automatická aktualizace appky.
+- změny a verze projektu a vzdálené servery (SFTP, FTPS).
 
 ## Co nedělá a nezaručuje
 

@@ -42,6 +42,18 @@ pub enum Message {
     InstallUpdate,
     /// First closing of the window: tell the user the app keeps running.
     CloseHint,
+    /// The user decided a request of an agent for a domain.
+    DecideDomain(crate::domain_requests::Decision),
+    /// The user changed allowed addresses of a project.
+    ChangeNetwork {
+        folder: std::path::PathBuf,
+        change: crate::store::NetworkChange,
+    },
+    /// The user turned a published server off.
+    Unpublish {
+        folder: std::path::PathBuf,
+        linux_port: u16,
+    },
     /// A connector introduces itself; after `ConnectorAccepted` the pipe
     /// carries MCP messages (SPEC.md §Místní MCP server). Connectors may be
     /// older than the core: the three messages must not change.
@@ -62,6 +74,10 @@ pub enum Message {
     /// The app is quitting, the window must close.
     Quit,
     Update(UpdateStatus),
+    /// Requests of agents for a domain waiting for the user, after every change.
+    DomainRequests(Vec<crate::domain_requests::View>),
+    /// Servers of projects published on this computer, after every change.
+    Published(Vec<crate::ports::PublishedAddress>),
 }
 
 /// The running core; the lock is held until the value is dropped.

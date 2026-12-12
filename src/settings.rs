@@ -24,6 +24,27 @@ pub struct Settings {
     pub theme: Theme,
     /// Language code; `None` follows the system (SPEC.md §Překlady).
     pub language: Option<String>,
+    /// How much the window shows (`ui/R12`); changes no data.
+    pub ui_mode: UiMode,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UiMode {
+    #[default]
+    Beginner,
+    Advanced,
+}
+
+impl UiMode {
+    pub const ALL: [UiMode; 2] = [UiMode::Beginner, UiMode::Advanced];
+
+    pub fn label(self) -> String {
+        match self {
+            UiMode::Beginner => tr("ui-mode-beginner"),
+            UiMode::Advanced => tr("ui-mode-advanced"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,6 +119,7 @@ impl Default for Settings {
             vm_memory_mb: VmMemory::default(),
             theme: Theme::default(),
             language: None,
+            ui_mode: UiMode::default(),
         }
     }
 }
@@ -177,6 +199,7 @@ mod tests {
             vm_memory_mb: VmMemory(2048),
             theme: Theme::Dark,
             language: Some("cs".into()),
+            ui_mode: UiMode::Advanced,
         };
         save_to(&path, &s).unwrap();
         assert_eq!(load_from(&path).unwrap(), s);

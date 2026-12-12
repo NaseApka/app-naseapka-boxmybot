@@ -41,12 +41,18 @@ s čím je potřeba počítat u toho, co funguje.
 
 ## Práce agenta
 
-- **Příkazy nemají internet.** Nejde stáhnout balíček, program ani data. Potřebné
-  soubory vložte do složky projektu sami. Až přístup k internetu přibude,
-  budou fungovat jen adresy `https` a `http`; například přímé spojení
-  s databází nebo SSH ne.
-- **Web spuštěný v Linuxu neotevřete ve svém prohlížeči.** Obyčejnou stránku
-  otevřete přímo ze složky projektu.
+- **Příkazy mají internet jen na povolené adresy.** Bez ptaní jen balíčky pro
+  Python (PyPI) a Alpine Linux. GitHub a npm je potřeba povolit. Spojení na
+  nepovolenou adresu appka hned ukončí a agent se to dozví i s důvodem.
+- **Adresy povolujete v detailu projektu** (kliknutím na projekt v okně), potvrzením
+  žádosti agenta, nebo zápisem do souboru `projects.yaml`. Protokol, port
+  a zablokovaná spojení ukazuje jen pokročilý režim okna (Nastavení).
+- **Ikona v liště zatím nezmění vzhled, když agent na něco čeká.** Žádost ohlásí
+  systémové upozornění a je nahoře v okně.
+- **Web z Linuxu je vidět jen na tomto počítači.** Agent ho zpřístupní na adrese
+  `http://localhost:<číslo>/`; z telefonu ani jiného počítače v síti se neotevře.
+  Zpřístupnění skončí s vypnutím Linuxu nebo serveru, agent ho pak zpřístupní
+  znovu na stejné adrese.
 - **Ve složce projektu nejdou vytvářet odkazy na soubory** (symlinky). Agent
   použije kopii. Existující odkaz, který vede mimo projekt, appka odmítne.
 - **Nejde mít dva soubory, které se liší jen velikostí písmen**, například

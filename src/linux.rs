@@ -42,6 +42,8 @@ pub struct Config {
     pub data: PathBuf,
     /// Read before every start: the user may have changed it.
     pub memory_mb: Box<dyn Fn() -> Result<u32, String> + Send + Sync>,
+    /// The way of projects to the internet; without it they have none.
+    pub gate: Option<Arc<crate::gate::Gate>>,
 }
 
 /// Why Linux cannot be used right now.
@@ -97,6 +99,7 @@ impl Linux {
                 return Ok(Call {
                     running: running.clone(),
                     shared: self.0.clone(),
+                    counted: true,
                 });
             }
             *phase = Phase::Stopped;
@@ -115,6 +118,23 @@ impl Linux {
         Err(NotReady::Starting)
     }
 
+    /// Linux only when it already runs; does not start it, does not keep it
+    /// on and does not count as its use.
+    pub fn current(&self) -> Option<Call> {
+        let phase = lock(&self.0.phase);
+        match &*phase {
+            Phase::Running(running) if !running.machine.ended() => {
+                self.0.calls.fetch_add(1, Ordering::Relaxed);
+                Some(Call {
+                    running: running.clone(),
+                    shared: self.0.clone(),
+                    counted: false,
+                })
+            }
+            _ => None,
+        }
+    }
+
     /// Its image is missing, so every start fails.
     #[cfg(test)]
     pub fn without_image(dir: &Path) -> Self {
@@ -122,7 +142,12 @@ impl Linux {
             image: dir.join("no-image"),
             data: dir.join("data"),
             memory_mb: Box::new(|| Ok(512)),
+            gate: None,
         })
+    }
+
+    pub fn gate(&self) -> Option<Arc<crate::gate::Gate>> {
+        self.0.config.gate.clone()
     }
 
     pub fn is_on(&self) -> bool {
@@ -247,11 +272,15 @@ struct Slot {
 pub struct Call {
     running: Arc<Running>,
     shared: Arc<Shared>,
+    /// Whether it is a use of Linux that postpones turning it off.
+    counted: bool,
 }
 
 impl Drop for Call {
     fn drop(&mut self) {
-        *lock(&self.shared.last_use) = Instant::now();
+        if self.counted {
+            *lock(&self.shared.last_use) = Instant::now();
+        }
         self.shared.calls.fetch_sub(1, Ordering::Relaxed);
     }
 }
@@ -392,16 +421,14 @@ impl Call {
             let start = format!("/usr/lib/buddy/project-start {} {}", slot.port, slot.user);
             self.control(&start).await?;
             let machine = &self.running.machine;
-            let link = machine
-                .connect(
-                    slot.port,
-                    &self.running.keys,
-                    &slot.user,
-                    Some(PROJECT_LIMIT),
-                )
+            let (link, forwards) = machine
+                .connect_forwarding(slot.port, &self.running.keys, &slot.user, PROJECT_LIMIT)
                 .await?;
             let stream = link.stream(MOUNT).await?;
             tokio::spawn(sftp::serve(stream, project.fs.clone(), Arc::default()));
+            if let Some(gate) = &self.shared.config.gate {
+                start_gate(&link, gate.clone(), forwards, project.folder.clone()).await?;
+            }
             let started = Instant::now();
             loop {
                 let mounted = link.run("mountpoint -q ~/project").await?;
@@ -421,6 +448,33 @@ impl Call {
             projects.retain(|_, s| !std::ptr::eq(&**s, slot));
         }
         link
+    }
+
+    /// Identity of this run of Linux; a new start has another one.
+    pub fn run_id(&self) -> usize {
+        Arc::as_ptr(&self.running) as usize
+    }
+
+    /// A connection to a server listening on `port` in the project.
+    pub async fn tunnel(
+        &self,
+        project: &Project,
+        port: u16,
+    ) -> Result<russh::ChannelStream<russh::client::Msg>, String> {
+        let slot = self.slot(project).await?;
+        let link = self.link(&slot, project).await?;
+        link.tunnel(port).await.map_err(|e| self.broken(e))
+    }
+
+    /// Whether something listens on TCP `port` in the network of the project.
+    pub async fn listening(&self, project: &Project, port: u16) -> Result<bool, String> {
+        let slot = self.slot(project).await?;
+        let link = self.link(&slot, project).await?;
+        let output = link
+            .run("cat /proc/net/tcp /proc/net/tcp6 2>/dev/null")
+            .await
+            .map_err(|e| self.broken(e))?;
+        Ok(listens(&String::from_utf8_lossy(&output.stdout), port))
     }
 
     fn id(&self) -> String {
@@ -677,6 +731,60 @@ impl Running {
     }
 }
 
+/// Starts `netgate` in the project and passes its connections to the gate
+/// of the core, which knows the project from this connection only.
+async fn start_gate(
+    link: &Link,
+    gate: Arc<crate::gate::Gate>,
+    mut forwards: crate::vm_link::Forwards,
+    folder: PathBuf,
+) -> Result<(), String> {
+    use tokio::io::AsyncBufReadExt;
+    link.forward_remote(crate::gate::TUNNEL_PORT).await?;
+    tokio::spawn(async move {
+        while let Some(channel) = forwards.recv().await {
+            tokio::spawn(gate.clone().handle(folder.clone(), channel.into_stream()));
+        }
+    });
+    let stream = link.stream("exec /usr/lib/buddy/netgate 2>&1").await?;
+    let mut lines = tokio::io::BufReader::new(stream).lines();
+    let ready = tokio::time::timeout(PROJECT_LIMIT, lines.next_line()).await;
+    match ready {
+        Ok(Ok(Some(line))) if line == "NETGATE-READY" => {}
+        other => {
+            return Err(format!(
+                "the network of the project did not start: {other:?}"
+            ));
+        }
+    }
+    // Keeps the gate running with the connection; its messages go to the log.
+    tokio::spawn(async move {
+        while let Ok(Some(line)) = lines.next_line().await {
+            eprintln!("netgate: {line}");
+        }
+    });
+    Ok(())
+}
+
+/// Whether a listing of `/proc/net/tcp` (or `tcp6`) has a listening socket
+/// on `port`, on any address.
+pub fn listens(listing: &str, port: u16) -> bool {
+    const LISTEN: &str = "0A";
+    listing.lines().any(|line| {
+        let mut fields = line.split_whitespace();
+        let (Some(_), Some(local), Some(_), Some(state)) =
+            (fields.next(), fields.next(), fields.next(), fields.next())
+        else {
+            return false;
+        };
+        let local_port = local
+            .rsplit(':')
+            .next()
+            .and_then(|p| u16::from_str_radix(p, 16).ok());
+        state == LISTEN && local_port == Some(port)
+    })
+}
+
 fn masker(secrets: &[(String, String)]) -> Masker {
     Masker::new(secrets.iter().map(|(_, value)| value.as_str()))
 }
@@ -718,6 +826,22 @@ impl Captured {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn listening_sockets_are_found() {
+        let tcp = "  sl  local_address rem_address   st tx_queue
+   0: 0100007F:1F40 00000000:0000 0A 00000000:00000000
+   1: 0100007F:1F41 0100007F:9C40 01 00000000:00000000
+";
+        assert!(listens(tcp, 8000));
+        assert!(
+            !listens(tcp, 8001),
+            "an established connection is no server"
+        );
+        let tcp6 = "   0: 00000000000000000000000000000000:0BB8 00000000000000000000000000000000:0000 0A 0";
+        assert!(listens(tcp6, 3000));
+        assert!(!listens("", 3000));
+    }
 
     #[test]
     fn command_is_one_argument() {

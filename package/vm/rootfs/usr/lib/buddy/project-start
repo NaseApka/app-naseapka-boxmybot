@@ -1,6 +1,7 @@
 #!/bin/sh
-# project-start <port> <user>: user, home and a network namespace with
-# nothing but loopback; then SSH for this user only on the port.
+# project-start <port> <user>: user, home and a network namespace whose
+# only way out is the gate of the project; then SSH for this user only on
+# the port.
 set -e
 id "$2" >/dev/null 2>&1 || adduser -D -h "/home/$2" -s /bin/bash "$2"
 # An account without a password, not a locked one, or sshd refuses the key.
@@ -14,5 +15,14 @@ chown "$2:$2" "/run/cgroup/$2" "/run/cgroup/$2/cgroup.procs" \
     "/run/cgroup/$2/main" "/run/cgroup/$2/main/cgroup.procs"
 ip netns add "$2"
 ip netns exec "$2" ip link set lo up
+# No network card: a dummy interface with the default route, so that a
+# connection anywhere reaches nftables and the gate (netgate) instead of
+# failing with "network unreachable".
+ip netns exec "$2" ip link add gate0 type dummy
+ip netns exec "$2" ip link set gate0 up
+# A source address for programs; 192.0.0.8 is the IPv4 dummy address (RFC 7600).
+ip netns exec "$2" ip addr add 192.0.0.8/32 dev gate0
+ip netns exec "$2" ip route add default dev gate0
+ip netns exec "$2" nft -f /usr/lib/buddy/netgate.nft
 setsid sh -c 'echo $$ > "/run/cgroup/$2/main/cgroup.procs"
 exec ip netns exec "$2" /usr/lib/buddy/serve-port "$1" "$2"' sh "$1" "$2" >/dev/null 2>&1 </dev/null &

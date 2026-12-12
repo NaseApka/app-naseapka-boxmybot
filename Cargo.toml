@@ -72,7 +72,7 @@ ring = { version = "0.17", optional = true }
 # Pipe between the core and the window (SPEC.md §Běh na pozadí s ikonou).
 interprocess = { version = "2.4", optional = true }
 # Icons of the tray.
-png = { version = "0.18", optional = true }
+png = "0.18"
 # Texts for the user (SPEC.md §Překlady).
 fluent-bundle = "0.16"
 sys-locale = "0.3"
@@ -145,7 +145,6 @@ tray = [
     "dep:interprocess",
     "dep:ksni",
     "dep:notify-rust",
-    "dep:png",
     "dep:serde_json",
     "dep:tauri-winrt-notification",
     "dep:tray-icon",

@@ -47,10 +47,35 @@ impl Keys {
     }
 }
 
-pub struct OnlyHost(PublicKey);
+/// Channels Linux opens to the core: connections of the network gate
+/// through the reverse tunnel of the project.
+pub type Forwards = tokio::sync::mpsc::UnboundedReceiver<Channel<Msg>>;
+
+pub struct OnlyHost(
+    PublicKey,
+    Option<tokio::sync::mpsc::UnboundedSender<Channel<Msg>>>,
+);
 
 impl client::Handler for OnlyHost {
     type Error = russh::Error;
+
+    async fn server_channel_open_forwarded_tcpip(
+        &mut self,
+        channel: Channel<Msg>,
+        _connected_address: &str,
+        _connected_port: u32,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: client::ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        // Dropping `reply` without a receiver refuses the channel.
+        if let Some(forwards) = &self.1 {
+            reply.accept().await;
+            let _ = forwards.send(channel);
+        }
+        Ok(())
+    }
 
     async fn check_server_key(
         &mut self,
@@ -84,10 +109,33 @@ pub struct Link(Handle<OnlyHost>);
 impl Link {
     /// Wakes the server on the port and logs in as `user`.
     pub async fn open(
+        stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
+        keys: &Keys,
+        user: &str,
+        ciphers: &'static [cipher::Name],
+    ) -> Result<Self, String> {
+        Self::open_with(stream, keys, user, ciphers, None).await
+    }
+
+    /// Like [`Link::open`]; channels forwarded from Linux go to the returned
+    /// receiver after [`Link::forward_remote`].
+    pub async fn open_forwarding(
+        stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
+        keys: &Keys,
+        user: &str,
+        ciphers: &'static [cipher::Name],
+    ) -> Result<(Self, Forwards), String> {
+        let (send, receive) = tokio::sync::mpsc::unbounded_channel();
+        let link = Self::open_with(stream, keys, user, ciphers, Some(send)).await?;
+        Ok((link, receive))
+    }
+
+    async fn open_with(
         mut stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
         keys: &Keys,
         user: &str,
         ciphers: &'static [cipher::Name],
+        forwards: Option<tokio::sync::mpsc::UnboundedSender<Channel<Msg>>>,
     ) -> Result<Self, String> {
         greet(&mut stream).await.map_err(|e| e.to_string())?;
         let config = client::Config {
@@ -100,7 +148,7 @@ impl Link {
             },
             ..client::Config::default()
         };
-        let host = OnlyHost(keys.host.public_key().clone());
+        let host = OnlyHost(keys.host.public_key().clone(), forwards);
         let mut handle = client::connect_stream(Arc::new(config), stream, host)
             .await
             .map_err(|e| e.to_string())?;
@@ -203,6 +251,27 @@ impl Link {
     /// Runs a command whose input and output are the returned stream.
     pub async fn stream(&self, command: &str) -> Result<ChannelStream<Msg>, String> {
         Ok(self.exec(command).await?.into_stream())
+    }
+
+    /// Asks Linux to listen on `127.0.0.1:<port>` in the network of the
+    /// project and to pass every connection to the core.
+    pub async fn forward_remote(&self, port: u16) -> Result<(), String> {
+        self.0
+            .tcpip_forward("127.0.0.1", u32::from(port))
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// A connection to `127.0.0.1:<port>` on the Linux side, in the network
+    /// of the logged-in project.
+    pub async fn tunnel(&self, port: u16) -> Result<ChannelStream<Msg>, String> {
+        let channel = self
+            .0
+            .channel_open_direct_tcpip("127.0.0.1", u32::from(port), "127.0.0.1", 0)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(channel.into_stream())
     }
 
     pub async fn close(self) -> Result<(), String> {

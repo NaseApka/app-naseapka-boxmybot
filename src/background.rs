@@ -3,6 +3,7 @@
 //! holds the rules and is tested without a display; `system` runs them on
 //! Windows and Linux.
 
+use crate::domain_requests::{Decision, View};
 use crate::i18n::{tr, tr_args};
 use crate::ipc::{ConnId, Message};
 use crate::update::UpdateStatus;
@@ -19,6 +20,9 @@ pub enum Event {
     /// The window process ended (also before it managed to connect).
     WindowExited,
     UpdateChanged(UpdateStatus),
+    /// The open requests of agents for a domain changed.
+    DomainRequests(Vec<View>),
+    Published(Vec<crate::ports::PublishedAddress>),
 }
 
 /// System notification shown by the core.
@@ -27,6 +31,8 @@ pub enum Notice {
     StillRunning,
     NewVersion(String),
     WindowFailed,
+    /// An agent asks for a domain; the name of the project folder.
+    DomainRequest(String),
 }
 
 impl Notice {
@@ -38,6 +44,10 @@ impl Notice {
                 tr_args("update-available", &[("version", version.as_str().into())])
             }
             Notice::WindowFailed => tr("notice-window-failed"),
+            Notice::DomainRequest(project) => tr_args(
+                "notice-domain-request",
+                &[("project", project.as_str().into())],
+            ),
         }
     }
 }
@@ -50,6 +60,10 @@ pub enum Effect {
     Notify(Notice),
     ReloadSettings,
     InstallUpdate,
+    /// Save and pass on the user's decision about a domain.
+    DecideDomain(Decision),
+    ChangeNetwork(std::path::PathBuf, crate::store::NetworkChange),
+    Unpublish(std::path::PathBuf, u16),
     /// Wait for the window process to end (kill it when it hangs) and exit.
     ShutDown,
 }
@@ -70,6 +84,8 @@ pub struct Core {
     quitting: bool,
     update: UpdateStatus,
     announced: Option<String>,
+    requests: Vec<View>,
+    published: Vec<crate::ports::PublishedAddress>,
 }
 
 impl Core {
@@ -96,7 +112,44 @@ impl Core {
                 }
             }
             Event::UpdateChanged(status) => self.update_changed(status),
+            Event::DomainRequests(requests) => self.requests_changed(requests),
+            Event::Published(published) => {
+                self.published = published;
+                match self.window {
+                    Window::Open(conn) => {
+                        vec![Effect::Send(
+                            conn,
+                            Message::Published(self.published.clone()),
+                        )]
+                    }
+                    _ => vec![],
+                }
+            }
         }
+    }
+
+    /// Requests of agents wait for the user: notify once per new request,
+    /// the window shows them all.
+    fn requests_changed(&mut self, requests: Vec<View>) -> Vec<Effect> {
+        let mut effects = vec![];
+        for new in requests.iter().filter(|r| !self.requests.contains(r)) {
+            let project = new.folder.file_name().unwrap_or_default();
+            let project = project.to_string_lossy().into_owned();
+            effects.push(Effect::Notify(Notice::DomainRequest(project)));
+        }
+        self.requests = requests;
+        if let Window::Open(conn) = self.window {
+            effects.push(Effect::Send(
+                conn,
+                Message::DomainRequests(self.requests.clone()),
+            ));
+        }
+        effects
+    }
+
+    /// Whether a request waits for the user (the icon draws attention).
+    pub fn needs_attention(&self) -> bool {
+        !self.requests.is_empty()
     }
 
     /// The window process was started but has not connected yet.
@@ -152,11 +205,21 @@ impl Core {
                 vec![
                     Effect::Send(conn, Message::Accepted),
                     Effect::Send(conn, Message::Update(self.update.clone())),
+                    Effect::Send(conn, Message::DomainRequests(self.requests.clone())),
+                    Effect::Send(conn, Message::Published(self.published.clone())),
                 ]
             }
             Message::SettingsChanged if from_window => vec![Effect::ReloadSettings],
             Message::InstallUpdate if from_window => vec![Effect::InstallUpdate],
             Message::CloseHint if from_window => vec![Effect::Notify(Notice::StillRunning)],
+            // Only the window decides, never a connector or another program.
+            Message::DecideDomain(decision) if from_window => vec![Effect::DecideDomain(decision)],
+            Message::ChangeNetwork { folder, change } if from_window => {
+                vec![Effect::ChangeNetwork(folder, change)]
+            }
+            Message::Unpublish { folder, linux_port } if from_window => {
+                vec![Effect::Unpublish(folder, linux_port)]
+            }
             other => {
                 eprintln!("core: unexpected message {other:?}");
                 vec![]
@@ -233,6 +296,17 @@ pub mod system {
         send: SendSignal,
         #[cfg(feature = "mcp")]
         mcp: Arc<std::sync::OnceLock<Arc<crate::mcp::Host>>>,
+        #[cfg(feature = "mcp")]
+        domains: Arc<std::sync::OnceLock<Domains>>,
+    }
+
+    /// Requests of agents and the files a decision is saved to.
+    #[cfg(feature = "mcp")]
+    struct Domains {
+        requests: Arc<crate::domain_requests::DomainRequests>,
+        published: crate::published::Published,
+        projects: std::path::PathBuf,
+        state: std::path::PathBuf,
     }
 
     impl CoreHandle {
@@ -255,6 +329,36 @@ pub mod system {
         #[cfg(feature = "mcp")]
         pub fn serve_mcp(&self, host: Arc<crate::mcp::Host>) {
             assert!(self.mcp.set(host).is_ok(), "the MCP server is already set");
+        }
+
+        /// Shows requests of agents for a domain in the window and saves the
+        /// user's decisions to `projects` and `state`.
+        #[cfg(feature = "mcp")]
+        pub fn serve_domain_requests(
+            &self,
+            requests: Arc<crate::domain_requests::DomainRequests>,
+            published: crate::published::Published,
+            projects: std::path::PathBuf,
+            state: std::path::PathBuf,
+        ) {
+            let handle = self.clone();
+            requests.set_listener(move |open| {
+                handle.send(Signal::Core(Event::DomainRequests(open)));
+            });
+            let handle = self.clone();
+            published.set_listener(move |list| {
+                handle.send(Signal::Core(Event::Published(list)));
+            });
+            let domains = Domains {
+                requests,
+                published,
+                projects,
+                state,
+            };
+            assert!(
+                self.domains.set(domains).is_ok(),
+                "domain requests are already set"
+            );
         }
     }
 
@@ -298,6 +402,8 @@ pub mod system {
                 send,
                 #[cfg(feature = "mcp")]
                 mcp: Arc::default(),
+                #[cfg(feature = "mcp")]
+                domains: Arc::default(),
             };
             let h = handle.clone();
             ipc::serve(&primary, move |conn, event| {
@@ -370,6 +476,17 @@ pub mod system {
             for effect in self.core.handle(event) {
                 self.apply(effect);
             }
+            // Attention goes before error (spec ui/R6).
+            let needs = self.core.needs_attention();
+            let wanted = match self.state {
+                TrayState::Attention if !needs => Some(TrayState::Normal),
+                TrayState::Attention => None,
+                _ if needs => Some(TrayState::Attention),
+                _ => None,
+            };
+            if let Some(state) = wanted {
+                self.signal(Signal::State(state));
+            }
         }
 
         fn apply(&mut self, effect: Effect) {
@@ -407,6 +524,39 @@ pub mod system {
                     Err(e) => self.notify(&e),
                 },
                 Effect::InstallUpdate => self.updater.install(),
+                Effect::DecideDomain(decision) => {
+                    #[cfg(feature = "mcp")]
+                    if let Some(d) = self.handle.domains.get()
+                        && let Err(e) = d.requests.apply(&d.projects, &d.state, &decision)
+                    {
+                        self.notify(&e);
+                    }
+                    #[cfg(not(feature = "mcp"))]
+                    let _ = decision;
+                }
+                Effect::ChangeNetwork(folder, change) => {
+                    #[cfg(feature = "mcp")]
+                    if let Some(d) = self.handle.domains.get()
+                        && let Err(e) = crate::store::apply_network_change(
+                            &d.projects,
+                            &d.state,
+                            &folder,
+                            &change,
+                        )
+                    {
+                        self.notify(&e);
+                    }
+                    #[cfg(not(feature = "mcp"))]
+                    let _ = (folder, change);
+                }
+                Effect::Unpublish(folder, linux_port) => {
+                    #[cfg(feature = "mcp")]
+                    if let Some(d) = self.handle.domains.get() {
+                        d.published.unpublish(&folder, linux_port);
+                    }
+                    #[cfg(not(feature = "mcp"))]
+                    let _ = (folder, linux_port);
+                }
                 Effect::ShutDown => {
                     self.quit_deadline = Some(Instant::now() + QUIT_TIMEOUT);
                     self.stopping = self.stop_work.take().map(std::thread::spawn);

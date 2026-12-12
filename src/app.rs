@@ -32,11 +32,13 @@ pub struct App {
     choice: Option<RootChoice>,
     projects: Option<Projects>,
     about_open: bool,
+    banner: Option<egui::TextureHandle>,
     settings_open: bool,
     changelog: Vec<Entry>,
     settings: Settings,
     error: Option<String>,
     backend: Box<dyn Backend>,
+    detail: Option<crate::project_detail::ProjectDetail>,
     /// Start after sign-in; read from the registry when the window opens.
     #[cfg(core_process)]
     autostart: bool,
@@ -74,11 +76,13 @@ impl App {
             choice,
             projects: None,
             about_open: false,
+            banner: None,
             settings_open: false,
             changelog: changelog::entries(),
             settings,
             error,
             backend,
+            detail: None,
             #[cfg(core_process)]
             autostart,
             #[cfg(unix)]
@@ -163,6 +167,12 @@ impl App {
             .collapsible(false)
             .resizable(true)
             .show(ctx, |ui| {
+                let banner = self.banner.get_or_insert_with(|| {
+                    ctx.load_texture("banner", banner_image(), egui::TextureOptions::LINEAR)
+                });
+                let width = ui.available_width().min(200.0);
+                let size = banner.size_vec2() * (width / banner.size_vec2().x);
+                ui.add(egui::Image::new((banner.id(), size)).corner_radius(6.0));
                 ui.heading(crate::DISPLAY_NAME);
                 ui.label(tr_args(
                     "about-version",
@@ -202,6 +212,12 @@ impl App {
                     ui.label(tr("settings-theme"));
                     for theme in Theme::ALL {
                         ui.radio_value(&mut self.settings.theme, theme, theme.label());
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label(tr("settings-ui-mode"));
+                    for mode in crate::settings::UiMode::ALL {
+                        ui.radio_value(&mut self.settings.ui_mode, mode, mode.label());
                     }
                 });
                 if i18n::languages().count() > 1 {
@@ -437,7 +453,139 @@ impl App {
         }
     }
 
+    /// Requests of agents for a domain, at the top (spec features/network/
+    /// domains.md §Žádost agenta, ui.md §Upozornění na riziko). The same in
+    /// both modes of the window.
+    fn domain_requests(&mut self, ui: &mut egui::Ui) {
+        use crate::domain_requests::{Choice, Decision};
+        use crate::domains::{self, Protocol};
+
+        for request in self.backend.domain_requests() {
+            let permission = &request.permission;
+            let project = request.folder.file_name().unwrap_or_default();
+            let mut choice = None;
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.heading(tr("request-title"));
+                ui.label(tr_args(
+                    "request-project",
+                    &[("project", project.to_string_lossy().into_owned().into())],
+                ));
+                ui.strong(tr_args(
+                    "request-address",
+                    &[
+                        ("domain", permission.pattern().display().into()),
+                        ("protocol", permission.protocol().as_str().into()),
+                        ("port", permission.port().to_string().into()),
+                    ],
+                ));
+                ui.label(tr("request-reason"));
+                // The agent's words, set apart from the app's texts.
+                egui::Frame::NONE
+                    .fill(ui.visuals().extreme_bg_color)
+                    .inner_margin(6.0)
+                    .show(ui, |ui| {
+                        ui.label(egui::RichText::new(&request.reason).italics())
+                    });
+                if permission.pattern().is_wildcard() {
+                    let base = permission.pattern().display();
+                    let base = base.trim_start_matches("*.");
+                    ui.label(tr_args("request-wildcard", &[("base", base.into())]));
+                }
+                ui.label(tr("request-risk-data"));
+                match permission.protocol() {
+                    Protocol::Ssh => {
+                        ui.label(tr("request-risk-ssh"));
+                    }
+                    Protocol::Tcp => {
+                        ui.label(tr("request-risk-tcp"));
+                    }
+                    _ => {}
+                }
+                ui.horizontal(|ui| {
+                    if ui.button(tr("request-allow")).clicked() {
+                        choice = Some(Choice::Allow);
+                    }
+                    if ui.button(tr("request-deny")).clicked() {
+                        choice = Some(Choice::Deny);
+                    }
+                });
+                let in_set = permission.protocol() == Protocol::Https && permission.port() == 443;
+                let sets = if in_set {
+                    domains::sets_with(permission.pattern().as_str())
+                } else {
+                    Vec::new()
+                };
+                for set in sets {
+                    ui.separator();
+                    ui.label(tr_args(
+                        "request-set",
+                        &[
+                            ("set", set.name.into()),
+                            ("hosts", set.current().hosts.join(", ").into()),
+                        ],
+                    ));
+                    if set.anyone_uploads {
+                        ui.label(tr("request-risk-uploads"));
+                    }
+                    let button = tr_args("request-allow-set", &[("set", set.name.into())]);
+                    if ui.button(button).clicked() {
+                        choice = Some(Choice::AllowSet(set.id.to_owned()));
+                    }
+                }
+            });
+            if let Some(choice) = choice {
+                self.backend.decide_domain(Decision {
+                    folder: request.folder.clone(),
+                    permission: permission.clone(),
+                    choice,
+                });
+            }
+            ui.add_space(8.0);
+        }
+    }
+
+    /// Opens the detail of a project; reading only, so it works also when
+    /// the files are elsewhere in tests.
+    fn open_detail(&mut self, folder: PathBuf) {
+        let (projects, state) = match (crate::store::projects_path(), crate::store::state_path()) {
+            (Ok(p), Ok(s)) => (p, s),
+            (Err(e), _) | (_, Err(e)) => {
+                self.error = Some(e);
+                return;
+            }
+        };
+        self.detail = Some(crate::project_detail::ProjectDetail::new(
+            folder, projects, state,
+        ));
+    }
+
+    fn detail_content(&mut self, ui: &mut egui::Ui) {
+        use crate::project_detail::Action;
+        let Some(detail) = &mut self.detail else {
+            return;
+        };
+        let folder = detail.folder.clone();
+        for action in detail.show(ui, self.backend.as_ref(), self.settings.ui_mode) {
+            match action {
+                Action::Back => self.detail = None,
+                Action::Change(change) => self.backend.change_network(folder.clone(), change),
+                Action::Unpublish(port) => self.backend.unpublish(folder.clone(), port),
+                Action::OpenUrl(url) => ui.ctx().open_url(egui::OpenUrl::new_tab(url)),
+                Action::OpenFile(path) => {
+                    if let Err(e) = open_folder(&path) {
+                        self.error = Some(e.to_string());
+                    }
+                }
+            }
+        }
+    }
+
     fn main_content(&mut self, ui: &mut egui::Ui, root: &Path) {
+        self.domain_requests(ui);
+        if self.detail.is_some() {
+            self.detail_content(ui);
+            return;
+        }
         if self
             .projects
             .as_ref()
@@ -455,6 +603,7 @@ impl App {
             return;
         };
         let (mut retry, mut choose, mut open) = (false, false, false);
+        let mut opened = None;
         #[cfg(feature = "mcp")]
         show_agents(ui, &projects.agents, agents::now());
         ui.label(tr("root-label"));
@@ -480,9 +629,15 @@ impl App {
                     ui.label(tr("projects-empty"));
                 }
                 for name in names {
-                    ui.label(name);
+                    // The detail of the project opens by its name.
+                    if ui.link(name).clicked() {
+                        opened = Some(root.join(name));
+                    }
                 }
             }
+        }
+        if let Some(folder) = opened {
+            self.open_detail(folder);
         }
         if retry {
             self.projects = None;
@@ -535,8 +690,29 @@ impl App {
     }
 }
 
+/// The logo banner of the About window, decoded from `assets/banner.png`.
+fn banner_image() -> egui::ColorImage {
+    let decoder = png::Decoder::new(std::io::Cursor::new(include_bytes!("../assets/banner.png")));
+    let mut reader = decoder
+        .read_info()
+        .expect("assets/banner.png is checked by a test");
+    let mut buf = vec![0; reader.output_buffer_size().expect("banner fits in memory")];
+    let info = reader
+        .next_frame(&mut buf)
+        .expect("assets/banner.png is checked by a test");
+    assert_eq!(info.color_type, png::ColorType::Rgba, "banner must be RGBA");
+    buf.truncate(info.buffer_size());
+    egui::ColorImage::from_rgba_unmultiplied([info.width as usize, info.height as usize], &buf)
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn banner_decodes() {
+        let image = super::banner_image();
+        assert!(image.size[0] > image.size[1]);
+    }
     use super::*;
     use crate::update::UpdateStatus;
 
@@ -678,6 +854,58 @@ mod tests {
         };
         let app = App::new(&ctx, settings, Box::new(Fake(Running::Yes)));
         (ctx, app)
+    }
+
+    struct Asking(std::cell::RefCell<Vec<crate::domain_requests::Decision>>);
+
+    impl Backend for Asking {
+        fn update_status(&self) -> UpdateStatus {
+            UpdateStatus::default()
+        }
+        fn install_update(&self) {}
+        fn settings_changed(&self, _: &Settings) {}
+        fn closing(&self, _: &mut Settings) -> bool {
+            false
+        }
+        fn running(&self) -> Running {
+            Running::Yes
+        }
+        fn domain_requests(&self) -> Vec<crate::domain_requests::View> {
+            let permission = crate::domains::Permission::https("registry.npmjs.org").unwrap();
+            vec![crate::domain_requests::View {
+                folder: Path::new("/root/web").to_owned(),
+                permission,
+                reason: "npm install needs packages".to_owned(),
+            }]
+        }
+        fn decide_domain(&self, decision: crate::domain_requests::Decision) {
+            self.0.borrow_mut().push(decision);
+        }
+    }
+
+    #[test]
+    fn request_of_an_agent_shows_its_words_risks_and_the_set() {
+        let home = tempfile::tempdir().unwrap();
+        let ctx = egui::Context::default();
+        let settings = Settings {
+            root_dir: Some(home.path().to_path_buf()),
+            ..Settings::default()
+        };
+        let backend = Box::new(Asking(Default::default()));
+        let mut app = App::new(&ctx, settings, backend);
+        let texts = draw(&ctx, &mut app);
+        for key in [
+            tr("request-title"),
+            tr("request-allow"),
+            tr("request-deny"),
+            tr("request-risk-data"),
+            tr("request-risk-uploads"),
+            "npm install needs packages".to_owned(),
+            "registry.npmjs.org".to_owned(),
+            "web".to_owned(),
+        ] {
+            assert!(texts.contains(&key), "{key} is missing in {texts}");
+        }
     }
 
     #[test]

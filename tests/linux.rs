@@ -62,6 +62,7 @@ async fn commands_in_projects() {
         image,
         data: dir.path().join("data"),
         memory_mb: Box::new(|| Ok(512)),
+        gate: None,
     };
     let linux = Linux::new(config);
     assert!(matches!(linux.ready(), Err(NotReady::Starting)));
@@ -201,6 +202,7 @@ async fn agent_runs_a_command() {
         image,
         data: dir.path().join("data"),
         memory_mb: Box::new(|| Ok(512)),
+        gate: None,
     });
     let tools = Tools::new(
         Arc::new(move || Ok(root.clone())),
@@ -277,4 +279,182 @@ async fn agent_runs_a_command() {
     linux.stop(Duration::from_secs(4)).await;
     drop(tool);
     server.abort();
+}
+
+/// HTTP GET from this computer; `None` when the connection is refused.
+async fn get(port: u16, path: &str) -> Option<String> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .ok()?;
+    let request = format!("GET {path} HTTP/1.0\r\nHost: localhost\r\n\r\n");
+    stream.write_all(request.as_bytes()).await.ok()?;
+    let mut answer = Vec::new();
+    let read = stream.read_to_end(&mut answer);
+    tokio::time::timeout(Duration::from_secs(20), read)
+        .await
+        .ok()?
+        .ok()?;
+    Some(String::from_utf8_lossy(&answer).into_owned())
+}
+
+/// spec features/network/published-servers.md §Akceptační kritéria 2, 6, 7.
+#[tokio::test(flavor = "multi_thread")]
+async fn servers_are_published_on_this_computer() {
+    use naseapka_mcp_buddy::published::Published;
+
+    let Some(image) = std::env::var_os("BUDDY_VM").map(PathBuf::from) else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let linux = Linux::new(Config {
+        image,
+        data: dir.path().join("data"),
+        memory_mb: Box::new(|| Ok(512)),
+        gate: None,
+    });
+    let published = Published::new(linux.clone(), dir.path().join("state.yaml"));
+    let call = ready(&linux).await;
+    let project = |name: &str| {
+        let folder = dir.path().join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("who.txt"), name).unwrap();
+        Project {
+            fs: Arc::new(ProjectFs::open(&folder).unwrap()),
+            user: name.to_owned(),
+            folder,
+        }
+    };
+    let (web, api) = (project("web"), project("api"));
+
+    // 6: no server, no address.
+    let error = published.publish(&call, &web, 8000).await.unwrap_err();
+    assert!(error.contains("nothing listens on port 8000"), "{error}");
+
+    // 2, 7: the same port in two projects, one only on 127.0.0.1.
+    let wait = "for i in $(seq 40); do curl -sf http://127.0.0.1:8000/who.txt >/dev/null && exit; sleep 0.5; done; exit 1";
+    let mut ids = Vec::new();
+    for (p, bind) in [(&web, "127.0.0.1"), (&api, "0.0.0.0")] {
+        let server = format!("python3 -u -m http.server 8000 --bind {bind}");
+        ids.push(call.start(p, command(&server)).await.unwrap());
+        assert_eq!(run(&call, p, wait, 60).await.2, Some(0));
+    }
+    let a = published.publish(&call, &web, 8000).await.unwrap();
+    let b = published.publish(&call, &api, 8000).await.unwrap();
+    assert_ne!(a.port, b.port);
+    assert_eq!(published.publish(&call, &web, 8000).await.unwrap(), a);
+    assert!(
+        get(a.port, "/who.txt")
+            .await
+            .unwrap()
+            .ends_with("\r\n\r\nweb")
+    );
+    assert!(
+        get(b.port, "/who.txt")
+            .await
+            .unwrap()
+            .ends_with("\r\n\r\napi")
+    );
+
+    // Stopping the server ends the address; publishing again gives it back.
+    call.stop(&web, &ids[0]).await.unwrap();
+    let started = Instant::now();
+    while published.list().iter().any(|s| s.folder == web.folder) {
+        assert!(
+            started.elapsed() < Duration::from_secs(15),
+            "still published"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    assert!(get(a.port, "/").await.is_none());
+    call.start(&web, command("python3 -u -m http.server 8000"))
+        .await
+        .unwrap();
+    assert_eq!(run(&call, &web, wait, 60).await.2, Some(0));
+    assert_eq!(published.publish(&call, &web, 8000).await.unwrap(), a);
+
+    // Turning Linux off ends all of them.
+    drop(call);
+    linux.stop(Duration::from_secs(4)).await;
+    let started = Instant::now();
+    while !published.list().is_empty() {
+        assert!(
+            started.elapsed() < Duration::from_secs(15),
+            "still published"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    assert!(get(b.port, "/").await.is_none());
+}
+
+/// The way to the internet through the gate (spec features/network/domains.md
+/// §Akceptační kritéria 1, 5, 6, 11). Needs access to dl-cdn.alpinelinux.org.
+#[tokio::test(flavor = "multi_thread")]
+async fn projects_reach_only_allowed_addresses() {
+    use naseapka_mcp_buddy::domains::Reason;
+    use naseapka_mcp_buddy::gate::{Gate, World};
+
+    let Some(image) = std::env::var_os("BUDDY_VM").map(PathBuf::from) else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let gate = Arc::new(Gate::new(
+        dir.path().join("projects.yaml"),
+        dir.path().join("state.yaml"),
+        World::real(),
+    ));
+    let linux = Linux::new(Config {
+        image,
+        data: dir.path().join("data"),
+        memory_mb: Box::new(|| Ok(512)),
+        gate: Some(gate.clone()),
+    });
+    let call = ready(&linux).await;
+    let folder = dir.path().join("web");
+    std::fs::create_dir_all(&folder).unwrap();
+    let web = Project {
+        fs: Arc::new(ProjectFs::open(&folder).unwrap()),
+        user: "web".to_owned(),
+        folder: folder.clone(),
+    };
+    let started = Instant::now();
+    // 11: the default list, without any setting (`network/R17`).
+    let (out, err, code, _) = run(
+        &call,
+        &web,
+        "curl -sS -o /dev/null -w '%{http_code}' https://dl-cdn.alpinelinux.org/alpine/",
+        60,
+    )
+    .await;
+    assert_eq!((out.as_str(), code), ("200", Some(0)), "{err}");
+    // 1, 6: refused within a second, with the reason.
+    let begin = Instant::now();
+    let (_, _, code, _) = run(&call, &web, "curl -sS https://example.com/", 60).await;
+    assert_ne!(code, Some(0));
+    assert!(begin.elapsed() < Duration::from_secs(3));
+    let (out, _, _, _) = run(&call, &web, "curl -s http://example.com/", 60).await;
+    assert!(
+        out.contains("MCP Buddy blocked access to example.com (port 80, protocol http)"),
+        "{out}"
+    );
+    let (_, _, code, _) = run(&call, &web, "curl -sS https://no-such-name.invalid/", 60).await;
+    assert_eq!(code, Some(6), "a name that does not exist");
+    // UDP other than DNS goes nowhere.
+    let (_, _, code, _) = run(&call, &web, "echo x | nc -u -w1 192.0.2.1 9; true", 60).await;
+    assert_eq!(code, Some(0));
+    let blocked = gate.blocked_since(&folder, started);
+    let reasons: Vec<_> = blocked
+        .iter()
+        .map(|b| (b.domain.as_str(), b.port, b.reason))
+        .collect();
+    assert!(
+        reasons.contains(&("example.com", 443, Reason::NotAllowed)),
+        "{reasons:?}"
+    );
+    assert!(
+        reasons.contains(&("example.com", 80, Reason::NotAllowed)),
+        "{reasons:?}"
+    );
+    drop(call);
+    linux.stop(Duration::from_secs(4)).await;
 }

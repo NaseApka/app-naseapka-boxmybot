@@ -25,7 +25,39 @@ fn show_error(message: &str) {
     let _ = message;
 }
 
+/// Without a console a panic would leave no trace: append it to
+/// `crash.log` in the local data (`doc/operations.md`) and keep the default output.
+fn log_panics() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        default(info);
+        let Ok(dir) = naseapka_mcp_buddy::paths::dir(naseapka_mcp_buddy::paths::Kind::LocalData)
+        else {
+            return;
+        };
+        let backtrace = std::backtrace::Backtrace::force_capture();
+        let seconds = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or_default();
+        let line = format!(
+            "{seconds} {} {}: {info}\n{backtrace}\n",
+            naseapka_mcp_buddy::VERSION,
+            std::env::args().skip(1).collect::<Vec<_>>().join(" ")
+        );
+        let _ = std::fs::create_dir_all(&dir);
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("crash.log"))
+        {
+            let _ = std::io::Write::write_all(&mut file, line.as_bytes());
+        }
+    }));
+}
+
 fn main() -> ExitCode {
+    log_panics();
     // Errors before the settings are loaded speak the system language.
     i18n::apply(None);
     let action = cli::parse(std::env::args().skip(1));
@@ -212,7 +244,7 @@ fn background(open_window: bool) -> Result<(), String> {
             // The app starts its background work here and returns a function
             // that stops it; the core calls it when quitting.
             #[cfg(feature = "mcp")]
-            let (mcp, linux) = start_mcp()?;
+            let (mcp, linux, requests, published) = start_mcp()?;
             return background::system::run(primary, &settings, open_window, |core| {
                 let initialized = store::state_path()
                     .and_then(|path| autostart::initialize(&path, autostart::system::set));
@@ -224,6 +256,13 @@ fn background(open_window: bool) -> Result<(), String> {
                 promote_tray_icon();
                 #[cfg(feature = "mcp")]
                 core.serve_mcp(mcp.clone());
+                #[cfg(feature = "mcp")]
+                match (store::projects_path(), store::state_path()) {
+                    (Ok(projects), Ok(state)) => {
+                        core.serve_domain_requests(requests, published, projects, state)
+                    }
+                    (Err(e), _) | (_, Err(e)) => core.notify(&e),
+                }
                 Box::new(move || {
                     #[cfg(feature = "mcp")]
                     {
@@ -256,6 +295,8 @@ fn start_mcp() -> Result<
     (
         std::sync::Arc<naseapka_mcp_buddy::mcp::Host>,
         naseapka_mcp_buddy::linux::Linux,
+        std::sync::Arc<naseapka_mcp_buddy::domain_requests::DomainRequests>,
+        naseapka_mcp_buddy::published::Published,
     ),
     String,
 > {
@@ -277,9 +318,16 @@ fn start_mcp() -> Result<
             .map_err(|e| e.to_string())?
             .join("linux"),
         memory_mb: Box::new(|| Ok(settings::load()?.vm_memory_mb.mb())),
+        gate: Some(Arc::new(naseapka_mcp_buddy::gate::Gate::new(
+            store::projects_path()?,
+            store::state_path()?,
+            naseapka_mcp_buddy::gate::World::real(),
+        ))),
     });
     let tools = Tools::new(root, store::state_path()?, linux.clone());
-    Ok((Arc::new(Host::start(tools)?), linux))
+    let requests = tools.domain_requests();
+    let published = tools.published();
+    Ok((Arc::new(Host::start(tools)?), linux, requests, published))
 }
 
 #[cfg(core_process)]

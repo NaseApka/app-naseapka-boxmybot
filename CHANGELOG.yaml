@@ -1,3 +1,15 @@
+- type: vylepšení
+  title: Nové logo
+  text: MCP Buddy má nové logo s robotem. Uvidíte ho v liště, v nabídce Start i v instalátoru. Když agent čeká na vaše rozhodnutí, ikona v liště dostane přesýpací hodiny.
+- type: novinka
+  title: Detail projektu
+  text: Kliknutím na projekt v okně uvidíte jeho povolené adresy, sady GitHub a npm a zpřístupněné weby. Adresy přidáte nebo odeberete, web otevřete nebo vypnete. V pokročilém režimu (Nastavení) navíc protokoly, porty a zablokovaná spojení, která jde zaškrtnutím povolit.
+- type: novinka
+  title: Internet jen na povolené adresy
+  text: Příkazy v Linuxu se dostanou na internet, ale jen na adresy, které jste povolili; balíčky pro Python fungují hned. Když agent potřebuje další adresu, požádá o ni a vy ji v okně MCP Buddy povolíte, nebo zamítnete.
+- type: novinka
+  title: Web z Linuxu ve vašem prohlížeči
+  text: Agent zpřístupní web, který spustil v Linuxu, na adrese http://localhost s číslem, které projekt má natrvalo. Otevřete ho v prohlížeči nebo ho agent ukáže v náhledu; z jiných zařízení v síti vidět není.
 - type: novinka
   title: Aktualizace jedním potvrzením
   text: Appka si sama zjistí, že vyšla nová verze, a nabídne ji. Stačí potvrdit, nastavení a projekty zůstanou. Kontrolu jde vypnout v Nastavení.

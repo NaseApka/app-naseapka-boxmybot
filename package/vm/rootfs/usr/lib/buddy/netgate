@@ -1,0 +1,164 @@
+#!/usr/bin/python3 -I
+# netgate: the network gate of one project (spec features/network/domains.md
+# §Cesta do internetu). Runs as the user of the project in its network
+# namespace. nftables redirect every outgoing TCP connection here and DNS to
+# the DNS port. The gate checks nothing: it hands each connection to the core
+# through the tunnel of the project, which decides everything.
+#
+# To the core, one tunnel connection each:
+#   "C <name or address> <port>\n" and then the data of the connection,
+#   "D <name>\n", answered by "1\n" (the name exists) or "0\n".
+import asyncio
+import ipaddress
+import socket
+import struct
+
+GATE_PORT = 1080
+DNS_PORT = 1053
+CORE_PORT = 1081
+SO_ORIGINAL_DST = 80
+SYNTHETIC = ipaddress.ip_network("100.64.0.0/10")
+NAME_LIMIT = 253
+
+names = {}  # synthetic address -> name
+addresses = {}  # name -> synthetic address
+exists = {}  # name -> bool, answers of the core
+
+
+def synthetic(name):
+    if name not in addresses:
+        # 100.64.0.1 and up; 4 million names are more than a project resolves.
+        address = SYNTHETIC.network_address + 1 + len(addresses)
+        addresses[name] = address
+        names[address] = name
+    return addresses[name]
+
+
+async def ask_core(line):
+    reader, writer = await asyncio.open_connection("127.0.0.1", CORE_PORT)
+    writer.write(line.encode())
+    await writer.drain()
+    return reader, writer
+
+
+async def name_exists(name):
+    if name not in exists:
+        try:
+            reader, writer = await ask_core(f"D {name}\n")
+            answer = await asyncio.wait_for(reader.readline(), 30)
+            writer.close()
+        except (OSError, asyncio.TimeoutError):
+            return None  # the core is not there: SERVFAIL, try again
+        exists[name] = answer == b"1\n"
+    return exists[name]
+
+
+async def pipe(reader, writer):
+    try:
+        while data := await reader.read(65536):
+            writer.write(data)
+            await writer.drain()
+    except OSError:
+        pass
+    finally:
+        try:
+            writer.write_eof()
+        except OSError:
+            writer.close()
+
+
+async def connection(reader, writer):
+    sock = writer.get_extra_info("socket")
+    try:
+        raw = sock.getsockopt(socket.SOL_IP, SO_ORIGINAL_DST, 16)
+        port, packed = struct.unpack_from("!2xH4s", raw)
+        address = ipaddress.ip_address(packed)
+        target = names.get(address, str(address))
+        core_reader, core_writer = await ask_core(f"C {target} {port}\n")
+    except OSError:
+        writer.transport.abort()
+        return
+    await asyncio.gather(pipe(reader, core_writer), pipe(core_reader, writer))
+    writer.close()
+    core_writer.close()
+
+
+def parse_question(message):
+    """Name, type and the end of the question of a DNS query."""
+    at, labels = 12, []
+    while True:
+        length = message[at]
+        if length == 0:
+            at += 1
+            break
+        if length & 0xC0:
+            raise ValueError("compressed name in a question")
+        labels.append(message[at + 1 : at + 1 + length].decode("ascii"))
+        at += 1 + length
+    qtype = struct.unpack_from("!H", message, at)[0]
+    return ".".join(labels).lower(), qtype, at + 4
+
+
+async def answer(message):
+    ident, flags, count = struct.unpack_from("!HHH", message)
+    if count != 1:
+        return struct.pack("!HHHHHH", ident, 0x8184, 0, 0, 0, 0)  # NOTIMP
+    name, qtype, end = parse_question(message)
+    question = message[12:end]
+    rd = flags & 0x0100
+    if not name or len(name) > NAME_LIMIT:
+        found = False
+    else:
+        found = await name_exists(name)
+    if found is None:
+        rcode, records = 2, b""  # SERVFAIL
+    elif not found:
+        rcode, records = 3, b""  # NXDOMAIN
+    elif qtype == 1:  # A
+        address = synthetic(name).packed
+        rcode, records = 0, b"\xc0\x0c" + struct.pack("!HHIH", 1, 1, 5, 4) + address
+    else:  # AAAA and the rest: the name exists, no such record
+        rcode, records = 0, b""
+    header = struct.pack(
+        "!HHHHHH", ident, 0x8080 | rd | rcode, 1, 1 if records else 0, 0, 0
+    )
+    return header + question + records
+
+
+class Dns(asyncio.DatagramProtocol):
+    def connection_made(self, transport):
+        self.transport = transport
+
+    def datagram_received(self, data, addr):
+        asyncio.ensure_future(self.reply(data, addr))
+
+    async def reply(self, data, addr):
+        try:
+            self.transport.sendto(await answer(data), addr)
+        except (ValueError, IndexError, struct.error, UnicodeDecodeError):
+            pass
+
+
+async def dns_tcp(reader, writer):
+    try:
+        while True:
+            length = struct.unpack("!H", await reader.readexactly(2))[0]
+            reply = await answer(await reader.readexactly(length))
+            writer.write(struct.pack("!H", len(reply)) + reply)
+            await writer.drain()
+    except (asyncio.IncompleteReadError, OSError, ValueError, IndexError, struct.error):
+        pass
+    writer.close()
+
+
+async def main():
+    loop = asyncio.get_running_loop()
+    await loop.create_datagram_endpoint(Dns, local_addr=("127.0.0.1", DNS_PORT))
+    dns = await asyncio.start_server(dns_tcp, "127.0.0.1", DNS_PORT)
+    gate = await asyncio.start_server(connection, "127.0.0.1", GATE_PORT, backlog=256)
+    print("NETGATE-READY", flush=True)
+    async with gate, dns:
+        await asyncio.gather(gate.serve_forever(), dns.serve_forever())
+
+
+asyncio.run(main())

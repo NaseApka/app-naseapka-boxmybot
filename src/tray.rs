@@ -6,10 +6,12 @@ use crate::i18n::{tr, tr_args};
 
 /// Icon state shown in the tray. The app adds its own states and their
 /// icons in `assets/tray/<state>.png`; the skeleton ships `normal` and `error`.
+/// `Attention`: a request waits for the user (spec ui/R6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TrayState {
     #[default]
     Normal,
+    Attention,
     Error,
 }
 
@@ -18,6 +20,9 @@ impl TrayState {
     pub fn tooltip(self) -> String {
         match self {
             TrayState::Normal => crate::DISPLAY_NAME.to_owned(),
+            TrayState::Attention => {
+                tr_args("tray-attention", &[("app", crate::DISPLAY_NAME.into())])
+            }
             TrayState::Error => tr_args("tray-error", &[("app", crate::DISPLAY_NAME.into())]),
         }
     }
@@ -56,6 +61,7 @@ impl MenuCommand {
 fn icon_bytes(state: TrayState) -> &'static [u8] {
     match state {
         TrayState::Normal => include_bytes!("../assets/tray/normal.png"),
+        TrayState::Attention => include_bytes!("../assets/tray/attention.png"),
         TrayState::Error => include_bytes!("../assets/tray/error.png"),
     }
 }
@@ -359,6 +365,7 @@ mod tests {
         for bytes in [
             include_bytes!("../assets/tray/normal.png").as_slice(),
             include_bytes!("../assets/tray/error.png").as_slice(),
+            include_bytes!("../assets/tray/attention.png").as_slice(),
         ] {
             assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
         }

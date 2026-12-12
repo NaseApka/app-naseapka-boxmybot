@@ -1,5 +1,7 @@
 # MCP Buddy
 
+![MCP Buddy](doc/banner.png)
+
 Appka pro Windows 10 a 11, která agentovi (např. Claude nebo Codex) zpřístupní
 jen jednu vybranou složku a příkazy spouští v odděleném Linuxu. Je ve vývoji:
 co zatím umí a co ne, popisuje `doc/mcp-buddy/capabilities.md` v repozitáři.

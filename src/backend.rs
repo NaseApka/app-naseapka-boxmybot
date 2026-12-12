@@ -29,6 +29,18 @@ pub trait Backend {
     /// Quit the whole app from the window (Linux, where the desktop may not
     /// show the icon). Without the core the user just closes the window.
     fn quit_app(&self) {}
+    /// Requests of agents for a domain; only the core has them.
+    fn domain_requests(&self) -> Vec<crate::domain_requests::View> {
+        Vec::new()
+    }
+    fn decide_domain(&self, _decision: crate::domain_requests::Decision) {}
+    /// Servers of projects published on this computer.
+    fn published(&self) -> Vec<crate::ports::PublishedAddress> {
+        Vec::new()
+    }
+    /// A change of allowed addresses, carried out by the core.
+    fn change_network(&self, _folder: std::path::PathBuf, _change: crate::store::NetworkChange) {}
+    fn unpublish(&self, _folder: std::path::PathBuf, _linux_port: u16) {}
 }
 
 /// Everything in the window process.
@@ -111,6 +123,8 @@ mod link {
     struct Shared {
         update: UpdateStatus,
         running: Running,
+        requests: Vec<crate::domain_requests::View>,
+        published: Vec<crate::ports::PublishedAddress>,
     }
 
     /// Window side of the connection.
@@ -128,6 +142,8 @@ mod link {
             let shared = Arc::new(Mutex::new(Shared {
                 update: UpdateStatus::default(),
                 running: Running::Yes,
+                requests: Vec::new(),
+                published: Vec::new(),
             }));
             let (s, ctx) = (shared.clone(), ctx.clone());
             std::thread::spawn(move || {
@@ -137,6 +153,8 @@ mod link {
                     let mut finished = false;
                     match received {
                         Ok(Some(Message::Update(status))) => shared.update = status,
+                        Ok(Some(Message::DomainRequests(requests))) => shared.requests = requests,
+                        Ok(Some(Message::Published(list))) => shared.published = list,
                         Ok(Some(Message::Focus)) => {
                             drop(shared);
                             ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
@@ -204,6 +222,26 @@ mod link {
 
         fn quit_app(&self) {
             self.send(&Message::Shutdown);
+        }
+
+        fn domain_requests(&self) -> Vec<crate::domain_requests::View> {
+            self.shared.lock().unwrap().requests.clone()
+        }
+
+        fn decide_domain(&self, decision: crate::domain_requests::Decision) {
+            self.send(&Message::DecideDomain(decision));
+        }
+
+        fn published(&self) -> Vec<crate::ports::PublishedAddress> {
+            self.shared.lock().unwrap().published.clone()
+        }
+
+        fn change_network(&self, folder: std::path::PathBuf, change: crate::store::NetworkChange) {
+            self.send(&Message::ChangeNetwork { folder, change });
+        }
+
+        fn unpublish(&self, folder: std::path::PathBuf, linux_port: u16) {
+            self.send(&Message::Unpublish { folder, linux_port });
         }
     }
 }

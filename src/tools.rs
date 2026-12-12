@@ -20,11 +20,14 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::agents::{self, AgentClient};
+use crate::domain_requests::{self, DomainRequests};
+use crate::domains::{Permission, Protocol};
 use crate::file_tools::{self, FileContent, Lines, Listing, Truncation};
 use crate::linux::{Call, Captured, Command, Linux, NotReady, Project};
 use crate::output::{ANSWER_LIMIT, shorten};
 use crate::project_fs::ProjectFs;
 use crate::projects;
+use crate::published::Published;
 use crate::store::{self, State};
 
 /// Rules every agent gets when it connects (`mcp/R16`).
@@ -35,13 +38,18 @@ Paths are relative to the project folder; `~/project/...` means the same. Files 
 `~/tmp/...` can be read too. Nothing else can be reached by the file tools.
 run_command runs bash in an isolated Linux, in ~/project, as a user of this project. Only \
 ~/project belongs to the user and is permanent; the rest of the home may be deleted, ~/tmp is \
-for temporary files. Linux has Python, uv, git, ripgrep, jq and xmlstarlet. There is no \
-internet access from it in this version.
+for temporary files. Linux has Python, uv, git, ripgrep, jq and xmlstarlet. Linux reaches \
+only allowed addresses: by default PyPI and Alpine packages over https. A blocked connection \
+ends at once and run_command lists it in blocked_connections; ask the user with \
+request_domain (domain, protocol, port, reason) and retry after it is allowed. Never try to \
+get around the blocking.
 Put a Python environment in ~/venv (uv venv ~/venv), not in the project; its programs come \
 first in PATH.
 Writing many small files to ~/project is slow (tens of ms per file): keep packages and build \
 results in the home.
-Servers and other long commands: start_background_command.
+Servers and other long commands: start_background_command. To show a server to the user, \
+publish it with publish_server and give them the address; it works also for a server that \
+listens only on 127.0.0.1. Never open the user's browser yourself.
 The answer linux_starting is not an error: call the same tool again right away and keep \
 retrying for at least 2 minutes.
 Some files are read-only for you, because programs on the computer run commands by them: .claude, \
@@ -71,7 +79,11 @@ const HOME_FILE_LIMIT: usize = 20_000_000;
 const LINUX_OFF: &str = "no background command runs: Linux is turned off and has forgotten them";
 
 struct Shared {
+    /// `projects.yaml`: the one the gate reads, next to the state without it.
+    projects: PathBuf,
     linux: Linux,
+    published: Published,
+    requests: Arc<DomainRequests>,
     root: Root,
     state: PathBuf,
     /// Folders in use. Calls for one project share its value and with it the
@@ -244,6 +256,57 @@ pub struct CreateProject {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
 #[serde(deny_unknown_fields)]
+pub struct RequestDomain {
+    /// Project name from list_projects.
+    project: String,
+    /// Domain such as example.com; *.example.com only for https and http.
+    domain: String,
+    /// https, http, ssh (also SFTP), ftps, or tcp for any other TCP protocol.
+    protocol: String,
+    /// Port; by default 443 for https, 80 http, 22 ssh, 21 ftps. Required for tcp.
+    port: Option<u16>,
+    /// Why the project needs it, for the user; at most 500 characters.
+    reason: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct ListBlockedConnections {
+    /// Project name from list_projects.
+    project: String,
+}
+
+/// How long `list_blocked_connections` looks back (`network/R8`).
+const BLOCKED_WINDOW: u64 = 24 * 60 * 60;
+
+/// A blocked connection for the agent (spec features/network/domains.md
+/// §Zablokovaná spojení).
+fn blocked_json(
+    domain: &str,
+    port: u16,
+    protocol: Option<crate::domains::Protocol>,
+    reason: crate::domains::Reason,
+) -> serde_json::Value {
+    let mut entry = json!({
+        "domain": domain,
+        "port": port,
+        "protocol": protocol.map_or("unknown", |p| p.as_str()),
+        "reason": reason,
+        "explanation": reason.text(),
+    });
+    if !reason.can_request() {
+        entry["request_domain"] = "not possible".into();
+    }
+    entry
+}
+
+const BLOCKED_HINT: &str = "ask the user for a connection with request_domain(project, domain, protocol, port, reason); \
+    connections to the local network and to this computer cannot be requested";
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
 pub struct InitGit {
     /// Project name from list_projects.
     project: String,
@@ -259,6 +322,16 @@ pub struct RunCommand {
     command: String,
     /// Ends the command after this many seconds, 1 to 200; 120 when missing.
     timeout_seconds: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct PublishServer {
+    /// Project name from list_projects.
+    project: String,
+    /// Port the server listens on in Linux, on 127.0.0.1 or any address.
+    port: u16,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -382,6 +455,12 @@ impl Tools {
     pub fn new(root: Root, state: PathBuf, linux: Linux) -> Self {
         Self {
             shared: Arc::new(Shared {
+                published: Published::new(linux.clone(), state.clone()),
+                requests: Arc::default(),
+                projects: linux.gate().map_or_else(
+                    || state.with_file_name("projects.yaml"),
+                    |g| g.projects_path().to_owned(),
+                ),
                 linux,
                 root,
                 state,
@@ -390,6 +469,16 @@ impl Tools {
                 start_wait: START_WAIT,
             }),
         }
+    }
+
+    /// Servers published on this computer, for the window.
+    pub fn published(&self) -> Published {
+        self.shared.published.clone()
+    }
+
+    /// Requests for domains waiting for the user, for the window.
+    pub fn domain_requests(&self) -> Arc<DomainRequests> {
+        self.shared.requests.clone()
     }
 
     /// Writes the agent down for the window.
@@ -467,17 +556,30 @@ impl Tools {
                 "timeout_seconds must be 1 to {MAX_TIMEOUT}; use start_background_command for longer commands"
             ));
         }
+        let gate = self.shared.linux.gate();
         self.in_linux(input.project, async move |call, project| {
             let command = Command {
                 text: input.command,
                 secrets: Vec::new(),
             };
             let limit = Duration::from_secs(timeout);
+            let started = Instant::now();
             let done = call.run(&project, &command, limit, cancelled).await?;
             let mut about = json!({
                 "exit_code": done.exit_code,
                 "duration_seconds": (done.took.as_secs_f64() * 10.0).round() / 10.0,
             });
+            if let Some(gate) = &gate {
+                let blocked = gate.blocked_since(&project.folder, started);
+                if !blocked.is_empty() {
+                    let list: Vec<_> = blocked
+                        .iter()
+                        .map(|b| blocked_json(&b.domain, b.port, b.protocol, b.reason))
+                        .collect();
+                    about["blocked_connections"] = list.into();
+                    about["blocked_hint"] = BLOCKED_HINT.into();
+                }
+            }
             if done.timed_out {
                 about["timed_out"] = true.into();
                 about["hint"] = "the command was ended after the time limit; run long commands with start_background_command".into();
@@ -607,6 +709,101 @@ impl Tools {
     }
 
     #[tool(
+        description = "Asks the user to allow Linux of the project to connect to a domain with a protocol and port; only the user can allow it, in the MCP Buddy window. Waits up to 45 seconds. Returns allowed, denied, or pending: then tell the user to look at the MCP Buddy window and call again with the same arguments to get the decision. An allowed address stays allowed for the project.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn request_domain(&self, Parameters(input): Parameters<RequestDomain>) -> Answer {
+        let shared = self.shared.clone();
+        blocking(move || {
+            let Some(protocol) = Protocol::parse(&input.protocol) else {
+                return Err("protocol must be https, http, ssh, ftps or tcp".to_owned());
+            };
+            let permission = Permission::new(&input.domain, protocol, input.port)
+                .map_err(|e| e.to_string())?;
+            let reason = input.reason.trim();
+            if reason.is_empty() {
+                return Err("reason is required: say why the project needs it".to_owned());
+            }
+            if reason.chars().count() > domain_requests::REASON_LIMIT {
+                return Err(format!(
+                    "reason has more than {} characters",
+                    domain_requests::REASON_LIMIT
+                ));
+            }
+            let (folder, _, _) = shared.project(&input.project)?;
+            let config = store::ProjectsFile::open(shared.projects.clone()).get(&folder);
+            let allowed =
+                crate::domains::is_allowed(&permission, &config.allowed_domains, &config.allowed_sets);
+            let status = if allowed {
+                domain_requests::Answer::Allowed
+            } else {
+                shared
+                    .requests
+                    .ask(&folder, &permission, reason, domain_requests::WAIT)
+            };
+            let answer = match status {
+                domain_requests::Answer::Allowed => json!({ "status": "allowed" }),
+                domain_requests::Answer::Denied => json!({ "status": "denied" }),
+                domain_requests::Answer::Pending => json!({
+                    "status": "pending",
+                    "hint": "the user has not decided yet; tell them to look at the MCP Buddy window, \
+                             then call request_domain again with the same arguments",
+                }),
+            };
+            Ok(text(answer.to_string()))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Lists connections from Linux of the project that were blocked in the last 24 hours, with the domain (or address), port, recognized protocol and the reason. Blocking never asks the user; to allow one, call request_domain.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn list_blocked_connections(
+        &self,
+        Parameters(input): Parameters<ListBlockedConnections>,
+    ) -> Answer {
+        let shared = self.shared.clone();
+        blocking(move || {
+            let (folder, _, _) = shared.project(&input.project)?;
+            let state = State::load(&shared.state)?;
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            let list: Vec<_> = state
+                .project(&folder)
+                .map(|p| {
+                    p.blocked_connections
+                        .since(now.saturating_sub(BLOCKED_WINDOW))
+                        .map(|b| {
+                            let mut entry = blocked_json(&b.domain, b.port, b.protocol, b.reason);
+                            entry["count"] = b.count.into();
+                            entry["last_at"] = b.last_at.into();
+                            entry
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let mut answer = json!({ "blocked_connections": list });
+            if !list.is_empty() {
+                answer["hint"] = BLOCKED_HINT.into();
+            }
+            Ok(text(answer.to_string()))
+        })
+        .await
+    }
+
+    #[tool(
         description = "Starts a git repository with the branch main in the project folder, with a default .gitignore when there is none. Nothing is committed or sent anywhere. Returns created, or already_exists when the project has git; then nothing changes.",
         annotations(
             read_only_hint = false,
@@ -676,6 +873,33 @@ impl Tools {
         context: RequestContext<RoleServer>,
     ) -> Answer {
         self.run(input, context.ct.cancelled()).await
+    }
+
+    #[tool(
+        description = "Makes a server running in Linux in the project reachable on this computer and returns its address, http://localhost:<port>/, for the user's browser or the browser of your app. The address of a project stays the same; publishing the same port again returns it. It ends when the server stops or Linux turns off; publish again after a restart. Reachable only from this computer. Never opens a browser.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn publish_server(&self, Parameters(input): Parameters<PublishServer>) -> Answer {
+        let published = self.shared.published.clone();
+        self.in_linux(input.project, async move |call, project| {
+            let outcome = published.publish(&call, &project, input.port).await?;
+            let mut answer = json!({ "url": outcome.url(), "port": outcome.port });
+            if let Some(occupied) = outcome.occupied {
+                answer["temporary"] = true.into();
+                answer["note"] = format!(
+                    "port {occupied} of this project is used by another program on this computer, \
+                     so the address is temporary; publishing again after it is free returns {occupied}"
+                )
+                .into();
+            }
+            Ok(text(answer.to_string()))
+        })
+        .await
     }
 
     #[tool(
@@ -892,6 +1116,9 @@ mod tests {
             let shared = &self.shared;
             Self {
                 shared: Arc::new(Shared {
+                    published: shared.published.clone(),
+                    requests: shared.requests.clone(),
+                    projects: shared.projects.clone(),
                     linux: shared.linux.clone(),
                     root: shared.root.clone(),
                     state: shared.state.clone(),

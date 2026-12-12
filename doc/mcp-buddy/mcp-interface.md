@@ -252,14 +252,16 @@ Spustí příkaz v Linuxu ve složce `~/project` a počká na jeho konec.
 `{"duration_seconds": 0.9, "exit_code": 0}`, a zvlášť běžný výstup (`stdout`)
 a chybový výstup (`stderr`), pokud nejsou prázdné. Návratový kód jiný než 0
 znamená, že si stěžuje spuštěný program, ne appka. Když čas vyprší, odpověď má
-`"timed_out": true` a dosavadní výstup.
+`"timed_out": true` a dosavadní výstup. Zablokovala-li appka během příkazu
+nějaké spojení, odpověď má `blocked_connections` se stejnými údaji jako
+`list_blocked_connections` a radu, jak o adresu požádat.
 
 **Chyby:** `timeout_seconds must be 1 to 200 …`; dále společné chyby o projektu
 a o Linuxu.
 
 **Omezení:**
 
-- bez internetu, v této verzi není dostupná žádná adresa,
+- internet jen na povolené adresy (výchozí: balíčky pro Python a Alpine),
 - bez práv správce a bez možnosti na něco se během běhu zeptat,
 - po vypršení času skončí příkaz se vším, co spustil,
 - z dlouhého výstupu přijde začátek a konec; celý, nejvýš 10 MB, je v souboru
@@ -281,8 +283,8 @@ Spustí příkaz, který běží dál, i když agent dělá něco jiného.
 pozná až z jeho výstupu.
 
 **Omezení:** běží, dokud neskončí, agent ho nezastaví, nebo se nevypne Linux,
-například ukončením appky. Bez internetu. Web takto spuštěný vidí jen příkazy
-téhož projektu, ne váš prohlížeč.
+například ukončením appky. Bez internetu. Web takto spuštěný uvidíte ve svém
+prohlížeči až po `publish_server`.
 
 ## read_background_output
 
@@ -321,6 +323,77 @@ Zastaví příkaz na pozadí a všechno, co spustil.
 
 **Omezení:** zastaví jen příkaz téhož projektu.
 
+## request_domain
+
+Požádá uživatele o povolení adresy pro projekt. Povolit ji může jen člověk
+v okně appky.
+
+| Parametr | Typ | Povinný | Význam |
+|---|---|---|---|
+| `project` | text | ano | název projektu |
+| `domain` | text | ano | doména, například `registry.npmjs.org`; `*.example.com` jen u `https` a `http` |
+| `protocol` | text | ano | `https`, `http`, `ssh` (i SFTP), `ftps`, nebo `tcp` pro jiné spojení |
+| `port` | číslo | ne | port; výchozí 443 pro `https`, 80 `http`, 22 `ssh`, 21 `ftps`; u `tcp` povinný |
+| `reason` | text | ano | proč to projekt potřebuje, nejvýš 500 znaků; uživatel ho uvidí jako text agenta |
+
+**Vrací:** `{"status": "allowed"}`, `{"status": "denied"}`, nebo po 45
+sekundách bez rozhodnutí `{"status": "pending"}` s radou zavolat znovu se
+stejnými údaji. Už povolená adresa vrátí `allowed` hned, bez dotazu.
+
+**Chyby:** neplatná doména, hvězdička u jiného protokolu než `https` a `http`,
+`tcp` bez portu, chybějící nebo příliš dlouhý důvod; dále chyby o projektu.
+
+**Omezení:** okno ukáže projekt, adresu, protokol, port a důvod agenta.
+Patří-li adresa do sady (GitHub, npm), nabídne i povolení celé sady. Povolení
+platí pro projekt trvale, dokud ho neodeberete. Restart appky čekající žádost
+zruší. Adresu do místní sítě takto povolit nejde.
+
+## list_blocked_connections
+
+Vypíše spojení projektu, která appka za posledních 24 hodin zablokovala.
+
+| Parametr | Typ | Povinný | Význam |
+|---|---|---|---|
+| `project` | text | ano | název projektu |
+
+**Vrací:** seznam `blocked_connections` s doménou (nebo adresou), portem,
+rozpoznaným protokolem (`unknown`, když ho nešlo poznat), důvodem, jeho
+vysvětlením, počtem a časem posledního pokusu. Důvody: `not_allowed` (doména
+není povolená), `protocol_not_allowed` (povolená jen pro jiný protokol nebo
+port), `local_network`, `this_computer` a `address_without_name`. U posledních
+tří žádost nepomůže.
+
+**Chyby:** společné chyby o projektu.
+
+**Omezení:** zablokované spojení se nikdy na nic neptá; o povolení musí agent
+požádat sám přes `request_domain`.
+
+## publish_server
+
+Zpřístupní server, který v projektu běží v Linuxu, na tomto počítači. Vrátí
+adresu, kterou otevřete v prohlížeči, nebo ji agent otevře ve vestavěném
+prohlížeči své aplikace.
+
+| Parametr | Typ | Povinný | Význam |
+|---|---|---|---|
+| `project` | text | ano | název projektu |
+| `port` | číslo | ano | port, na kterém server v Linuxu poslouchá |
+
+**Vrací:** adresu a číslo portu na tomto počítači, například
+`{"port": 6020, "url": "http://localhost:6020/"}`. Je-li stálé číslo projektu
+zrovna obsazené jiným programem, adresa je dočasná a odpověď má
+`"temporary": true` s vysvětlením.
+
+**Chyby:** `nothing listens on port … in the project …` — na portu nic
+neposlouchá, server je potřeba nejdřív spustit. Dále společné chyby.
+
+**Omezení:** adresa je dostupná jen z tohoto počítače, ne z jiných zařízení
+v síti. Každý projekt má stálé číslo od 6020 výš, stejné i po restartu
+a aktualizaci appky; další souběžný server projektu dostane další číslo.
+Zpřístupnění skončí, když server přestane poslouchat nebo se Linux vypne; pak
+ho agent zpřístupní znovu a adresa bude stejná. Appka nikdy sama neotevře
+prohlížeč.
+
 ## init_git
 
 Založí v projektu git, aby šly ukládat verze souborů.
@@ -347,9 +420,6 @@ Agent je v této verzi v nabídce nemá. **Zatím nefunguje:**
 |---|---|
 | `get_environment` | přehled prostředí: cesty, verze Pythonu, povolené domény, běžící příkazy |
 | `install_package` | doinstalování programu do Linuxu |
-| `request_domain` | žádost o povolení adresy na internetu |
-| `list_blocked_domains` | přehled zablokovaných adres |
-| `publish_server` | otevření webu z Linuxu ve vašem prohlížeči |
 | `take_screenshot` | snímek stránky |
 | `get_page_status` | chyby na stránce |
 | `enable_backup` | záloha projektu na GitHub |
@@ -442,8 +512,11 @@ error: Request failed after 3 retries in 29.7s
 
 ### Žádost o přístup k internetu
 
-**Zatím nefunguje.** Agent si bude moci říct o konkrétní adresu a vy ji
-v okně povolíte, nebo zamítnete.
+Příkaz, který potřebuje nepovolenou adresu, skončí chybou a odpověď
+`run_command` má `blocked_connections` s doménou, portem, protokolem a důvodem.
+Agent pak zavolá `request_domain` s důvodem. V okně appky se nahoře objeví
+žádost s tlačítky Povolit a Zamítnout a přijde systémové upozornění. Po
+povolení agent příkaz zopakuje.
 
 ### Webový server na pozadí
 

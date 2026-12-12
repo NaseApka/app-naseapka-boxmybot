@@ -15,6 +15,7 @@ iproute2-minimal
 jq
 linux-virt
 musl-utils
+nftables
 openssh-server
 openssh-sftp-server
 python3

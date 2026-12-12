@@ -59,6 +59,7 @@ přihlášení se zruší vždy. Složka s projekty se nemaže nikdy.
 |---|---|
 | `settings.yaml`: složka pro projekty, vzhled a další volby | `%APPDATA%\naseapka\naseapka-mcp-buddy\config\` |
 | `state.yaml`: vnitřní stav appky na tomto počítači | `%LOCALAPPDATA%\naseapka\naseapka-mcp-buddy\data\` |
+| `crash.log`: záznam pádu appky (chyba a místo v kódu) pro diagnostiku; smí se smazat | `%LOCALAPPDATA%\naseapka\naseapka-mcp-buddy\data\` |
 | `linux\data.qcow2`: disk Linuxu s domovy projektů, roste podle potřeby až do 32 GB | `%LOCALAPPDATA%\naseapka\naseapka-mcp-buddy\data\` |
 | pomocné soubory běžící appky, jdou kdykoli vytvořit znovu | `%LOCALAPPDATA%\naseapka\naseapka-mcp-buddy\cache\` |
 | spouštění po přihlášení | registr, `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |

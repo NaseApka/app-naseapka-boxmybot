@@ -217,8 +217,42 @@ pub struct ProjectState {
     pub blocked_connections: BlockedList,
     /// Exceptions whose name came from the agent: `request_domain`, also
     /// when confirmed by the user, and a ticked blocked connection.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "permissions_or_patterns")]
     pub agent_originated_domains: Vec<Permission>,
+    /// Blocked domains of builds before the protocol and port existed; they
+    /// cannot be converted and are dropped on the next save.
+    #[serde(default, rename = "blocked_domains", skip_serializing)]
+    pub legacy_blocked_domains: Dropped,
+}
+
+/// A value of an obsolete key: read and forgotten.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Dropped;
+
+impl<'de> Deserialize<'de> for Dropped {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        serde::de::IgnoredAny::deserialize(d).map(|_| Self)
+    }
+}
+
+/// Reads exceptions written by builds before the protocol and port existed,
+/// when a bare pattern meant `https` on 443.
+fn permissions_or_patterns<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Vec<Permission>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Entry {
+        Pattern(String),
+        Permission(Permission),
+    }
+    Vec::<Entry>::deserialize(d)?
+        .into_iter()
+        .map(|e| match e {
+            Entry::Pattern(p) => Permission::https(&p).map_err(serde::de::Error::custom),
+            Entry::Permission(p) => Ok(p),
+        })
+        .collect()
 }
 
 /// Who chose the name of an exception (entities.md §DomainException).
@@ -243,6 +277,13 @@ pub struct State {
     pub autostart_initialized: bool,
     /// The tray icon was made visible in the taskbar once (`ui/R6`).
     pub tray_promoted: bool,
+}
+
+/// `projects.yaml` is with the settings the user may edit (`network/R6`).
+pub fn projects_path() -> Result<PathBuf, String> {
+    crate::paths::dir(crate::paths::Kind::Config)
+        .map(|dir| dir.join("projects.yaml"))
+        .map_err(|e| e.to_string())
 }
 
 /// `state.yaml` belongs to the Linux disks of this computer.
@@ -308,6 +349,7 @@ impl State {
                     linux_user: None,
                     ports: Vec::new(),
                     blocked_connections: BlockedList::default(),
+                    legacy_blocked_domains: Dropped,
                     agent_originated_domains: Vec::new(),
                 });
                 self.projects.len() - 1
@@ -531,6 +573,37 @@ pub fn remove_set(
 ) -> Result<(), String> {
     projects.update(project, |c| c.allowed_sets.retain(|s| s.id() != id))?;
     sync_domains(projects, state, project)
+}
+
+/// A change of allowed addresses made by the user in the project detail.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum NetworkChange {
+    /// Entered by the user.
+    Allow(Permission),
+    /// A blocked connection ticked: the name came from the agent.
+    AllowBlocked(Permission),
+    Remove(Permission),
+    /// Adds the set or accepts its newer version.
+    AddSet(String),
+    RemoveSet(String),
+}
+
+/// Applies a change from the window; the core is the only writer of `state`.
+pub fn apply_network_change(
+    projects: &Path,
+    state: &Path,
+    folder: &Path,
+    change: &NetworkChange,
+) -> Result<(), String> {
+    let mut file = ProjectsFile::open(projects.to_owned());
+    change_state(state, |s| match change {
+        NetworkChange::Allow(p) => allow_domain(&mut file, s, folder, p, Origin::User),
+        NetworkChange::AllowBlocked(p) => allow_domain(&mut file, s, folder, p, Origin::Agent),
+        NetworkChange::Remove(p) => remove_domain(&mut file, s, folder, p),
+        NetworkChange::AddSet(id) => allow_set(&mut file, s, folder, id),
+        NetworkChange::RemoveSet(id) => remove_set(&mut file, s, folder, id),
+    })
 }
 
 /// Drops origins of removed exceptions and blocked connections allowed
@@ -917,6 +990,83 @@ mod tests {
             f.state.missing(&f.dir.path().join("gone")),
             Err(ProjectError::RootUnavailable(_))
         ));
+    }
+
+    #[test]
+    fn state_of_an_earlier_build_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.yaml");
+        std::fs::write(
+            &path,
+            format!(
+                "projects:\n- project_id: x\n  path: {ROOT}/web\n  ports: []\n  \
+                 blocked_domains: [{{domain: evil.org, last_at: 1, count: 2}}]\n  \
+                 agent_originated_domains: [nas.home.cz]\n"
+            ),
+        )
+        .unwrap();
+        let state = State::load(&path).unwrap();
+        let web = state.project(&f("web")).unwrap();
+        assert_eq!(web.agent_originated_domains, vec![d("nas.home.cz")]);
+        assert!(web.blocked_connections.is_empty());
+        state.save(&path).unwrap();
+        assert!(
+            !std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("blocked_domains")
+        );
+    }
+
+    #[test]
+    fn changes_from_the_window_keep_the_origin() {
+        let dir = tempfile::tempdir().unwrap();
+        let (projects, state) = (
+            dir.path().join("projects.yaml"),
+            dir.path().join("state.yaml"),
+        );
+        let web = f("Web");
+        let nas = d("nas.home.cz");
+        apply_network_change(
+            &projects,
+            &state,
+            &web,
+            &NetworkChange::AllowBlocked(nas.clone()),
+        )
+        .unwrap();
+        let saved = State::load(&state).unwrap();
+        assert!(!local_network_allowed(&saved, &web, &nas));
+        apply_network_change(&projects, &state, &web, &NetworkChange::Allow(nas.clone())).unwrap();
+        assert!(local_network_allowed(
+            &State::load(&state).unwrap(),
+            &web,
+            &nas
+        ));
+        apply_network_change(
+            &projects,
+            &state,
+            &web,
+            &NetworkChange::AddSet("npm".into()),
+        )
+        .unwrap();
+        let file = ProjectsFile::open(projects.clone());
+        assert!(project_allows(&file, &web, "registry.npmjs.org"));
+        for change in [
+            NetworkChange::RemoveSet("npm".into()),
+            NetworkChange::Remove(nas),
+        ] {
+            apply_network_change(&projects, &state, &web, &change).unwrap();
+        }
+        let config = ProjectsFile::open(projects).get(&web);
+        assert!(config.allowed_domains.is_empty() && config.allowed_sets.is_empty());
+        assert!(
+            apply_network_change(
+                &dir.path().join("p2"),
+                &state,
+                &web,
+                &NetworkChange::AddSet("x".into())
+            )
+            .is_err()
+        );
     }
 
     #[test]

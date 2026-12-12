@@ -642,7 +642,7 @@ impl BlockedList {
         self.0.iter().filter(move |b| b.last_at >= since)
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = &BlockedConnection> {
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &BlockedConnection> {
         self.0.iter()
     }
 

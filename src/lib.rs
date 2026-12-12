@@ -18,6 +18,8 @@ pub mod desktop;
 pub mod domain_requests;
 pub mod domains;
 pub mod file_tools;
+#[cfg(feature = "vm")]
+pub mod gate;
 pub mod i18n;
 #[cfg(unix)]
 pub mod installation;
@@ -31,10 +33,13 @@ pub mod mcp;
 pub mod output;
 pub mod paths;
 pub mod ports;
+pub mod project_detail;
 pub mod project_fs;
 pub mod projects;
 pub mod protected;
 pub mod proxy_policy;
+#[cfg(feature = "vm")]
+pub mod published;
 pub mod root_choice;
 pub mod root_dir;
 pub mod secrets;
