@@ -9,14 +9,19 @@ s čím je potřeba počítat u toho, co funguje.
 - **Appka nerozlišuje programy pod vaším účtem.** K projektům se přes ni dostane
   každý program, který na počítači spustíte pod svým účtem. Programům, kterým
   nevěříte, to nedovolte tím, že je nebudete spouštět.
-- **Projekty od sebe v Linuxu odděluje jen uživatelský účet Linuxu.** Kdyby
-  příkaz využil chybu Linuxu a získal práva správce, viděl by všechny projekty
-  a jejich domovy. K ničemu dalšímu v počítači by se nedostal.
-- **Agent si může vybrat kterýkoli projekt.** Nejde mu povolit jen jeden. Co
-  nemá vidět, nenechávejte ve složce pro projekty.
+- **Povolené projekty od sebe v Linuxu odděluje jen uživatelský účet Linuxu.**
+  Kdyby příkaz využil chybu Linuxu a získal práva správce, viděl by všechny
+  povolené projekty a domovy všech projektů v Linuxu, i nepovolených. Projekty, které agentovi
+  povolené nemáte, Linux nedostane. K ničemu dalšímu v počítači by se nedostal.
+- **Appka soubory projektu před změnou nechrání.** Co agent přepíše nebo smaže,
+  nejde v MCP Buddy vrátit, pokud to není v historii gitu. Do projektu dávejte
+  kopie, ne jediné originály, a ukládejte práci do verzí.
 
 ## Počítač a instalace
 
+- **Windows 10 jen s rozšířenými bezpečnostními aktualizacemi (ESU)
+  a nejdéle do 12. 10. 2027.** Bez nich Windows 10 nedostávají opravy
+  zabezpečení.
 - **Verze pro Windows není podepsaná**, proto Windows při instalaci varuje.
   Postup je v [instalaci](installation.md#instalace).
 - **Instalátor nepozná dvoujádrový procesor se čtyřmi vlákny.** Takový počítač
@@ -65,5 +70,7 @@ s čím je potřeba počítat u toho, co funguje.
   Windows.** Agent je má po takové změně restartovat.
 - **Po vypnutí Linuxu se zapomenou příkazy na pozadí i jejich výstup.**
 - Nejdelší čekání na jeden příkaz je 200 sekund. Delší práce patří na pozadí.
-- Přejmenovaná složka projektu je pro appku nový projekt a v Linuxu začíná
-  s prázdným domovem.
+- Přejmenovanou nebo přesunutou složku appka do minuty pozná jako chybějící
+  a nabídne ji připojit k nové složce. Kdo to odmítne, má z přejmenované
+  složky nový projekt s prázdným domovem.
+- Soubory v `~/tmp` zmizí s vypnutím Linuxu, včetně celých výstupů příkazů.

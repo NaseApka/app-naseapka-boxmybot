@@ -539,6 +539,24 @@ mod system {
         }
     }
 
+    /// Runs `qemu-img` in `data` and returns what it prints.
+    pub fn qemu_img(tool: &Path, _: &Path, data: &Path, args: &[&str]) -> Result<String, String> {
+        let output = Command::new(tool)
+            .args(args)
+            .current_dir(data)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("{}: {e}", tool.display()))?;
+        if !output.status.success() {
+            return Err(format!(
+                "qemu-img {}: {}",
+                args[0],
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
     impl Drop for Process {
         fn drop(&mut self) {
             self.kill();
@@ -548,6 +566,55 @@ mod system {
 
 #[cfg(windows)]
 pub use system::delete_profile;
+
+/// Above this much free space in `data.qcow2` the file is rewritten after
+/// Linux is off (spec sandbox/R13).
+const COMPACT_ABOVE: u64 = 1 << 30;
+
+/// Rewrites `data.qcow2` without the space Linux has freed, when it saves
+/// more than 1 GB; returns how much it saved. A failure or an interruption
+/// leaves the original file. Only when Linux is off.
+pub fn compact(folder: &Path, data: &Path) -> Result<Option<u64>, String> {
+    let files = Files::new(folder);
+    let tool = files.emulator.with_file_name(if cfg!(windows) {
+        "qemu-img.exe"
+    } else {
+        "qemu-img"
+    });
+    let disk = data.join("data.qcow2");
+    if !tool.exists() || !disk.exists() {
+        return Ok(None);
+    }
+    let size = std::fs::metadata(&disk).map_err(|e| e.to_string())?.len();
+    let measured = system::qemu_img(
+        &tool,
+        folder,
+        data,
+        &["measure", "--output=json", "-O", "qcow2", "data.qcow2"],
+    )?;
+    let required = serde_json::from_str::<serde_json::Value>(&measured)
+        .ok()
+        .and_then(|v| v["required"].as_u64())
+        .ok_or_else(|| format!("qemu-img measure: {measured}"))?;
+    if size.saturating_sub(required) <= COMPACT_ABOVE {
+        return Ok(None);
+    }
+    let new = data.join("data.new.qcow2");
+    let _ = std::fs::remove_file(&new);
+    let converted = system::qemu_img(
+        &tool,
+        folder,
+        data,
+        &["convert", "-O", "qcow2", "data.qcow2", "data.new.qcow2"],
+    );
+    if let Err(e) = converted {
+        let _ = std::fs::remove_file(&new);
+        return Err(e);
+    }
+    let after = std::fs::metadata(&new).map_err(|e| e.to_string())?.len();
+    std::fs::rename(&new, &disk).map_err(|e| e.to_string())?;
+    Ok(Some(size.saturating_sub(after)))
+}
 
 #[cfg(windows)]
 mod system {
@@ -573,6 +640,51 @@ mod system {
         let profile = profile().map_err(|e| format!("AppContainer: {}", text(e)))?;
         let deleted = profile.delete();
         deleted.map_err(|e| format!("AppContainer: {}", text(e)))
+    }
+
+    /// Runs `qemu-img` in `data`, isolated like the emulator: it reads the
+    /// disk Linux wrote. Returns what it prints.
+    pub fn qemu_img(
+        tool: &Path,
+        folder: &Path,
+        data: &Path,
+        args: &[&str],
+    ) -> Result<String, String> {
+        let profile = profile().map_err(|e| format!("AppContainer: {}", text(e)))?;
+        let grant = |path: &Path, mask| {
+            let path = ResourcePath::Directory(path.to_owned());
+            grant_to_package(path, &profile.sid, mask).map_err(text)
+        };
+        grant(folder, AccessMask(AccessMask::FILE_GENERIC_READ.0 | 0x20))?;
+        grant(data, AccessMask::GENERIC_ALL)?;
+        let mut command = format!("\"{}\"", tool.display());
+        for arg in args {
+            command.push_str(&format!(" \"{arg}\""));
+        }
+        let container = profile.sid.as_string().to_owned();
+        let (child, mut output) = Isolated::start(&Program {
+            container: &container,
+            exe: tool,
+            command: &command,
+            folder: data,
+            variables: &environment(),
+        })
+        .map_err(|e| format!("qemu-img in AppContainer: {e}"))?;
+        let reader = std::thread::spawn(move || {
+            let mut text = Vec::new();
+            let _ = std::io::Read::read_to_end(&mut output, &mut text);
+            String::from_utf8_lossy(&text).into_owned()
+        });
+        // Converting a large disk takes minutes.
+        let code = child
+            .wait(Duration::from_secs(3600))?
+            .ok_or_else(|| "qemu-img still runs after an hour".to_owned())?;
+        drop(child);
+        let text = reader.join().unwrap_or_default();
+        if code != 0 {
+            return Err(format!("qemu-img {}: {}", args[0], text.trim()));
+        }
+        Ok(text)
     }
 
     type Environment = Vec<(OsString, OsString)>;

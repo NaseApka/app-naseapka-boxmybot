@@ -10,6 +10,7 @@ use eframe::egui;
 use crate::backend::Backend;
 use crate::domains::{self, DomainError, Permission, PermissionError, Protocol, Reason};
 use crate::i18n::{tr, tr_args};
+use crate::project_access::{self, ProjectGrant};
 use crate::settings::UiMode;
 use crate::store::{NetworkChange, ProjectConfig, ProjectState, ProjectsFile, State};
 
@@ -33,6 +34,12 @@ struct Read {
     /// Why `projects.yaml` is invalid; then the last valid content applies.
     file_error: Option<String>,
     state: Option<ProjectState>,
+    /// Grants of this project, valid or not yet dropped.
+    grants: Vec<ProjectGrant>,
+    /// The folder has `.git` (spec projects/R18).
+    has_git: bool,
+    /// Bytes of the home in Linux and when it was found out (`sandbox/R13`).
+    home_size: Option<(u64, u64)>,
 }
 
 /// What the user did; the caller carries it out.
@@ -43,6 +50,28 @@ pub enum Action {
     Unpublish(u16),
     OpenUrl(String),
     OpenFile(PathBuf),
+    RevokeGrant(String),
+}
+
+/// One allowed project with Odebrat; true when the user removed it.
+pub fn grant_row(ui: &mut egui::Ui, grant: &ProjectGrant, project: &str, now: u64) -> bool {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(tr_args(
+            "grant-line",
+            &[
+                ("project", project.into()),
+                ("client", grant.client_name.as_str().into()),
+                ("granted", project_access::ago(grant.granted_at, now).into()),
+                ("used", project_access::ago(grant.last_used_at, now).into()),
+                (
+                    "days",
+                    (grant.expires_at().saturating_sub(now).div_ceil(86_400)).into(),
+                ),
+            ],
+        ));
+        ui.button(tr("grant-revoke")).clicked()
+    })
+    .inner
 }
 
 /// Text for the user about a wrong address in the form.
@@ -87,11 +116,35 @@ impl ProjectDetail {
         if self.read.as_ref().is_none_or(|r| r.at.elapsed() >= REFRESH) {
             let file = ProjectsFile::open(self.projects.clone());
             let state = State::load(&self.state).ok();
+            let project = state
+                .as_ref()
+                .and_then(|s| s.project(&self.folder).cloned());
+            let now = project_access::now();
+            let grants = match (&state, &project) {
+                (Some(s), Some(p)) => s
+                    .project_grants
+                    .iter()
+                    .filter(|g| g.project_id == p.project_id && g.is_valid(now))
+                    .cloned()
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let home_size = project
+                .as_ref()
+                .and_then(|p| p.linux_user.clone())
+                .and_then(|user| {
+                    let sizes = crate::linux_sizes::linux_data()
+                        .and_then(|data| crate::linux_sizes::Sizes::load(&data))?;
+                    Some((*sizes.homes.get(&user)?, sizes.at))
+                });
             self.read = Some(Read {
                 at: Instant::now(),
                 config: file.get(&self.folder),
                 file_error: file.error().map(str::to_owned),
-                state: state.and_then(|s| s.project(&self.folder).cloned()),
+                state: project,
+                grants,
+                has_git: self.folder.join(".git").exists(),
+                home_size,
             });
         }
         self.read.as_ref().expect("read above")
@@ -110,7 +163,8 @@ impl ProjectDetail {
             .file_name()
             .unwrap_or_default()
             .to_string_lossy();
-        ui.heading(name.into_owned());
+        let name = name.into_owned();
+        ui.heading(&name);
         self.refresh();
         let read = self.read.take().expect("refreshed");
         if let Some(e) = &read.file_error {
@@ -119,26 +173,66 @@ impl ProjectDetail {
                 tr_args("detail-file-invalid", &[("reason", e.as_str().into())]),
             );
         }
-        self.published(ui, backend, &mut actions);
-        ui.separator();
-        self.exceptions(ui, &read, advanced, &mut actions);
-        ui.separator();
-        sets(ui, &read.config, &mut actions);
-        if advanced {
+        if !read.has_git {
+            ui.colored_label(ui.visuals().warn_fg_color, tr("detail-no-git"));
             ui.separator();
-            blocked(ui, &read, &mut actions);
         }
-        ui.separator();
-        egui::CollapsingHeader::new(tr("detail-default-list")).show(ui, |ui| {
-            for host in domains::DEFAULT_DOMAINS {
-                ui.label(host);
+        if let Some((size, at)) = read.home_size {
+            ui.label(tr_args(
+                "detail-home-size",
+                &[
+                    ("size", crate::linux_sizes::text(size).into()),
+                    (
+                        "when",
+                        project_access::ago(at, project_access::now()).into(),
+                    ),
+                ],
+            ));
+        }
+        // Each part is a card (spec ui.md §Dialogy a vzhled).
+        let card = |ui: &mut egui::Ui, add: &mut dyn FnMut(&mut egui::Ui)| {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                add(ui);
+            });
+            ui.add_space(6.0);
+        };
+        card(ui, &mut |ui| self.published(ui, backend, &mut actions));
+        card(ui, &mut |ui| {
+            self.exceptions(ui, &read, advanced, &mut actions);
+            ui.separator();
+            sets(ui, &read.config, &mut actions);
+            if advanced {
+                ui.separator();
+                blocked(ui, &read, &mut actions);
+            }
+            ui.separator();
+            egui::CollapsingHeader::new(tr("detail-default-list")).show(ui, |ui| {
+                for host in domains::DEFAULT_DOMAINS {
+                    ui.label(host);
+                }
+            });
+            if ui.button(tr("detail-open-file")).clicked() {
+                actions.push(Action::OpenFile(self.projects.clone()));
             }
         });
-        if ui.button(tr("detail-open-file")).clicked() {
-            actions.push(Action::OpenFile(self.projects.clone()));
-        }
+        card(ui, &mut |ui| {
+            ui.heading(tr("detail-grants"));
+            if read.grants.is_empty() {
+                ui.label(tr("detail-grants-empty"));
+            }
+            let now = project_access::now();
+            for grant in &read.grants {
+                if grant_row(ui, grant, &name, now) {
+                    actions.push(Action::RevokeGrant(grant.grant_id.clone()));
+                }
+            }
+        });
         self.read = Some(read);
-        if actions.iter().any(|a| matches!(a, Action::Change(_))) {
+        if actions
+            .iter()
+            .any(|a| matches!(a, Action::Change(_) | Action::RevokeGrant(_)))
+        {
             // Read again soon: the core has just changed the files.
             if let Some(read) = &mut self.read {
                 read.at = Instant::now() - REFRESH + Duration::from_millis(200);

@@ -83,11 +83,30 @@ update-replace-failed = novou verzi nejde nainstalovat, zůstává předchozí: 
 tray-open = Otevřít
 tray-quit = Ukončit
 tray-error = { $app } – něco nefunguje
+tray-stopped = { $app } – práce zastavena
+tray-stop-work = Zastavit práci
+tray-resume = Pokračovat
+stop-work = Zastavit práci
+resume-work = Pokračovat
+work-stopped = Práce je zastavená. Agenti nemohou nic dělat a Linux je vypnutý, dokud nestisknete Pokračovat.
+work-stopped-nothing = Žádný příkaz na pozadí neběžel.
+work-stopped-command = Přerušeno v projektu { $project }: { $command } (běželo { $minutes } min)
 tray-attention = { $app } – čeká na vás žádost
 notice-still-running = Appka běží dál v oznamovací oblasti. Ukončíte ji z nabídky ikony.
 notice-still-running-linux = Appka běží dál na pozadí. Ukončíte ji tlačítkem Ukončit v okně nebo z nabídky ikony, pokud ji plocha zobrazuje.
 window-quit = Ukončit
 notice-window-failed = Okno se nepodařilo otevřít.
+notice-project-request = Agent { $client } žádá o přístup k projektu { $project }. Povolíte ho, nebo zamítnete v okně MCP Buddy.
+project-request-open = Agent { $client } žádá o přístup k projektu { $project }
+project-request-create = Agent { $client } žádá o založení projektu { $project }
+grants = Povolené projekty
+grants-empty = Žádný agent zatím nemá povolený projekt. Agent o projekt požádá sám a vy ho povolíte tady v okně.
+grant-line = { $project } – { $client }, povoleno { $granted }, naposledy použito { $used }, vyprší za { $days ->
+    [one] { $days } den
+    [few] { $days } dny
+   *[other] { $days } dní
+}
+grant-revoke = Odebrat
 notice-domain-request = Agent v projektu { $project } žádá o přístup k adrese na internetu. Povolíte ho, nebo zamítnete v okně MCP Buddy.
 core-lost = Appka na pozadí přestala běžet.
 core-connection-failed = Spojení s appkou na pozadí selhalo: { $reason }
@@ -189,3 +208,44 @@ reason-protocol-not-allowed = doména je povolená jen pro jiný protokol nebo p
 reason-local-network = vede do místní sítě; povolit jde jen zadáním přesného jména
 reason-this-computer = adresa tohoto počítače není dostupná nikdy
 reason-address-without-name = spojení na adresu bez jména
+detail-no-git = Soubory tohoto projektu nejsou chráněné. Co agent přepíše nebo smaže, nejde v MCP Buddy vrátit. Do projektu dávejte kopie, ne jediné originály, a zapněte ukládání verzí.
+detail-grants = Povolení agentů
+detail-grants-empty = Žádný agent tento projekt povolený nemá.
+antivirus-blocked = Linux se nespustil: systém nepustil část MCP Buddy ({ $component }). Nejspíš ji zablokoval antivirus.
+antivirus-copy = Zkopírovat text pro AI
+antivirus-copied = Text je ve schránce. Vložte ho do Claude nebo jiného AI asistenta.
+antivirus-unknown = systém žádný nehlásí
+antivirus-sha-unknown = nepodařilo se zjistit, najdete ho v popisu vydání
+antivirus-ai-text =
+    Pomoz mi prosím s aplikací MCP Buddy od NašíApky. Systém nespustil jednu její součást, nejspíš ji zablokoval antivirus.
+
+    Součást: { $component }
+    Co systém hlásí: { $reason }
+    Antivirus: { $antivirus }
+    Složka aplikace: { $folder }
+    Verze aplikace: { $version }
+    Vydání na GitHubu: { $release }
+    Zveřejněný otisk SHA-256 souboru: { $sha }
+
+    Popiš mi krok za krokem:
+    1. Jak ověřím, že soubor na disku má přesně tento zveřejněný otisk SHA-256 (pokud soubor chybí, jak ho obnovím přeinstalováním).
+    2. Teprve když otisk sedí: jak v mém antiviru povolím jen složku aplikace MCP Buddy, nic dalšího.
+    3. Jak výrobci antiviru nahlásím planý poplach.
+    Antivirus nechci vypínat, prosím nevypínat ho ani dočasně.
+missing-title = Složka projektu nenalezena
+missing-text = Složka projektu { $project } zmizela. MCP Buddy nic nesmazal a práci agentů na projektu ukončil.
+missing-path = Původní umístění: { $path }
+missing-attach-new = Připojit k nové složce { $folder }
+missing-attach-other = Vybrat jinou složku…
+missing-no-free = V kořenovém adresáři není žádná složka bez vlastních dat.
+missing-deleted = Složku jsem smazal(a)
+missing-continue = Pokračovat
+missing-will-return = Vrátím složku na místo
+missing-later = Rozhodnout později
+missing-delete-confirm = Opravdu natrvalo smazat data projektu { $project }? Smažou se nastavení a povolení v MCP Buddy a domov a uživatel projektu v Linuxu. Záloha na GitHubu zůstane.
+missing-delete-yes = Ano, smazat data
+missing-delete-back = Zpět
+missing-row = { $project } – složka nenalezena
+missing-delete-data = Smazat data
+linux-disk-size = Disk Linuxu zabírá v počítači { $size } (zjištěno { $when }).
+detail-home-size = Místo v Linuxu: domov projektu zabírá { $size } (zjištěno { $when }).

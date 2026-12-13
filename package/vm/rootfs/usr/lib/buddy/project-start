@@ -3,12 +3,18 @@
 # only way out is the gate of the project; then SSH for this user only on
 # the port.
 set -e
+# A home made now is told to the core: the agent may have lost its
+# environment (projects/R17).
+[ -d "/home/$2" ] || echo created
 id "$2" >/dev/null 2>&1 || adduser -D -h "/home/$2" -s /bin/bash "$2"
 # An account without a password, not a locked one, or sshd refuses the key.
 sed -i "s/^$2:!/$2:*/" /etc/shadow
 mkdir -p "/home/$2/project" "/home/$2/tmp"
 chown "$2:$2" "/home/$2" "/home/$2/project" "/home/$2/tmp"
 chmod 700 "/home/$2"
+# ~/tmp lives in memory, never on the data disk (sandbox/R13).
+mountpoint -q "/home/$2/tmp" ||
+    mount -t tmpfs -o "size=1g,mode=700,uid=$(id -u "$2"),gid=$(id -g "$2")" tmp "/home/$2/tmp"
 # The user may divide its group; the limit is the whole project.
 mkdir -p "/run/cgroup/$2/main"
 chown "$2:$2" "/run/cgroup/$2" "/run/cgroup/$2/cgroup.procs" \

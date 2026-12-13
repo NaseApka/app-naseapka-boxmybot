@@ -6,22 +6,35 @@
   podsložky se stanou projekty. Složku jde později změnit.
 - V okně vypíše projekty a agenty, kteří se připojili, i s časem posledního
   připojení.
-- Připojenému agentovi dovolí v projektech číst, psát, upravovat a hledat
-  soubory a založit nový projekt.
+- Agent pracuje jen v projektech, které mu povolíte. O projekt (i o založení
+  nového) požádá sám a vy žádost v okně povolíte, nebo zamítnete. Povolení
+  vidíte v okně a kdykoli ho odeberete; po 7 dnech bez práce vyprší samo.
+- V povoleném projektu dovolí agentovi číst, psát, upravovat a hledat soubory.
+- Tlačítkem **Zastavit práci** v okně nebo v nabídce ikony okamžitě ukončíte
+  všechno, co agenti dělají, a vypnete Linux. Agenti pak nic nespustí, dokud
+  nestisknete **Pokračovat**.
 - Agentovi spouští příkazy v odděleném Linuxu. Je v něm Python, uv (správa
   prostředí Pythonu), git, curl, ripgrep, jq, xmlstarlet a běžné linuxové
   nástroje.
 - Spustí na požádání příkaz na pozadí, například webový server, a dovolí číst
   jeho výstup a zastavit ho.
 - Založí v projektu git, aby šly ukládat verze.
+- Když složka projektu zmizí (přejmenujete ji, přesunete nebo smažete), do
+  minuty otevře varování. Přejmenovanou složku rovnou nabídne: data, domov
+  v Linuxu i povolení agentů přejdou k ní. Můžete vybrat jinou složku, nebo
+  potvrdit, že jste složku smazali, a appka smaže i data projektu.
+- Ukazuje, kolik místa v počítači zabírá disk Linuxu a v detailu projektu jeho
+  domov. Místo uvolněné v Linuxu vrací počítači nejpozději po jeho vypnutí.
 - Běží dál jako ikona vedle hodin, i když okno zavřete.
 
 ## Na co se dá spolehnout
 
-- **Agent se přes appku dostane jen do vašich projektů.** Cesta mimo složku
-  projektu skončí chybou, i když vede přes odkaz na jinou složku.
+- **Agent se přes appku dostane jen do projektů, které mu povolíte.** Bez
+  povolení zjistí jen jejich názvy. Cesta mimo složku projektu skončí chybou,
+  i když vede přes odkaz na jinou složku.
 - **Příkazy běží odděleně.** Linux nemá síťovou kartu a soubory počítače vidí
-  jen ty, které mu appka podá: složky projektů, ve kterých agent právě pracuje.
+  jen ty, které mu appka podá: složky povolených projektů, ve kterých agent
+  právě pracuje.
   Nejde-li oddělení zajistit, Linux se nespustí.
 - **Příkazy se dostanou jen na povolené adresy.** Bez ptaní jen na balíčky pro
   Python a Alpine Linux. Každou další adresu povolujete vy, a to pro jeden

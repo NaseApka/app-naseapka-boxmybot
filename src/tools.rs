@@ -25,20 +25,27 @@ use crate::domains::{Permission, Protocol};
 use crate::file_tools::{self, FileContent, Lines, Listing, Truncation};
 use crate::linux::{Call, Captured, Command, Linux, NotReady, Project};
 use crate::output::{ANSWER_LIMIT, shorten};
+use crate::project_access;
 use crate::project_fs::ProjectFs;
-use crate::projects;
+use crate::project_requests::{self, ProjectRequests};
+use crate::projects::{self, ProjectError};
 use crate::published::Published;
 use crate::store::{self, State};
 
 /// Rules every agent gets when it connects (`mcp/R16`).
 const INSTRUCTIONS: &str = "\
-MCP Buddy gives you access to the user's projects. A project is a folder; start with \
-list_projects and pass its name as `project` in every call.
+MCP Buddy gives you access to the user's projects. A project is a folder. At the start of the \
+chat ask for the project with request_project (list_projects shows the names); the user allows \
+it in the MCP Buddy window and you get a token. Remember the token for each project separately \
+and pass it as `token` in every call. On project_access_required ask with request_project again.
+The answer user_stopped means the user stopped all work: do not retry, wait for the user.
 Paths are relative to the project folder; `~/project/...` means the same. Files under \
 `~/tmp/...` can be read too. Nothing else can be reached by the file tools.
 run_command runs bash in an isolated Linux, in ~/project, as a user of this project. Only \
 ~/project belongs to the user and is permanent; the rest of the home may be deleted, ~/tmp is \
-for temporary files. Linux has Python, uv, git, ripgrep, jq and xmlstarlet. Linux reaches \
+for temporary files (in memory, at most 1 GB, gone when Linux turns off). An answer with \
+home_recreated: true means the home was made again empty: set your environment (~/venv, \
+packages) up again. Linux has Python, uv, git, ripgrep, jq and xmlstarlet. Linux reaches \
 only allowed addresses: by default PyPI and Alpine packages over https. A blocked connection \
 ends at once and run_command lists it in blocked_connections; ask the user with \
 request_domain (domain, protocol, port, reason) and retry after it is allowed. Never try to \
@@ -84,6 +91,9 @@ struct Shared {
     linux: Linux,
     published: Published,
     requests: Arc<DomainRequests>,
+    project_requests: Arc<ProjectRequests>,
+    /// How long `request_project` waits for the user.
+    request_wait: Duration,
     root: Root,
     state: PathBuf,
     /// Folders in use. Calls for one project share its value and with it the
@@ -119,6 +129,9 @@ fn refused(reason: impl std::fmt::Display) -> Answer {
         reason.to_string(),
     )]))
 }
+
+/// Told with `home_recreated` (`projects/R17`, `mcp/R16`).
+const HOME_RECREATED_HINT: &str = "the home of this project in Linux was made again empty: installed packages, virtual environments and files outside ~/project are gone; set the environment up again";
 
 fn text(text: impl Into<String>) -> CallToolResult {
     CallToolResult::success(vec![ContentBlock::text(text)])
@@ -248,17 +261,25 @@ pub struct NoInput {}
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
 #[serde(deny_unknown_fields)]
-pub struct CreateProject {
-    /// Name of the new project folder.
+pub struct RequestProject {
+    /// Name of the project folder.
     name: String,
+    /// true to create a new project; it fails when the name exists.
+    #[serde(default)]
+    create: bool,
+    /// Template id for a new project (list_templates).
+    template: Option<String>,
+    /// Why you need the project, for the user; at most 500 characters.
+    #[serde(default)]
+    reason: String,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
 #[serde(deny_unknown_fields)]
 pub struct RequestDomain {
-    /// Project name from list_projects.
-    project: String,
+    /// Token of the project from request_project.
+    token: String,
     /// Domain such as example.com; *.example.com only for https and http.
     domain: String,
     /// https, http, ssh (also SFTP), ftps, or tcp for any other TCP protocol.
@@ -273,8 +294,8 @@ pub struct RequestDomain {
 #[schemars(crate = "rmcp::schemars")]
 #[serde(deny_unknown_fields)]
 pub struct ListBlockedConnections {
-    /// Project name from list_projects.
-    project: String,
+    /// Token of the project from request_project.
+    token: String,
 }
 
 /// How long `list_blocked_connections` looks back (`network/R8`).
@@ -308,16 +329,16 @@ const BLOCKED_HINT: &str = "ask the user for a connection with request_domain(pr
 #[schemars(crate = "rmcp::schemars")]
 #[serde(deny_unknown_fields)]
 pub struct InitGit {
-    /// Project name from list_projects.
-    project: String,
+    /// Token of the project from request_project.
+    token: String,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
 #[serde(deny_unknown_fields)]
 pub struct RunCommand {
-    /// Project name from list_projects.
-    project: String,
+    /// Token of the project from request_project.
+    token: String,
     /// Command for bash, run in ~/project.
     command: String,
     /// Ends the command after this many seconds, 1 to 200; 120 when missing.
@@ -328,8 +349,8 @@ pub struct RunCommand {
 #[schemars(crate = "rmcp::schemars")]
 #[serde(deny_unknown_fields)]
 pub struct PublishServer {
-    /// Project name from list_projects.
-    project: String,
+    /// Token of the project from request_project.
+    token: String,
     /// Port the server listens on in Linux, on 127.0.0.1 or any address.
     port: u16,
 }
@@ -338,8 +359,8 @@ pub struct PublishServer {
 #[schemars(crate = "rmcp::schemars")]
 #[serde(deny_unknown_fields)]
 pub struct StartBackgroundCommand {
-    /// Project name from list_projects.
-    project: String,
+    /// Token of the project from request_project.
+    token: String,
     /// Command for bash, run in ~/project.
     command: String,
 }
@@ -348,8 +369,8 @@ pub struct StartBackgroundCommand {
 #[schemars(crate = "rmcp::schemars")]
 #[serde(deny_unknown_fields)]
 pub struct ReadBackgroundOutput {
-    /// Project name from list_projects.
-    project: String,
+    /// Token of the project from request_project.
+    token: String,
     /// From start_background_command.
     command_id: String,
     /// Where to read from: next_offset of the previous answer; the beginning when missing.
@@ -361,8 +382,8 @@ pub struct ReadBackgroundOutput {
 #[schemars(crate = "rmcp::schemars")]
 #[serde(deny_unknown_fields)]
 pub struct StopBackgroundCommand {
-    /// Project name from list_projects.
-    project: String,
+    /// Token of the project from request_project.
+    token: String,
     /// From start_background_command.
     command_id: String,
 }
@@ -371,8 +392,8 @@ pub struct StopBackgroundCommand {
 #[schemars(crate = "rmcp::schemars")]
 #[serde(deny_unknown_fields)]
 pub struct ReadFile {
-    /// Project name from list_projects.
-    project: String,
+    /// Token of the project from request_project.
+    token: String,
     /// File, relative to the project folder, or ~/tmp/...
     path: String,
     /// First line to return, counted from 1.
@@ -387,8 +408,8 @@ pub struct ReadFile {
 #[schemars(crate = "rmcp::schemars")]
 #[serde(deny_unknown_fields)]
 pub struct WriteFile {
-    /// Project name from list_projects.
-    project: String,
+    /// Token of the project from request_project.
+    token: String,
     /// File, relative to the project folder.
     path: String,
     /// The whole new content.
@@ -399,8 +420,8 @@ pub struct WriteFile {
 #[schemars(crate = "rmcp::schemars")]
 #[serde(deny_unknown_fields)]
 pub struct EditFile {
-    /// Project name from list_projects.
-    project: String,
+    /// Token of the project from request_project.
+    token: String,
     /// File, relative to the project folder.
     path: String,
     /// Exact text that occurs in the file once.
@@ -413,8 +434,8 @@ pub struct EditFile {
 #[schemars(crate = "rmcp::schemars")]
 #[serde(deny_unknown_fields)]
 pub struct ListDirectory {
-    /// Project name from list_projects.
-    project: String,
+    /// Token of the project from request_project.
+    token: String,
     /// Folder, relative to the project folder; the project folder itself when missing.
     #[serde(default)]
     path: String,
@@ -424,8 +445,8 @@ pub struct ListDirectory {
 #[schemars(crate = "rmcp::schemars")]
 #[serde(deny_unknown_fields)]
 pub struct SearchText {
-    /// Project name from list_projects.
-    project: String,
+    /// Token of the project from request_project.
+    token: String,
     /// Text to find.
     pattern: String,
     /// The pattern is a regular expression.
@@ -442,8 +463,8 @@ pub struct SearchText {
 #[schemars(crate = "rmcp::schemars")]
 #[serde(deny_unknown_fields)]
 pub struct FindFiles {
-    /// Project name from list_projects.
-    project: String,
+    /// Token of the project from request_project.
+    token: String,
     /// Pattern of the path, such as **/*.html.
     pattern: String,
     /// Search only in this folder, relative to the project folder.
@@ -457,6 +478,8 @@ impl Tools {
             shared: Arc::new(Shared {
                 published: Published::new(linux.clone(), state.clone()),
                 requests: Arc::default(),
+                project_requests: Arc::default(),
+                request_wait: project_requests::WAIT,
                 projects: linux.gate().map_or_else(
                     || state.with_file_name("projects.yaml"),
                     |g| g.projects_path().to_owned(),
@@ -474,6 +497,11 @@ impl Tools {
     /// Servers published on this computer, for the window.
     pub fn published(&self) -> Published {
         self.shared.published.clone()
+    }
+
+    /// Requests for projects waiting for the user, for the window.
+    pub fn project_requests(&self) -> Arc<ProjectRequests> {
+        self.shared.project_requests.clone()
     }
 
     /// Requests for domains waiting for the user, for the window.
@@ -546,7 +574,73 @@ impl Tools {
                 Err(why) => return not_ready(why),
             }
         };
-        work(call, project).await.or_else(refused)
+        let folder = project.folder.clone();
+        let result = work(call, project).await;
+        let made = self
+            .shared
+            .linux
+            .current()
+            .and_then(|call| call.take_home_made(&folder));
+        let recreated = self.note_home(folder, made).await;
+        let mut result = result.or_else(refused)?;
+        if recreated {
+            result.content.push(ContentBlock::text(
+                json!({"home_recreated": true, "hint": HOME_RECREATED_HINT}).to_string(),
+            ));
+        }
+        Ok(result)
+    }
+
+    /// Writes down that Linux made the home, and whether it was made again
+    /// empty (`projects/R17`); returns whether the agent should be told.
+    async fn note_home(&self, folder: PathBuf, made: Option<bool>) -> bool {
+        let state = self.shared.state.clone();
+        let noted = tokio::task::spawn_blocking(move || {
+            if made.is_none() {
+                // Nothing new: only read, the file is not written on every call.
+                let state = State::load(&state)?;
+                return Ok(state.project(&folder).is_some_and(|p| p.home_recreated));
+            }
+            let mut recreated = false;
+            store::change_state(&state, |s| {
+                let project = s.project_mut(&folder)?;
+                if let Some(created) = made {
+                    if created && project.home_made {
+                        project.home_recreated = true;
+                    }
+                    project.home_made = true;
+                }
+                recreated = project.home_recreated;
+                Ok(())
+            })
+            .map(|()| recreated)
+        })
+        .await;
+        match noted {
+            Ok(Ok(recreated)) => recreated,
+            Ok(Err(e)) => {
+                eprintln!("state.yaml: {e}");
+                false
+            }
+            Err(e) => {
+                eprintln!("state.yaml: {e}");
+                false
+            }
+        }
+    }
+
+    /// The agent has its environment again after the first successful command.
+    async fn home_ready(&self, folder: PathBuf) {
+        let state = self.shared.state.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            store::change_state(&state, |s| {
+                if let Some(p) = s.projects.iter_mut().find(|p| p.path == folder) {
+                    p.home_recreated = false;
+                }
+                Ok(())
+            })
+        })
+        .await;
     }
 
     async fn run(&self, input: RunCommand, cancelled: impl Future<Output = ()>) -> Answer {
@@ -557,14 +651,20 @@ impl Tools {
             ));
         }
         let gate = self.shared.linux.gate();
-        self.in_linux(input.project, async move |call, project| {
+        let succeeded: Arc<Mutex<Option<PathBuf>>> = Arc::default();
+        let tell = succeeded.clone();
+        let answer = self.in_linux(input.token, async move |call, project| {
             let command = Command {
                 text: input.command,
                 secrets: Vec::new(),
             };
+            let folder = project.folder.clone();
             let limit = Duration::from_secs(timeout);
             let started = Instant::now();
             let done = call.run(&project, &command, limit, cancelled).await?;
+            if done.exit_code == Some(0) && !done.timed_out {
+                *tell.lock().unwrap() = Some(folder);
+            }
             let mut about = json!({
                 "exit_code": done.exit_code,
                 "duration_seconds": (done.took.as_secs_f64() * 10.0).round() / 10.0,
@@ -603,7 +703,12 @@ impl Tools {
             content.insert(0, ContentBlock::text(about.to_string()));
             Ok(CallToolResult::success(content))
         })
-        .await
+        .await;
+        let ready = succeeded.lock().unwrap().take();
+        if let Some(folder) = ready {
+            self.home_ready(folder).await;
+        }
+        answer
     }
 
     /// Runs `work` with the folder of the project and the checked path.
@@ -647,16 +752,134 @@ async fn save(call: &Call, project: &Project, name: &str, output: &Captured) -> 
 
 type Found = (PathBuf, Arc<ProjectFs>, Option<String>);
 
+/// Name of the agent's client, as it introduced itself.
+fn client_name(context: &RequestContext<RoleServer>) -> String {
+    context
+        .peer
+        .peer_info()
+        .map(|info| info.client_info.name.clone())
+        .or_else(|| context.meta.client_info().map(|c| c.name))
+        .unwrap_or_else(|| "unknown agent".to_owned())
+}
+
 impl Shared {
-    fn project(&self, name: &str) -> Result<Found, String> {
+    fn list_projects(&self, client: &str) -> Result<CallToolResult, String> {
         let root = (self.root)()?;
-        let state = State::load(&self.state).unwrap_or_else(|e| {
-            // Only the Linux name of the project comes from here.
-            eprintln!("mcp: {e}");
-            State::default()
-        });
-        let (_, folder) = state.find_project(&root, name).map_err(|e| e.to_string())?;
-        let user = state.project(&folder).and_then(|p| p.linux_user.clone());
+        let names = projects::list(&root).map_err(|e| e.to_string())?;
+        if names.is_empty() {
+            return Ok(text(
+                "There is no project yet; ask for a new one with request_project and create: true.",
+            ));
+        }
+        let state = State::load(&self.state)?;
+        let list: Vec<_> = names
+            .iter()
+            .map(|name| {
+                let access = state.is_granted_to(&root.join(name), client);
+                json!({ "name": name, "access": access })
+            })
+            .collect();
+        Ok(text(json!({ "projects": list }).to_string()))
+    }
+
+    /// The user pressed Zastavit práci (`ui/R14`).
+    fn stopped(&self) -> Result<bool, String> {
+        Ok(State::load(&self.state)?.work_stopped.is_some())
+    }
+
+    fn request_project(
+        &self,
+        client: &str,
+        input: RequestProject,
+    ) -> Result<CallToolResult, String> {
+        if self.stopped()? {
+            return Err(project_access::USER_STOPPED.to_owned());
+        }
+        if input.template.is_some() {
+            return Err("project templates are not available in this version; create the project without template".to_owned());
+        }
+        if input.reason.chars().count() > project_requests::REASON_LIMIT {
+            return Err(format!(
+                "reason is longer than {} characters",
+                project_requests::REASON_LIMIT
+            ));
+        }
+        let root = (self.root)()?;
+        let folder = if input.create {
+            if let Some(problem) = projects::name_problem(&input.name) {
+                return Err(ProjectError::InvalidName(problem).to_string());
+            }
+            match projects::find(&root, &input.name) {
+                Ok(_) => {
+                    return Err(format!(
+                        "project \"{}\" already exists; ask for it without create",
+                        input.name
+                    ));
+                }
+                Err(ProjectError::Unknown(_)) => root.join(&input.name),
+                Err(e) => return Err(e.to_string()),
+            }
+        } else {
+            let state = State::load(&self.state)?;
+            state
+                .find_project(&root, &input.name)
+                .map_err(|e| format!("{e}; see list_projects"))?
+                .1
+        };
+        let answer = self.project_requests.ask(
+            client,
+            &folder,
+            input.create,
+            None,
+            input.reason.trim(),
+            self.request_wait,
+        );
+        let name = folder
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        Ok(text(match answer {
+            project_requests::Answer::Granted(token) => json!({
+                "status": "granted",
+                "project": name,
+                "token": token,
+                "how_to_use": "pass this token as `token` in every call for this project; keep a separate token for each project",
+            }),
+            project_requests::Answer::Denied => json!({
+                "status": "denied",
+                "project": name,
+                "hint": "the user did not allow the project; do not ask again now",
+            }),
+            project_requests::Answer::Pending(id) => json!({
+                "status": "pending",
+                "request_id": id,
+                "hint": "tell the user to decide in the MCP Buddy window, then call request_project again with the same arguments",
+            }),
+        }.to_string()))
+    }
+
+    /// The project of a valid token (`mcp/R22`).
+    fn project(&self, token: &str) -> Result<Found, String> {
+        let now = crate::agents::now();
+        let (folder, user) = store::change_state(&self.state, |state| {
+            let (folder, _) = state.use_token(token, now);
+            let user = folder
+                .as_deref()
+                .and_then(|f| state.project(f))
+                .and_then(|p| p.linux_user.clone());
+            Ok((folder, user))
+        })?;
+        if self.stopped()? {
+            return Err(project_access::USER_STOPPED.to_owned());
+        }
+        let folder = folder.ok_or(project_access::ACCESS_REQUIRED)?;
+        if !folder.is_dir() {
+            let name = folder.file_name().unwrap_or_default().to_string_lossy();
+            return Err(format!(
+                "the folder of project {name} was not found; the user can attach it to another folder in the MCP Buddy window"
+            ));
+        }
         let mut open = self.open.lock().expect("projects lock");
         open.retain(|_, fs| fs.strong_count() > 0);
         if let Some(fs) = open.get(&folder).and_then(Weak::upgrade) {
@@ -673,39 +896,36 @@ impl Shared {
 #[tool_router]
 impl Tools {
     #[tool(
-        description = "Lists the names of all projects, one per line.",
+        description = "Lists the names of all projects and whether you have access to each. Work in a project needs its token: ask for it with request_project.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
-    async fn list_projects(&self, Parameters(NoInput {}): Parameters<NoInput>) -> Answer {
+    async fn list_projects(
+        &self,
+        Parameters(NoInput {}): Parameters<NoInput>,
+        context: RequestContext<RoleServer>,
+    ) -> Answer {
         let shared = self.shared.clone();
-        blocking(move || {
-            let names = projects::list(&(shared.root)()?).map_err(|e| e.to_string())?;
-            let names = match names.as_slice() {
-                [] => "There is no project yet; create one with create_project.".to_owned(),
-                names => names.join("\n"),
-            };
-            Ok(text(names))
-        })
-        .await
+        let client = client_name(&context);
+        blocking(move || shared.list_projects(&client)).await
     }
 
     #[tool(
-        description = "Creates a new empty project folder. Fails when the project already exists.",
+        description = "Asks the user for access to a project, or with create: true to create a new one. Call it at the start of the chat. The user decides in the MCP Buddy window; the call waits up to 60 seconds. Returns granted with a token: remember the token for this project and pass it as `token` in every call. Returns denied, or pending: then tell the user to look at the MCP Buddy window and call again with the same arguments.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
-            idempotent_hint = false,
+            idempotent_hint = true,
             open_world_hint = false
         )
     )]
-    async fn create_project(&self, Parameters(input): Parameters<CreateProject>) -> Answer {
+    async fn request_project(
+        &self,
+        Parameters(input): Parameters<RequestProject>,
+        context: RequestContext<RoleServer>,
+    ) -> Answer {
         let shared = self.shared.clone();
-        blocking(move || {
-            projects::create(&(shared.root)()?, &input.name).map_err(|e| e.to_string())?;
-            let done = format!("Created project \"{}\".", input.name);
-            Ok(text(done))
-        })
-        .await
+        let client = client_name(&context);
+        blocking(move || shared.request_project(&client, input)).await
     }
 
     #[tool(
@@ -735,7 +955,7 @@ impl Tools {
                     domain_requests::REASON_LIMIT
                 ));
             }
-            let (folder, _, _) = shared.project(&input.project)?;
+            let (folder, _, _) = shared.project(&input.token)?;
             let config = store::ProjectsFile::open(shared.projects.clone()).get(&folder);
             let allowed =
                 crate::domains::is_allowed(&permission, &config.allowed_domains, &config.allowed_sets);
@@ -775,7 +995,7 @@ impl Tools {
     ) -> Answer {
         let shared = self.shared.clone();
         blocking(move || {
-            let (folder, _, _) = shared.project(&input.project)?;
+            let (folder, _, _) = shared.project(&input.token)?;
             let state = State::load(&shared.state)?;
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -813,7 +1033,7 @@ impl Tools {
         )
     )]
     async fn init_git(&self, Parameters(input): Parameters<InitGit>) -> Answer {
-        self.in_project(input.project, String::new(), |fs, _| {
+        self.in_project(input.token, String::new(), |fs, _| {
             Ok(text(if fs.init_git()? {
                 "created"
             } else {
@@ -837,7 +1057,7 @@ impl Tools {
             }
         };
         let user = {
-            let (shared, project) = (self.shared.clone(), input.project.clone());
+            let (shared, project) = (self.shared.clone(), input.token.clone());
             let find = move || shared.project(&project).map(|(_, _, user)| user);
             tokio::task::spawn_blocking(find).await
         };
@@ -845,14 +1065,14 @@ impl Tools {
         let user = user.ok().and_then(Result::ok).flatten();
         if let Some(path) = in_tmp(&input.path, user.as_deref()) {
             return self
-                .in_linux(input.project, async move |call, project| {
+                .in_linux(input.token, async move |call, project| {
                     let bytes = call.read_home(&project, &path, HOME_FILE_LIMIT).await?;
                     let content = file_tools::content(bytes, lines).map_err(|e| e.to_string())?;
                     Ok(file(content))
                 })
                 .await;
         }
-        self.in_project(input.project, input.path, move |fs, path| {
+        self.in_project(input.token, input.path, move |fs, path| {
             Ok(file(file_tools::read_file(fs, path, lines)?))
         })
         .await
@@ -886,7 +1106,7 @@ impl Tools {
     )]
     async fn publish_server(&self, Parameters(input): Parameters<PublishServer>) -> Answer {
         let published = self.shared.published.clone();
-        self.in_linux(input.project, async move |call, project| {
+        self.in_linux(input.token, async move |call, project| {
             let outcome = published.publish(&call, &project, input.port).await?;
             let mut answer = json!({ "url": outcome.url(), "port": outcome.port });
             if let Some(occupied) = outcome.occupied {
@@ -915,7 +1135,7 @@ impl Tools {
         &self,
         Parameters(input): Parameters<StartBackgroundCommand>,
     ) -> Answer {
-        self.in_linux(input.project, async move |call, project| {
+        self.in_linux(input.token, async move |call, project| {
             let command = Command {
                 text: input.command,
                 secrets: Vec::new(),
@@ -937,7 +1157,7 @@ impl Tools {
         if !self.shared.linux.is_on() {
             return refused(LINUX_OFF);
         }
-        self.in_linux(input.project, async move |call, project| {
+        self.in_linux(input.token, async move |call, project| {
             let report = call.read(&project, &input.command_id, input.offset, OUTPUT_LIMIT)?;
             let part = report.part;
             let mut about = json!({
@@ -981,7 +1201,7 @@ impl Tools {
         if !self.shared.linux.is_on() {
             return refused(LINUX_OFF);
         }
-        self.in_linux(input.project, async move |call, project| {
+        self.in_linux(input.token, async move |call, project| {
             call.stop(&project, &input.command_id).await?;
             Ok(text("Stopped."))
         })
@@ -998,7 +1218,7 @@ impl Tools {
         )
     )]
     async fn write_file(&self, Parameters(input): Parameters<WriteFile>) -> Answer {
-        self.in_project(input.project, input.path, move |fs, path| {
+        self.in_project(input.token, input.path, move |fs, path| {
             fs.write(path, input.content.as_bytes())?;
             let done = format!("Written {} bytes.", input.content.len());
             Ok(text(done))
@@ -1016,7 +1236,7 @@ impl Tools {
         )
     )]
     async fn edit_file(&self, Parameters(input): Parameters<EditFile>) -> Answer {
-        self.in_project(input.project, input.path, move |fs, path| {
+        self.in_project(input.token, input.path, move |fs, path| {
             file_tools::edit_file(fs, path, &input.old_text, &input.new_text)?;
             Ok(text("Edited."))
         })
@@ -1028,7 +1248,7 @@ impl Tools {
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn list_directory(&self, Parameters(input): Parameters<ListDirectory>) -> Answer {
-        self.in_project(input.project, input.path, |fs, path| {
+        self.in_project(input.token, input.path, |fs, path| {
             Ok(listing(file_tools::list_directory(fs, path)?))
         })
         .await
@@ -1039,7 +1259,7 @@ impl Tools {
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn search_text(&self, Parameters(input): Parameters<SearchText>) -> Answer {
-        self.in_project(input.project, input.path, move |fs, path| {
+        self.in_project(input.token, input.path, move |fs, path| {
             let found = file_tools::search_text(
                 fs,
                 &input.pattern,
@@ -1057,7 +1277,7 @@ impl Tools {
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn find_files(&self, Parameters(input): Parameters<FindFiles>) -> Answer {
-        self.in_project(input.project, input.path, move |fs, path| {
+        self.in_project(input.token, input.path, move |fs, path| {
             Ok(listing(file_tools::find_files(fs, &input.pattern, path)?))
         })
         .await
@@ -1110,6 +1330,22 @@ impl ServerHandler for Tools {
 mod tests {
     use super::*;
 
+    fn clone_shared(shared: &Shared) -> Shared {
+        Shared {
+            published: shared.published.clone(),
+            requests: shared.requests.clone(),
+            project_requests: shared.project_requests.clone(),
+            request_wait: shared.request_wait,
+            projects: shared.projects.clone(),
+            linux: shared.linux.clone(),
+            root: shared.root.clone(),
+            state: shared.state.clone(),
+            open: Mutex::default(),
+            recorded: Mutex::default(),
+            start_wait: shared.start_wait,
+        }
+    }
+
     impl Tools {
         /// The same tools with another wait for the start of Linux.
         fn waiting(&self, wait: Duration) -> Self {
@@ -1118,6 +1354,8 @@ mod tests {
                 shared: Arc::new(Shared {
                     published: shared.published.clone(),
                     requests: shared.requests.clone(),
+                    project_requests: shared.project_requests.clone(),
+                    request_wait: shared.request_wait,
                     projects: shared.projects.clone(),
                     linux: shared.linux.clone(),
                     root: shared.root.clone(),
@@ -1130,7 +1368,13 @@ mod tests {
         }
     }
 
-    fn world() -> (tempfile::TempDir, Tools) {
+    /// Tokens of the projects of [`world`].
+    struct Tokens {
+        web: String,
+        api: String,
+    }
+
+    fn world() -> (tempfile::TempDir, Tools, Tokens) {
         let dir = tempfile::tempdir().unwrap();
         for project in ["root/web", "root/api"] {
             std::fs::create_dir_all(dir.path().join(project)).unwrap();
@@ -1138,8 +1382,17 @@ mod tests {
         let state = dir.path().join("state.yaml");
         let root = dir.path().join("root");
         let root: Root = Arc::new(move || Ok(root.clone()));
-        let tools = Tools::new(root, state, Linux::without_image(dir.path()));
-        (dir, tools)
+        let tools = Tools::new(root, state.clone(), Linux::without_image(dir.path()));
+        let grant = |name: &str| {
+            let folder = dir.path().join("root").join(name);
+            store::change_state(&state, |s| s.grant(&folder, "test", project_access::now()))
+                .unwrap()
+        };
+        let tokens = Tokens {
+            web: grant("web"),
+            api: grant("api"),
+        };
+        (dir, tools, tokens)
     }
 
     fn parse<T: for<'a> Deserialize<'a>>(input: serde_json::Value) -> Parameters<T> {
@@ -1225,8 +1478,8 @@ mod tests {
 
     #[tokio::test]
     async fn command_waits_for_the_start_and_failure_is_told() {
-        let (dir, tools) = world();
-        let input = json!({"project": "web", "command": "true"});
+        let (dir, tools, t) = world();
+        let input = json!({"token": t.web, "command": "true"});
         // Linux without its image fails within the wait: the reason comes at once.
         let (texts, failed) = read(
             tools
@@ -1246,14 +1499,14 @@ mod tests {
 
     #[tokio::test]
     async fn wrong_calls_do_not_start_linux() {
-        let (_dir, tools) = world();
+        let (_dir, tools, t) = world();
         for input in [
-            json!({"project": "none", "command": "true"}),
-            json!({"project": "web", "command": "true", "timeout_seconds": 201}),
+            json!({"token": "mbp_none", "command": "true"}),
+            json!({"token": t.web, "command": "true", "timeout_seconds": 201}),
         ] {
             assert!(read(tools.run(parse(input).0, std::future::pending()).await).1);
         }
-        let input = json!({"project": "web", "command_id": "c1"});
+        let input = json!({"token": t.web, "command_id": "c1"});
         assert!(read(tools.read_background_output(parse(input.clone())).await).1);
         assert!(read(tools.stop_background_command(parse(input)).await).1);
         assert!(!tools.shared.linux.is_on());
@@ -1289,35 +1542,34 @@ mod tests {
 
     #[tokio::test]
     async fn file_is_written_edited_found_and_read() {
-        let (dir, tools) = world();
-        let input = json!({"project": "web", "path": "~/project/a/b.txt", "content": "one\ntwo\n"});
+        let (dir, tools, t) = world();
+        let input = json!({"token": t.web, "path": "~/project/a/b.txt", "content": "one\ntwo\n"});
         assert!(!read(tools.write_file(parse(input)).await).1);
-        let input =
-            json!({"project": "WEB", "path": "a/b.txt", "old_text": "two", "new_text": "2"});
+        let input = json!({"token": t.web, "path": "a/b.txt", "old_text": "two", "new_text": "2"});
         assert!(!read(tools.edit_file(parse(input)).await).1);
         let file = dir.path().join("root/web/a/b.txt");
         assert_eq!(std::fs::read_to_string(file).unwrap(), "one\n2\n");
 
-        let input = json!({"project": "web", "path": "a/b.txt", "start_line": 2});
+        let input = json!({"token": t.web, "path": "a/b.txt", "start_line": 2});
         let (texts, _) = read(tools.read_file(parse(input)).await);
         assert_eq!(texts[0], "2\n");
         assert!(texts[1].contains("\"total_lines\":2"));
-        let input = json!({"project": "web", "pattern": "one"});
+        let input = json!({"token": t.web, "pattern": "one"});
         let (texts, _) = read(tools.search_text(parse(input)).await);
         assert_eq!(texts[0], "a/b.txt:1:one\n");
-        let input = json!({"project": "web", "pattern": "**/*.txt"});
+        let input = json!({"token": t.web, "pattern": "**/*.txt"});
         assert_eq!(read(tools.find_files(parse(input)).await).0[0], "a/b.txt\n");
-        let input = json!({"project": "web"});
+        let input = json!({"token": t.web});
         let (texts, _) = read(tools.list_directory(parse(input)).await);
         assert!(texts[0].starts_with("dir") && texts[0].ends_with("a\n"));
         // The other project has none of it.
-        let input = json!({"project": "api", "path": "a/b.txt"});
+        let input = json!({"token": t.api, "path": "a/b.txt"});
         assert!(read(tools.read_file(parse(input)).await).1);
     }
 
     #[tokio::test]
     async fn paths_outside_the_project_and_unknown_projects_fail() {
-        let (dir, tools) = world();
+        let (dir, tools, t) = world();
         std::fs::write(dir.path().join("root/api/secret"), "secret").unwrap();
         for path in [
             "../api/secret",
@@ -1327,16 +1579,16 @@ mod tests {
             "~/projects/x",
             "~/project/../../api/secret",
         ] {
-            let input = json!({"project": "web", "path": path});
+            let input = json!({"token": t.web, "path": path});
             let (texts, error) = read(tools.read_file(parse(input)).await);
             assert!(error && !texts[0].contains("secret\n"), "{path}");
-            let input = json!({"project": "web", "path": path, "content": "x"});
+            let input = json!({"token": t.web, "path": path, "content": "x"});
             assert!(read(tools.write_file(parse(input)).await).1, "{path}");
         }
-        let input = json!({"project": "nope", "path": "x"});
+        let input = json!({"token": "mbp_nope", "path": "x"});
         let (texts, error) = read(tools.read_file(parse(input)).await);
-        assert!(error && texts[0].contains("list_projects"));
-        let input = json!({"project": "web", "path": ".mcp.json", "content": "{}"});
+        assert!(error && texts[0].contains("project_access_required"));
+        let input = json!({"token": t.web, "path": ".mcp.json", "content": "{}"});
         assert!(read(tools.write_file(parse(input)).await).0[0].contains("protected"));
     }
 
@@ -1355,28 +1607,109 @@ mod tests {
         }
     }
 
+    #[test]
+    fn projects_are_listed_with_access_and_requested() {
+        let (dir, tools, _t) = world();
+        let shared = tools.shared.clone();
+        let listed = read(Ok(shared.list_projects("test").unwrap())).0[0].clone();
+        assert!(
+            listed.contains(r#"{"access":true,"name":"web"}"#),
+            "{listed}"
+        );
+        let listed = read(Ok(shared.list_projects("other").unwrap())).0[0].clone();
+        assert!(
+            listed.contains(r#"{"access":false,"name":"web"}"#),
+            "{listed}"
+        );
+        // Nobody decides: pending, and the folder of a new project is not created.
+        let quick = Arc::new(Shared {
+            request_wait: Duration::from_millis(10),
+            open: Mutex::default(),
+            recorded: Mutex::default(),
+            ..clone_shared(&shared)
+        });
+        let input = |create| RequestProject {
+            name: "new".into(),
+            create,
+            template: None,
+            reason: "for a test".into(),
+        };
+        let answer = quick.request_project("other", input(true)).unwrap();
+        assert!(read(Ok(answer)).0[0].contains("\"status\":\"pending\""));
+        assert!(!dir.path().join("root/new").exists());
+        let exists = RequestProject {
+            name: "web".into(),
+            ..input(true)
+        };
+        assert!(
+            quick
+                .request_project("other", exists)
+                .unwrap_err()
+                .contains("already exists")
+        );
+        let unknown = quick.request_project("other", input(false)).unwrap_err();
+        assert!(unknown.contains("list_projects"), "{unknown}");
+    }
+
+    /// Calls with a token of another project, a removed or expired one, or
+    /// none fail with project_access_required (project-access.md kritérium 1).
     #[tokio::test]
-    async fn projects_are_listed_and_created_once() {
-        let (_dir, tools) = world();
-        let input = || parse(json!({"name": "new"}));
-        assert!(!read(tools.create_project(input()).await).1);
-        let (texts, error) = read(tools.create_project(input()).await);
-        assert!(error && texts[0].contains("already exists"));
-        let (texts, _) = read(tools.list_projects(parse(json!({}))).await);
-        assert_eq!(texts[0], "api\nnew\nweb");
+    async fn only_a_valid_token_reaches_its_project() {
+        let (dir, tools, t) = world();
+        std::fs::write(dir.path().join("root/api/x"), "api").unwrap();
+        let input = json!({"token": t.web, "path": "x"});
+        let (texts, error) = read(tools.read_file(parse(input)).await);
+        assert!(error && !texts[0].contains("api"), "{texts:?}");
+        let state = dir.path().join("state.yaml");
+        let grant_of = |token: &str| {
+            let hash = project_access::token_hash(token);
+            let state = State::load(&state).unwrap();
+            state
+                .project_grants
+                .iter()
+                .find(|g| g.token_sha256 == hash)
+                .unwrap()
+                .grant_id
+                .clone()
+        };
+        let api = grant_of(&t.api);
+        store::change_state(&state, |s| Ok(s.revoke(&api))).unwrap();
+        let input = json!({"token": t.api, "path": "x"});
+        let (texts, error) = read(tools.read_file(parse(input)).await);
+        assert!(
+            error && texts[0].starts_with("project_access_required"),
+            "{texts:?}"
+        );
+        store::change_state(&state, |s| {
+            for g in &mut s.project_grants {
+                g.last_used_at = 0;
+            }
+            Ok(())
+        })
+        .unwrap();
+        let input = json!({"token": t.web, "path": "."});
+        let (texts, error) = read(tools.list_directory(parse(input)).await);
+        assert!(
+            error && texts[0].starts_with("project_access_required"),
+            "{texts:?}"
+        );
+        assert!(State::load(&state).unwrap().project_grants.is_empty());
+        let missing: Result<Parameters<ReadFile>, _> =
+            serde_json::from_value(json!({"path": "x"})).map(Parameters);
+        assert!(missing.is_err());
     }
 
     /// Two parallel edits of one file must both survive.
     #[tokio::test(flavor = "multi_thread")]
     async fn changes_of_one_file_are_done_one_after_another() {
-        let (dir, tools) = world();
+        let (dir, tools, t) = world();
         let file = dir.path().join("root/web/f");
         let lines: Vec<String> = (0..30).map(|i| format!("<{i}>")).collect();
         std::fs::write(&file, lines.concat()).unwrap();
         let mut edits = Vec::new();
         for i in 0..30 {
             let tools = tools.clone();
-            let input = json!({"project": "web", "path": "f",
+            let input = json!({"token": t.web, "path": "f",
                 "old_text": format!("<{i}>"), "new_text": format!("[{i}]")});
             edits.push(tokio::spawn(async move {
                 read(tools.edit_file(parse(input)).await).1
@@ -1390,8 +1723,8 @@ mod tests {
 
     #[tokio::test]
     async fn git_is_started_once() {
-        let (dir, tools) = world();
-        let input = || parse(json!({"project": "web"}));
+        let (dir, tools, t) = world();
+        let input = || parse(json!({"token": t.web}));
         assert_eq!(read(tools.init_git(input()).await).0[0], "created");
         assert_eq!(read(tools.init_git(input()).await).0[0], "already_exists");
         assert!(!dir.path().join("root/api/.git").exists());

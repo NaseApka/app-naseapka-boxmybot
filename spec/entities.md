@@ -31,6 +31,8 @@ Zápis YAML je atomický (dočasný soubor a přejmenování). Žádná data app
 | jádro | `core` | trvale běžící proces s ikonou a MCP serverem |
 | okno | `window` | samostatný proces s uživatelským rozhraním |
 | Linux | `vm` | izolovaný Linux: ve Windows emulovaný, na Macu virtuální počítač, na Ubuntu QEMU s KVM, nebo emulovaný (`sandbox/R1`) |
+| povolení projektu | `ProjectGrant` | povolení agenta pracovat v projektu s tokenem (`mcp/R6`, `mcp/R22`) |
+| zastavení práce | `work_stopped` | stav po tlačítku Zastavit práci (`ui/R14`) |
 | stav práce na projektu | `ProjectActivity` | kdo s projektem pracuje a v jakém stavu je jeho Linux, jen v paměti (`ui/R13`) |
 | příkaz na pozadí | `BackgroundCommand` | běžící příkaz bez čekání na výsledek (`mcp/R15`) |
 | zpřístupněný server | `PublishedServer` | server z Linuxu dostupný na tomto počítači (`network/R1`) |
@@ -83,7 +85,7 @@ Projekty se zjišťují z disku: projekt je každá přímá podsložka `root_di
 
 Soubor smí upravit i uživatel. Appka jeho změnu načte za běhu. Neplatný soubor nepřepíše, dál používá poslední platnou verzi a v okně ukáže chybu s řádkem; při startu bez platné verze platí jen výchozí domény a žádné výjimky.
 
-`state.yaml` u projektu: `project_id`, `path`, `linux_user`, `ports` (seřazený seznam čísel portů, `network/R1`), `blocked_connections`, `agent_originated_domains` (§DomainException), `backup` (zapnuto, repozitář, název vzdáleného repozitáře, čas posledního odeslání), `withheld_files`, `template_id`, `template_version`, u vzdálených serverů `uploaded_paths`. Dále globálně `pending_home_removals` (linuxoví uživatelé čekající na úklid), `agent_clients`, `installed_packages`, `github_account` (login, číselné id; bez tokenu), `autostart_initialized` (`ui.md` §Nastavení), `account_choice` (`this_account` | `separate`; chybí = ukáže se úvodní obrazovka, `ui/R11`), `tray_promoted` (ikona ve Windows už byla jednou zviditelněna, `ui/R6`), `settings_backup` (§SettingsBackup).
+`state.yaml` u projektu: `project_id`, `path`, `linux_user`, `ports` (seřazený seznam čísel portů, `network/R1`), `blocked_connections`, `agent_originated_domains` (§DomainException), `backup` (zapnuto, repozitář, název vzdáleného repozitáře, čas posledního odeslání), `withheld_files`, `template_id`, `template_version`, u vzdálených serverů `uploaded_paths`. Dále globálně `pending_home_removals` (linuxoví uživatelé čekající na úklid), `agent_clients`, `installed_packages`, `github_account` (login, číselné id; bez tokenu), `autostart_initialized` (`ui.md` §Nastavení), `account_choice` (`this_account` | `separate`; chybí = ukáže se úvodní obrazovka, `ui/R11`), `tray_promoted` (ikona ve Windows už byla jednou zviditelněna, `ui/R6`), `settings_backup` (§SettingsBackup), `project_grants` (§ProjectGrant), `work_stopped` (`true`, čas a seznam přerušeného, `ui/R14`).
 
 ## DomainException
 
@@ -123,6 +125,10 @@ Jméno `[A-Z_][A-Z0-9_]*`, jedinečné v projektu; jména, kterými appka říd�
 
 `name` (klíč) a `version` z MCP `initialize`, nebo u protokolu bez něj z údajů o klientovi v požadavku (`features/mcp/connection.md` §Přehled agentů), `last_seen_at`. Drží se 10 naposledy připojených.
 
+## ProjectGrant
+
+`state.yaml` globálně `project_grants`: `grant_id`, `project_id`, `token_sha256`, `client_name` (při povolení), `granted_at`, `last_used_at`. Platné, dokud `last_used_at` není starší než 7 dní. Odebrání a vypršení záznam smaže. Smazáním projektu se smažou jeho povolení (`features/mcp/project-access.md`).
+
 ## ProjectActivity
 
 Jen v paměti jádra, neukládá se (`ui/R13`). Klíč `project_id`; `agents` (seznam: `client_name`, `connection_id`, `last_request_at`), `linux_state` (`stopped` | `starting` | `running`; `running` jen s přihlášeným uživatelem projektu), `background_command_count`. Smazáním projektu zaniká.
@@ -141,5 +147,7 @@ Jen v paměti jádra, neukládá se (`ui/R13`). Klíč `project_id`; `agents` (s
 | Změna kořenového adresáře | beze změny | beze změny | ukončí se | beze změny, neukazují se; po návratu zase platí | beze změny | beze změny |
 | Vypnutí zálohy (`github/R9`) | beze změny | beze změny | beze změny | vazba zálohy se vypne | beze změny | beze změny |
 | Odpojení účtu GitHub (`github/R2`) | beze změny | beze změny | beze změny | beze změny, odesílání selže | beze změny | beze změny |
+
+Povolení projektů (`ProjectGrant`) sledují data projektu v appce: smazání projektu i smazání dat chybějícího projektu je zruší, připojení k jiné složce je přenese, nový název po přejmenování je nový projekt bez povolení. Odpojení a vypršení povolení popisuje `features/mcp/project-access.md`.
 
 Dokud je linuxový uživatel v `pending_home_removals`, jeho jméno nový projekt nedostane.

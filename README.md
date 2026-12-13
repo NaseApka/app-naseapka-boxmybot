@@ -14,6 +14,14 @@ spuštění zobrazí modré okno „Systém Windows ochránil váš počítač�
 na **Další informace** a pak na **Přesto spustit**. Instalace nepotřebuje
 práva správce a appku najdete v nabídce Start.
 
+## Než začnete
+
+- **Windows 10** se podporují jen se zapnutými rozšířenými bezpečnostními
+  aktualizacemi (ESU) a nejdéle do 12. 10. 2027. Jak ESU zapnout, popisuje
+  [Microsoft](https://learn.microsoft.com/windows/whats-new/extended-security-updates).
+- **Do projektu dávejte kopie, ne jediné originály.** Co agent přepíše nebo
+  smaže, appka vrátit neumí. Ukládejte práci do verzí (git).
+
 ## Build
 
 ```sh

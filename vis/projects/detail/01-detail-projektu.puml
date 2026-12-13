@@ -1,10 +1,10 @@
 ' title: Detail projektu – síť a přístup
 ' type: wireframe
-' req: ui/R3, ui/R12, network/R1, network/R5, network/R10, network/R18, templates/R1, ui/R13
+' req: ui/R3, ui/R12, network/R1, network/R5, network/R10, network/R18, templates/R1, ui/R13, mcp/R22
 @startsalt
 {
 {^"<b>1 · Běžný stav</b>"
-  Agent: <color:#27AE60>Claude, připojen od 9:12</color>
+  Agent: <color:#27AE60>Claude, připojen od 9:12, povoleno do 7 dní bez práce</color> | [ Odebrat povolení ]
   Poslední požadavek agenta: <color:#27AE60>před 5 s</color>
   Linux: <color:#27AE60>běží, uživatel projektu přihlášen, 1 příkaz na pozadí</color>
   Vzniklo ze šablony: Webová aplikace

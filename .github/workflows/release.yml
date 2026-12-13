@@ -131,6 +131,7 @@ jobs:
         run: |
           python3 scripts/release.py sign dist
           python3 scripts/release.py verify dist
+          python3 scripts/release.py notes dist
 
       - name: Instalační skripty
         run: python3 scripts/release.py scripts dist/install
@@ -144,7 +145,7 @@ jobs:
         run: |
           [ "$(python3 scripts/release.py channel "${GITHUB_REPOSITORY}")" = github ]
           gh release create "${GITHUB_REF_NAME}" --verify-tag --draft \
-            --title "${GITHUB_REF_NAME}" --generate-notes
+            --title "${GITHUB_REF_NAME}" --generate-notes --notes-file dist/release-notes.md
           gh release upload "${GITHUB_REF_NAME}" \
             dist/*.zip dist/*.tar.gz $(ls dist/*-setup.exe dist/*.dmg 2>/dev/null) \
             $(ls dist/release-files/* 2>/dev/null) dist/install/install.sh dist/install/install.ps1

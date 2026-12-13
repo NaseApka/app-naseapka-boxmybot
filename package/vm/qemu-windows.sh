@@ -24,6 +24,7 @@ take() { # a library and everything it loads
     done
 }
 take qemu-system-x86_64.exe
+take qemu-img.exe
 for file in bios-256k.bin kvmvapic.bin linuxboot_dma.bin; do
     cp "qemu-all/share/$file" "$out/share/"
 done

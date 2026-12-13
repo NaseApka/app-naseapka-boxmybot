@@ -42,7 +42,7 @@ Appka nikdy nezapisuje do nastavení agentů (`mcp/R2`); smí je přečíst, aby
 
 Nejde-li existující soubor přečíst nebo je neplatný, appka nabídne jen vlastní část a řekne to. Text nastavení se neukládá na disk, jen do schránky.
 
-Návod dál srozumitelně říká: agent se může ptát na povolení nástrojů MCP Buddy a má se povolit; bez bezpečného nastavení umí agent číst soubory a spouštět příkazy i mimo appku a to appka nechrání; nastavení platí pro všechny projekty v daném agentovi; neomezuje jiná rozšíření a MCP servery; za následky vlastních rozhodnutí uživatele appka neručí (`constraints/R4`); agenta je potřeba restartovat. Propojit jde jednoho agenta nebo oba; oba pak pracují souběžně, každý přes svou spojku (`mcp/R3`, `mcp/R9`). Claude Code v terminálu nepokrývá.
+Návod dál srozumitelně říká: agent na začátku chatu požádá o projekt a uživatel mu ho v okně povolí nebo zamítne; povolení jde kdykoli odebrat (`mcp/R6`, `mcp/R22`); agent se může ptát na povolení nástrojů MCP Buddy a má se povolit; bez bezpečného nastavení umí agent číst soubory a spouštět příkazy i mimo appku a to appka nechrání; nastavení platí pro všechny projekty v daném agentovi; neomezuje jiná rozšíření a MCP servery; za následky vlastních rozhodnutí uživatele appka neručí (`constraints/R4`); agenta je potřeba restartovat. Propojit jde jednoho agenta nebo oba; oba pak pracují souběžně, každý přes svou spojku (`mcp/R3`, `mcp/R9`). Claude Code v terminálu nepokrývá.
 
 ## Ověření propojení (`mcp/R4`)
 

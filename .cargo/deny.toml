@@ -24,6 +24,8 @@ allow = [
     "MIT",
     "MPL-2.0",
     "Unicode-3.0",
+    # Public domain dedication; the FSF lists it as compatible with the GPL.
+    "Unlicense",
     "Zlib",
 ]
 
@@ -31,6 +33,12 @@ allow = [
 [[licenses.exceptions]]
 crate = "epaint_default_fonts"
 allow = ["OFL-1.1", "Ubuntu-font-1.0"]
+
+# Mozilla's list of root certificates for HTTPS (data, not code): a
+# permissive licence without conditions beyond keeping the notice.
+[[licenses.exceptions]]
+crate = "webpki-roots"
+allow = ["CDLA-Permissive-2.0"]
 
 [licenses.private]
 ignore = true

@@ -1,4 +1,22 @@
 - type: vylepšení
+  title: Přehlednější okno
+  text: Tlačítka mají rámeček a jsou dobře poznat, projekty a části detailu projektu jsou v oddělených kartách. Nastavení, O aplikaci a varování se otevírají uprostřed okna a zbytek okna mezitím ztmavne; zavřete je tlačítkem Zavřít nebo klávesou Esc. Okno je větší a žádosti agentů s tlačítky Povolit a Zamítnout jsou vždy nahoře.
+- type: vylepšení
+  title: Přejmenovaná složka projektu se neztratí
+  text: Když složka projektu zmizí, MCP Buddy do minuty otevře varování a přejmenovanou složku rovnou nabídne. Projekt si s ní ponechá nastavení, prostředí v Linuxu i povolení agentů. Smazaný projekt jde potvrdit a appka po něm uklidí.
+- type: vylepšení
+  title: Méně zabraného místa na disku
+  text: Místo, které agent v Linuxu uvolní, se vrací počítači nejpozději po vypnutí Linuxu. Okno ukazuje, kolik místa Linux zabírá, a detail projektu velikost jeho domova. Dočasné soubory agenta jsou jen v paměti a zmizí s vypnutím Linuxu.
+- type: vylepšení
+  title: Pomoc, když appku zablokuje antivirus
+  text: Když systém nepustí část MCP Buddy, okno to řekne a nabídne Zkopírovat text pro AI. Asistent vás s ním provede ověřením, že soubor je opravdu náš, a povolením jen složky MCP Buddy, bez vypínání antiviru.
+- type: novinka
+  title: Zastavit práci
+  text: Červené tlačítko Zastavit práci v okně a v nabídce ikony okamžitě ukončí všechno, co agenti dělají, a vypne Linux. Okno ukáže, co se přerušilo. Agenti pak nic nespustí, ani po restartu, dokud nestisknete Pokračovat. V nabídce ikony má Zastavit práci červený čtvereček.
+- type: novinka
+  title: Agent jen v projektech, které povolíte
+  text: Agent na začátku práce požádá o projekt a vy ho v okně povolíte, nebo zamítnete. Ostatní projekty nevidí, jen jejich názvy. Povolení najdete v okně v oddílu Povolené projekty a můžete ho kdykoli odebrat; po týdnu bez práce vyprší samo. Povolení konkrétního projektu vidíte i v jeho detailu. Projekt bez gitu tam navíc upozorní, že jeho soubory nejsou chráněné.
+- type: vylepšení
   title: Nové logo
   text: MCP Buddy má nové logo s robotem. Uvidíte ho v liště, v nabídce Start i v instalátoru. Když agent čeká na vaše rozhodnutí, ikona v liště dostane přesýpací hodiny.
 - type: novinka

@@ -76,6 +76,20 @@ vydání (např. archiv zdrojů) vyrábí `package/release-files.sh`
 v `required_files` v `Cargo.toml`. `macos.yml` staví balíček pro macOS jen
 ručně k vyzkoušení; dokud je v `Makefile` `MACOS := 0`, nestaví nic.
 
+`release.json` obsahuje i `installed_files`: pro každý balíček relativní
+cestu a SHA-256 každého souboru, který se instaluje (spočítané z obsahu
+archivu; instalátor instaluje obsah archivu téže verze a procesoru).
+`release.py notes dist` z něj vyrobí tabulku, kterou `release.yml` vloží
+do popisu vydání. Appka si otisk bere, když antivirus zablokuje její
+součást (text pro AI v okně).
+
+Před pushnutím tagu člověk odešle balíčky pro Windows (instalátor a programy
+z instalace, sestavené v CI, se stejnými SHA-256 jako ve vydání) Microsoftu
+ke kontrole: formulář pro vývojáře softwaru v Microsoft Security
+Intelligence, „software bez škodlivého kódu“. Číslo podání zapíše do popisu
+vydání. Automaticky to nejde: formulář vyžaduje přihlášení účtem Microsoft
+a veřejné rozhraní pro odesílání nemá.
+
 Před prvním vydáním nastaví člověk v repu na GitHubu:
 
 1. Settings → Environments → `release`: tajemství `RELEASE_SIGNING_KEY`

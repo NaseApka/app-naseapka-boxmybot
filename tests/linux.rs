@@ -172,15 +172,16 @@ async fn commands_in_projects() {
     assert_eq!(read.len(), 3_000_000);
     assert!(call.read_home(&web, "tmp/no", 10).await.is_err());
 
-    // Homes survive, Linux ends in time.
+    // Homes survive, ~/tmp does not (sandbox/R13), Linux ends in time.
+    run(&call, &web, "echo kept > ~/kept", 60).await;
     drop(call);
     let started = Instant::now();
     linux.stop(Duration::from_secs(4)).await;
     assert!(started.elapsed() < Duration::from_secs(5));
     assert!(!linux.is_on());
     let call = ready(&linux).await;
-    let (out, ..) = run(&call, &web, "wc -c < ~/tmp/output/x.txt", 60).await;
-    assert_eq!(out, "3000000\n");
+    let (out, ..) = run(&call, &web, "cat ~/kept; ls -A ~/tmp", 60).await;
+    assert_eq!(out, "kept\n");
     linux.stop(Duration::from_secs(4)).await;
 }
 
@@ -198,6 +199,15 @@ async fn agent_runs_a_command() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("root");
     std::fs::create_dir_all(root.join("Můj web")).unwrap();
+    // The user allowed the project (features/mcp/project-access.md).
+    let token = naseapka_mcp_buddy::store::change_state(&dir.path().join("state.yaml"), |s| {
+        s.grant(
+            &root.join("Můj web"),
+            "test",
+            naseapka_mcp_buddy::project_access::now(),
+        )
+    })
+    .unwrap();
     let linux = Linux::new(Config {
         image,
         data: dir.path().join("data"),
@@ -253,11 +263,7 @@ async fn agent_runs_a_command() {
         }
     };
     let command = "echo ahoj > soubor.txt; seq 1 20000; echo chyba >&2";
-    let (about, result) = tool(
-        "run_command",
-        json!({"project": "Můj web", "command": command}),
-    )
-    .await;
+    let (about, result) = tool("run_command", json!({"token": token, "command": command})).await;
     assert_eq!(about["exit_code"], 0);
     assert_eq!(result["content"][2]["text"], "stderr:\nchyba\n");
     let hint = about["stdout"]["how_to_continue"].as_str().unwrap();
@@ -268,10 +274,10 @@ async fn agent_runs_a_command() {
         .split(' ')
         .next()
         .unwrap();
-    let input = json!({"project": "Můj web", "path": path, "tail_lines": 2});
+    let input = json!({"token": token, "path": path, "tail_lines": 2});
     let (_, result) = tool("read_file", input).await;
     assert_eq!(result["content"][0]["text"], "19999\n20000\n");
-    let input = json!({"project": "Můj web", "path": "soubor.txt"});
+    let input = json!({"token": token, "path": "soubor.txt"});
     assert_eq!(
         tool("read_file", input).await.1["content"][0]["text"],
         "ahoj\n"
@@ -457,4 +463,60 @@ async fn projects_reach_only_allowed_addresses() {
     );
     drop(call);
     linux.stop(Duration::from_secs(4)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn homes_follow_the_projects() {
+    let Some(image) = std::env::var_os("BUDDY_VM").map(PathBuf::from) else {
+        eprintln!("BUDDY_VM is not set, nothing tested");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let linux = Linux::new(Config {
+        image,
+        data: dir.path().join("data"),
+        memory_mb: Box::new(|| Ok(512)),
+        gate: None,
+    });
+    let removed = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let told = removed.clone();
+    linux.set_users(
+        || Ok(["web".to_owned()].into()),
+        move |user| told.lock().unwrap().push(user.to_owned()),
+    );
+    let call = ready(&linux).await;
+    let project = |name: &str| {
+        let folder = dir.path().join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        Project {
+            fs: Arc::new(ProjectFs::open(&folder).unwrap()),
+            user: name.to_owned(),
+            folder,
+        }
+    };
+    let (web, ghost) = (project("web"), project("ghost"));
+
+    // A new home is told once; ~/tmp is in memory (sandbox/R13).
+    let (out, _, code, _) = run(&call, &web, "stat -f -c %T ~/tmp; echo x > ~/tmp/t", 60).await;
+    assert_eq!((out.as_str(), code), ("tmpfs\n", Some(0)));
+    assert_eq!(call.take_home_made(&web.folder), Some(true));
+    assert_eq!(call.take_home_made(&web.folder), None);
+
+    // A user the app has no project for goes with its home (projects/R17).
+    run(&call, &ghost, "echo data > ~/keep", 60).await;
+    call.end_project(&ghost.folder).await.unwrap();
+    call.compare_users().await;
+    assert_eq!(*removed.lock().unwrap(), ["ghost"]);
+    assert_eq!(call.project_users().await.unwrap(), ["web"]);
+    let (_, _, code, _) = run(&call, &ghost, "test -e ~/keep", 60).await;
+    assert_eq!(code, Some(1));
+    assert_eq!(call.take_home_made(&ghost.folder), Some(true));
+    drop(call);
+    linux.stop(Duration::from_secs(20)).await;
+
+    // ~/tmp is gone after Linux turns off, the home stays.
+    let call = ready(&linux).await;
+    let (out, _, _, _) = run(&call, &web, "ls ~/tmp; ls ~", 60).await;
+    assert_eq!(out, "project\ntmp\n");
+    assert_eq!(call.take_home_made(&web.folder), Some(false));
 }

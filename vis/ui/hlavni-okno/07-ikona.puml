@@ -1,9 +1,10 @@
 ' title: Ikona v oznamovací oblasti
 ' type: wireframe
-' req: ui/R6, ui/R13
+' req: ui/R6, ui/R13, ui/R14
 @startsalt
 {
 {^"<b>Nabídka ikony</b>"
+  [<color:#C0392B><b>■ Zastavit práci</b></color>]
   <color:#27AE60>Připojení agenti: 2</color>
   [Otevřít okno]
   [Vypnout Linux]

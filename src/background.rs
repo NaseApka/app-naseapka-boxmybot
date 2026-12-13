@@ -22,7 +22,16 @@ pub enum Event {
     UpdateChanged(UpdateStatus),
     /// The open requests of agents for a domain changed.
     DomainRequests(Vec<View>),
+    ProjectRequests(Vec<crate::project_requests::View>),
+    /// Zastavit práci or Pokračovat in the icon menu.
+    StopWorkToggled,
+    /// The saved state when the core starts.
+    WorkStopped(bool),
     Published(Vec<crate::ports::PublishedAddress>),
+    /// Projects whose folder disappeared, after every comparison.
+    Missing(Vec<crate::missing::Missing>),
+    /// Linux started (`None`) or the system refused a part of it.
+    LinuxBlocked(Option<crate::antivirus::Blocked>),
 }
 
 /// System notification shown by the core.
@@ -33,6 +42,10 @@ pub enum Notice {
     WindowFailed,
     /// An agent asks for a domain; the name of the project folder.
     DomainRequest(String),
+    /// An agent asks for a project: client and project name.
+    ProjectRequest(String, String),
+    /// A part of the app did not run, most likely an antivirus.
+    LinuxBlocked(String),
 }
 
 impl Notice {
@@ -47,6 +60,17 @@ impl Notice {
             Notice::DomainRequest(project) => tr_args(
                 "notice-domain-request",
                 &[("project", project.as_str().into())],
+            ),
+            Notice::ProjectRequest(client, project) => tr_args(
+                "notice-project-request",
+                &[
+                    ("client", client.as_str().into()),
+                    ("project", project.as_str().into()),
+                ],
+            ),
+            Notice::LinuxBlocked(component) => tr_args(
+                "antivirus-blocked",
+                &[("component", component.as_str().into())],
             ),
         }
     }
@@ -64,6 +88,13 @@ pub enum Effect {
     DecideDomain(Decision),
     ChangeNetwork(std::path::PathBuf, crate::store::NetworkChange),
     Unpublish(std::path::PathBuf, u16),
+    DecideProject(crate::project_requests::Decision),
+    RevokeGrant(String),
+    StopWork,
+    ResumeWork,
+    /// End commands and servers of a project whose folder disappeared.
+    EndProject(std::path::PathBuf),
+    ResolveMissing(crate::missing::Resolve),
     /// Wait for the window process to end (kill it when it hangs) and exit.
     ShutDown,
 }
@@ -85,7 +116,12 @@ pub struct Core {
     update: UpdateStatus,
     announced: Option<String>,
     requests: Vec<View>,
+    project_requests: Vec<crate::project_requests::View>,
+    /// The user stopped all work (`ui/R14`).
+    stopped: bool,
     published: Vec<crate::ports::PublishedAddress>,
+    blocked: Option<crate::antivirus::Blocked>,
+    missing: Vec<crate::missing::Missing>,
 }
 
 impl Core {
@@ -113,6 +149,45 @@ impl Core {
             }
             Event::UpdateChanged(status) => self.update_changed(status),
             Event::DomainRequests(requests) => self.requests_changed(requests),
+            Event::ProjectRequests(requests) => self.project_requests_changed(requests),
+            Event::StopWorkToggled => self.set_stopped(!self.stopped),
+            Event::WorkStopped(stopped) => {
+                self.stopped = stopped;
+                self.tell_stopped()
+            }
+            Event::Missing(list) => {
+                let mut effects: Vec<Effect> = list
+                    .iter()
+                    .filter(|m| !self.missing.iter().any(|old| old.folder == m.folder))
+                    .map(|m| Effect::EndProject(m.folder.clone()))
+                    .collect();
+                let warn = !effects.is_empty();
+                let changed = list != self.missing;
+                self.missing = list;
+                if changed && let Window::Open(conn) = self.window {
+                    effects.push(Effect::Send(conn, Message::Missing(self.missing.clone())));
+                }
+                // The warning opens also when the window is closed.
+                if warn && !matches!(self.window, Window::Open(_)) {
+                    effects.extend(self.open());
+                }
+                effects
+            }
+            Event::LinuxBlocked(blocked) => {
+                let new = blocked.is_some() && blocked != self.blocked;
+                self.blocked = blocked;
+                let mut effects = Vec::new();
+                if let (true, Some(b)) = (new, &self.blocked) {
+                    effects.push(Effect::Notify(Notice::LinuxBlocked(b.component.clone())));
+                }
+                if let Window::Open(conn) = self.window {
+                    effects.push(Effect::Send(
+                        conn,
+                        Message::LinuxBlocked(self.blocked.clone()),
+                    ));
+                }
+                effects
+            }
             Event::Published(published) => {
                 self.published = published;
                 match self.window {
@@ -147,9 +222,57 @@ impl Core {
         effects
     }
 
+    fn project_requests_changed(
+        &mut self,
+        requests: Vec<crate::project_requests::View>,
+    ) -> Vec<Effect> {
+        let mut effects = vec![];
+        for new in requests
+            .iter()
+            .filter(|r| !self.project_requests.iter().any(|o| o.id == r.id))
+        {
+            let project = new.folder.file_name().unwrap_or_default();
+            let project = project.to_string_lossy().into_owned();
+            effects.push(Effect::Notify(Notice::ProjectRequest(
+                new.client.clone(),
+                project,
+            )));
+        }
+        self.project_requests = requests;
+        if let Window::Open(conn) = self.window {
+            effects.push(Effect::Send(
+                conn,
+                Message::ProjectRequests(self.project_requests.clone()),
+            ));
+        }
+        effects
+    }
+
+    fn set_stopped(&mut self, stopped: bool) -> Vec<Effect> {
+        self.stopped = stopped;
+        let mut effects = vec![if stopped {
+            Effect::StopWork
+        } else {
+            Effect::ResumeWork
+        }];
+        effects.extend(self.tell_stopped());
+        effects
+    }
+
+    fn tell_stopped(&self) -> Vec<Effect> {
+        match self.window {
+            Window::Open(conn) => vec![Effect::Send(conn, Message::WorkStopped(self.stopped))],
+            _ => vec![],
+        }
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.stopped
+    }
+
     /// Whether a request waits for the user (the icon draws attention).
     pub fn needs_attention(&self) -> bool {
-        !self.requests.is_empty()
+        !self.requests.is_empty() || !self.project_requests.is_empty()
     }
 
     /// The window process was started but has not connected yet.
@@ -206,7 +329,14 @@ impl Core {
                     Effect::Send(conn, Message::Accepted),
                     Effect::Send(conn, Message::Update(self.update.clone())),
                     Effect::Send(conn, Message::DomainRequests(self.requests.clone())),
+                    Effect::Send(
+                        conn,
+                        Message::ProjectRequests(self.project_requests.clone()),
+                    ),
+                    Effect::Send(conn, Message::WorkStopped(self.stopped)),
                     Effect::Send(conn, Message::Published(self.published.clone())),
+                    Effect::Send(conn, Message::LinuxBlocked(self.blocked.clone())),
+                    Effect::Send(conn, Message::Missing(self.missing.clone())),
                 ]
             }
             Message::SettingsChanged if from_window => vec![Effect::ReloadSettings],
@@ -220,6 +350,15 @@ impl Core {
             Message::Unpublish { folder, linux_port } if from_window => {
                 vec![Effect::Unpublish(folder, linux_port)]
             }
+            Message::DecideProject(decision) if from_window => {
+                vec![Effect::DecideProject(decision)]
+            }
+            Message::StopWork if from_window => self.set_stopped(true),
+            Message::ResumeWork if from_window => self.set_stopped(false),
+            Message::RevokeGrant { grant_id } if from_window => {
+                vec![Effect::RevokeGrant(grant_id)]
+            }
+            Message::ResolveMissing(choice) if from_window => vec![Effect::ResolveMissing(choice)],
             other => {
                 eprintln!("core: unexpected message {other:?}");
                 vec![]
@@ -298,6 +437,11 @@ pub mod system {
         mcp: Arc<std::sync::OnceLock<Arc<crate::mcp::Host>>>,
         #[cfg(feature = "mcp")]
         domains: Arc<std::sync::OnceLock<Domains>>,
+        #[cfg(feature = "mcp")]
+        access: Arc<std::sync::OnceLock<crate::access::Access>>,
+        /// Compares the folders now.
+        #[cfg(feature = "mcp")]
+        compare_missing: Arc<std::sync::OnceLock<std::sync::mpsc::Sender<()>>>,
     }
 
     /// Requests of agents and the files a decision is saved to.
@@ -329,6 +473,84 @@ pub mod system {
         #[cfg(feature = "mcp")]
         pub fn serve_mcp(&self, host: Arc<crate::mcp::Host>) {
             assert!(self.mcp.set(host).is_ok(), "the MCP server is already set");
+        }
+
+        /// Shows requests of agents for a project in the window and carries
+        /// out the user's decisions and removals.
+        /// Tells the window when Linux could not start because the system
+        /// refused a part of the app (spec platform/R10).
+        #[cfg(feature = "mcp")]
+        pub fn serve_linux_blocked(&self, linux: &crate::linux::Linux, vm: std::path::PathBuf) {
+            let handle = self.clone();
+            linux.set_start_listener(move |result| {
+                let Err(error) = result else {
+                    handle.send(Signal::Core(Event::LinuxBlocked(None)));
+                    return;
+                };
+                let Some(mut blocked) = crate::antivirus::diagnose(&vm, error) else {
+                    return;
+                };
+                let handle = handle.clone();
+                // The antivirus and the hash take seconds; not under the lock of Linux.
+                std::thread::spawn(move || {
+                    blocked.antivirus = crate::antivirus::reported_antivirus();
+                    #[cfg(feature = "auto-update")]
+                    {
+                        let path = blocked.component.clone();
+                        blocked.sha256 = crate::update::net::installed_sha(&path)
+                            .inspect_err(|e| eprintln!("release.json: {e}"))
+                            .ok()
+                            .flatten();
+                    }
+                    handle.send(Signal::Core(Event::LinuxBlocked(Some(blocked))));
+                });
+            });
+        }
+
+        /// Compares folders of the root with the data of projects at once
+        /// and then every minute (`projects/R17`).
+        #[cfg(feature = "mcp")]
+        pub fn serve_missing(
+            &self,
+            root: impl Fn() -> Option<std::path::PathBuf> + Send + 'static,
+            projects: std::path::PathBuf,
+            state: std::path::PathBuf,
+        ) {
+            let (poke, wait) = std::sync::mpsc::channel();
+            let _ = self.compare_missing.set(poke);
+            let handle = self.clone();
+            std::thread::spawn(move || {
+                let mut watch = crate::missing::Watch::default();
+                loop {
+                    if let Some(root) = root() {
+                        let state_now = crate::store::State::load(&state);
+                        let files = crate::store::ProjectsFile::open(projects.clone());
+                        match state_now.and_then(|s| watch.compare(&s, &files, &root)) {
+                            Ok(list) => handle.send(Signal::Core(Event::Missing(list))),
+                            // An unavailable root makes nothing missing.
+                            Err(e) => eprintln!("missing projects: {e}"),
+                        }
+                    }
+                    match wait.recv_timeout(std::time::Duration::from_secs(60)) {
+                        Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                    }
+                }
+            });
+        }
+
+        #[cfg(feature = "mcp")]
+        pub fn serve_project_access(&self, access: crate::access::Access) {
+            let handle = self.clone();
+            access.requests.set_listener(move |open| {
+                handle.send(Signal::Core(Event::ProjectRequests(open)));
+            });
+            access.clone().watch_expiry();
+            self.send(Signal::Core(Event::WorkStopped(access.is_stopped())));
+            assert!(
+                self.access.set(access).is_ok(),
+                "project access is already set"
+            );
         }
 
         /// Shows requests of agents for a domain in the window and saves the
@@ -404,6 +626,10 @@ pub mod system {
                 mcp: Arc::default(),
                 #[cfg(feature = "mcp")]
                 domains: Arc::default(),
+                #[cfg(feature = "mcp")]
+                access: Arc::default(),
+                #[cfg(feature = "mcp")]
+                compare_missing: Arc::default(),
             };
             let h = handle.clone();
             ipc::serve(&primary, move |conn, event| {
@@ -476,14 +702,18 @@ pub mod system {
             for effect in self.core.handle(event) {
                 self.apply(effect);
             }
-            // Attention goes before error (spec ui/R6).
-            let needs = self.core.needs_attention();
-            let wanted = match self.state {
-                TrayState::Attention if !needs => Some(TrayState::Normal),
-                TrayState::Attention => None,
-                _ if needs => Some(TrayState::Attention),
-                _ => None,
+            // Attention goes before stopped and that before error (ui/R6).
+            tray::set_work_stopped(self.core.is_stopped());
+            let wanted = if self.core.needs_attention() {
+                TrayState::Attention
+            } else if self.core.is_stopped() {
+                TrayState::Stopped
+            } else if self.state == TrayState::Error {
+                TrayState::Error
+            } else {
+                TrayState::Normal
             };
+            let wanted = (wanted != self.state).then_some(wanted);
             if let Some(state) = wanted {
                 self.signal(Signal::State(state));
             }
@@ -557,6 +787,67 @@ pub mod system {
                     #[cfg(not(feature = "mcp"))]
                     let _ = (folder, linux_port);
                 }
+                Effect::DecideProject(decision) => {
+                    #[cfg(feature = "mcp")]
+                    if let Some(access) = self.handle.access.get()
+                        && let Err(e) = access.decide(&decision)
+                    {
+                        self.notify(&e);
+                    }
+                    #[cfg(not(feature = "mcp"))]
+                    let _ = decision;
+                }
+                Effect::RevokeGrant(grant_id) => {
+                    #[cfg(feature = "mcp")]
+                    if let Some(access) = self.handle.access.get()
+                        && let Err(e) = access.revoke(&grant_id)
+                    {
+                        self.notify(&e);
+                    }
+                    #[cfg(not(feature = "mcp"))]
+                    let _ = grant_id;
+                }
+                Effect::EndProject(folder) => {
+                    #[cfg(feature = "mcp")]
+                    if let Some(access) = self.handle.access.get() {
+                        access.end(&folder);
+                    }
+                    #[cfg(not(feature = "mcp"))]
+                    let _ = folder;
+                }
+                Effect::ResolveMissing(choice) => {
+                    #[cfg(feature = "mcp")]
+                    if let Some(domains) = self.handle.domains.get() {
+                        let (projects, state) = (domains.projects.clone(), domains.state.clone());
+                        let handle = self.handle.clone();
+                        std::thread::spawn(move || {
+                            if let Err(e) = crate::missing::resolve(&projects, &state, &choice) {
+                                handle.notify(&e);
+                            }
+                            if let Some(poke) = handle.compare_missing.get() {
+                                let _ = poke.send(());
+                            }
+                        });
+                    }
+                    #[cfg(not(feature = "mcp"))]
+                    let _ = choice;
+                }
+                Effect::StopWork | Effect::ResumeWork => {
+                    let stop = effect == Effect::StopWork;
+                    #[cfg(feature = "mcp")]
+                    if let Some(access) = self.handle.access.get() {
+                        let done = if stop {
+                            access.stop_work()
+                        } else {
+                            access.resume_work()
+                        };
+                        if let Err(e) = done {
+                            self.notify(&e);
+                        }
+                    }
+                    #[cfg(not(feature = "mcp"))]
+                    let _ = stop;
+                }
                 Effect::ShutDown => {
                     self.quit_deadline = Some(Instant::now() + QUIT_TIMEOUT);
                     self.stopping = self.stop_work.take().map(std::thread::spawn);
@@ -577,6 +868,7 @@ pub mod system {
             let started = tray::system::start(self.state, move |command| {
                 handle.send(Signal::Core(match command {
                     MenuCommand::Open => Event::OpenRequested,
+                    MenuCommand::StopWork => Event::StopWorkToggled,
                     MenuCommand::Quit => Event::QuitRequested,
                 }));
             });

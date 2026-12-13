@@ -498,7 +498,10 @@ mod tests {
         agent.list(1, json!({}));
         let answer = agent.read();
         assert_eq!(answer["id"], 1);
-        assert_eq!(answer["result"]["content"][0]["text"], "web");
+        assert_eq!(
+            answer["result"]["content"][0]["text"],
+            r#"{"projects":[{"access":false,"name":"web"}]}"#
+        );
         agent.list(2, json!({"extra": 1}));
         let answer = agent.read();
         assert!(answer["error"].is_object() || answer["result"]["isError"] == true);
@@ -533,7 +536,10 @@ mod tests {
             json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params":
             {"name": "list_projects", "arguments": {}, "_meta": meta("calling")}}),
         );
-        assert_eq!(agent.read()["result"]["content"][0]["text"], "web");
+        assert_eq!(
+            agent.read()["result"]["content"][0]["text"],
+            r#"{"projects":[{"access":false,"name":"web"}]}"#
+        );
         assert_eq!(names(&dir), ["calling", "discovering"]);
         agent.close().unwrap();
         core.stop();
@@ -575,7 +581,10 @@ mod tests {
         agent.list(3, json!({}));
         let answer = agent.read();
         assert_eq!(answer["id"], 3);
-        assert_eq!(answer["result"]["content"][0]["text"], "web");
+        assert_eq!(
+            answer["result"]["content"][0]["text"],
+            r#"{"projects":[{"access":false,"name":"web"}]}"#
+        );
         agent.close().unwrap();
         core.stop();
     }

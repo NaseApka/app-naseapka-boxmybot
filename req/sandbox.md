@@ -19,10 +19,10 @@ Agent si o systémový balíček řekne přes MCP ([[mcp/R1]]); appka ho nainsta
 Každý projekt si bez roota vytvoří vlastní Python prostředí ve svém domově ([[projects/R5]]), včetně vlastní verze Pythonu; různé projekty mohou používat různé verze.
 
 ## R7 · omezení · konzultant
-Linux běží bez práv správce a odděleně od počítače uživatele: ve Windows je emulátor v izolovaném prostředí AppContainer, na Macu oddělení zajišťuje virtualizace systému a virtuální počítač nemá síťovou kartu, na Ubuntu běží emulátor bez sítě a s přístupem jen ke svým souborům, omezený prostředky systému. Nemá žádný přímý přístup k síti a k souborům smí jen do kořenové složky projektů a ke svým vlastním souborům. Síť i veškerá komunikace s appkou jdou výhradně přes appku, která hlídá povolené domény ([[network/R5]]). Appka Linux bez této izolace nikdy nespustí; když izolaci nejde vytvořit, Linux se nespustí a appka to uživateli srozumitelně oznámí. Rychlost ve Windows tím zůstává podle [[R2]].
+Linux běží bez práv správce a odděleně od počítače uživatele: ve Windows je emulátor v izolovaném prostředí AppContainer, na Macu oddělení zajišťuje virtualizace systému a virtuální počítač nemá síťovou kartu, na Ubuntu běží emulátor bez sítě a s přístupem jen ke svým souborům, omezený prostředky systému. Nemá žádný přímý přístup k síti ani k souborům uživatele; smí jen ke svým vlastním souborům a soubory projektů dostává výhradně přes appku ([[R3]]). Síť i veškerá komunikace s appkou jdou výhradně přes appku, která hlídá povolené domény ([[network/R5]]). Appka Linux bez této izolace nikdy nespustí; když izolaci nejde vytvořit, Linux se nespustí a appka to uživateli srozumitelně oznámí. Rychlost ve Windows tím zůstává podle [[R2]].
 
 ## R8 · omezení · konzultant
-Projekty jsou od sebe oddělené jen uživateli Linuxu ([[projects/R2]]); agent, který by přes chybu v Linuxu získal roota, by viděl všechny projekty, ale nic dalšího na počítači uživatele ([[R7]]). Je to přijatelný známý limit, protože všechny projekty patří témuž uživateli.
+Linux vidí jen projekty, které má agent právě povolené ([[mcp/R22]]); ostatní projekty appka do Linuxu nezpřístupní. Mezi povolenými projekty jsou projekty od sebe oddělené jen uživateli Linuxu ([[projects/R2]]); agent, který by přes chybu v Linuxu získal roota, by viděl povolené projekty, ale nic dalšího na počítači uživatele ([[R7]]). Domovy projektů v Linuxu ([[projects/R2]]) zůstávají na disku Linuxu i u projektů, které právě povolené nejsou; root v Linuxu by je viděl. Obojí je přijatelný známý limit.
 @schváleno: zákazník
 
 ## R9 · funkční · zákazník
@@ -32,8 +32,11 @@ Emulátor ([[R1]]) se nespouští se startem appky, aby na slabém počítači z
 Požadavek agenta, který potřebuje Linux, počká na jeho start ([[R9]]) nejvýš 30 sekund, a když Linux naběhne, rovnou se provede; čeká appka, agent sám čekat nemusí umět. Nestihne-li naběhnout, dostane agent odpověď, že se Linux ještě spouští, s pokynem volání hned zopakovat a zkoušet to aspoň 2 minuty. Zopakované volání čeká stejně. Odpověď je srozumitelně odlišená od chyby, aby agent práci nevzdal. Nepodaří-li se Linux spustit, dostane agent místo toho hned chybu s důvodem. Pevný limit doby startu není, závisí na počítači.
 
 ## R11 · funkční · konzultant
-Po 30 minutách bez požadavku agenta appka Linux řádně vypne a uvolní paměť; další požadavek ho znovu spustí ([[R9]]). Dokud běží příkaz na pozadí ([[mcp/R15]]), Linux se nevypne. Uživatel ho může vypnout i ručně z ikony appky ([[ui/R6]]).
+Po 30 minutách bez požadavku agenta appka Linux řádně vypne a uvolní paměť; další požadavek ho znovu spustí ([[R9]]). Dokud běží příkaz na pozadí ([[mcp/R15]]), Linux se nevypne. Uživatel ho může vypnout i ručně z ikony appky ([[ui/R6]]) nebo zastavit celou práci ([[ui/R14]]).
 @schváleno: zákazník
 
 ## R12 · funkční · zákazník
 Když Linuxu dojde přidělená paměť, odkládá ji na disk do souboru, který roste podle skutečné potřeby, nejvýš do 2 GB. Po vypnutí Linuxu ([[R11]]) se soubor smaže a místo se uvolní; zůstane-li po pádu appky, smaže se při dalším spuštění. Obsah souboru je šifrovaný klíčem, který se nikam neukládá, aby se na disk nedostala čitelná tajemství ([[projects/R9]]).
+
+## R13 · funkční · zákazník
+Disk Linuxu s domovy projektů ([[projects/R6]]) roste podle skutečného obsahu a po smazání dat se zmenší: místo uvolněné smazáním domova ([[projects/R8]]), obnovením prostředí ([[projects/R7]]) nebo smazáním souborů v domově se vrátí počítači uživatele nejpozději při dalším vypnutí Linuxu ([[R11]]). Dočasné soubory (`~/tmp`, [[projects/R5]]) neleží na trvalém disku a po vypnutí Linuxu zmizí. Okno ([[ui/R3]]) u každého projektu ukazuje, kolik místa zabírá jeho domov, a celkovou velikost disku Linuxu. Splněno, když v automatických testech po vytvoření a smazání 5 GB souboru v domově a vypnutí Linuxu zabírá disk na počítači uživatele nejvýš o 200 MB víc než předtím.

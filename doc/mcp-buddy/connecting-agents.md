@@ -12,6 +12,15 @@ Propojení má vždy dvě části a potřeba jsou obě:
 2. **Bezpečné nastavení:** agentovi se vypne vlastní spouštění příkazů
    a čtení souborů mimo složku projektu.
 
+## Povolení projektu
+
+Agent na začátku chatu požádá o projekt, se kterým chcete pracovat, případně
+o založení nového. V okně MCP Buddy se ukáže žádost s jeho zdůvodněním
+a vy ji povolíte, nebo zamítnete. Povolení najdete v okně v oddílu
+**Povolené projekty** a můžete ho kdykoli odebrat.
+
+Agent se může ptát i na povolení samotných nástrojů MCP Buddy; ty povolte.
+
 ## Proč je potřeba bezpečné nastavení
 
 Claude i Codex umějí pracovat s počítačem i bez MCP Buddy. Bez druhé části by

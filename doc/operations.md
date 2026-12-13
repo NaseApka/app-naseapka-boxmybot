@@ -58,9 +58,10 @@ přihlášení se zruší vždy. Složka s projekty se nemaže nikdy.
 | Co | Kde ve Windows |
 |---|---|
 | `settings.yaml`: složka pro projekty, vzhled a další volby | `%APPDATA%\naseapka\naseapka-mcp-buddy\config\` |
-| `state.yaml`: vnitřní stav appky na tomto počítači | `%LOCALAPPDATA%\naseapka\naseapka-mcp-buddy\data\` |
+| `state.yaml`: vnitřní stav appky na tomto počítači; u povolených projektů jen otisk SHA-256 tokenu agenta, ne token | `%LOCALAPPDATA%\naseapka\naseapka-mcp-buddy\data\` |
 | `crash.log`: záznam pádu appky (chyba a místo v kódu) pro diagnostiku; smí se smazat | `%LOCALAPPDATA%\naseapka\naseapka-mcp-buddy\data\` |
-| `linux\data.qcow2`: disk Linuxu s domovy projektů, roste podle potřeby až do 32 GB | `%LOCALAPPDATA%\naseapka\naseapka-mcp-buddy\data\` |
+| `linux\data.qcow2`: disk Linuxu s domovy projektů, roste podle potřeby až do 32 GB; po vypnutí Linuxu se zmenší, pokud by to uvolnilo víc než 1 GB (`qemu-img` v AppContaineru emulátoru, do nového souboru a výměna) | `%LOCALAPPDATA%\naseapka\naseapka-mcp-buddy\data\` |
+| `linux\sizes.json`: poslední zjištěné velikosti domovů a disku Linuxu pro okno; smí se smazat | `%LOCALAPPDATA%\naseapka\naseapka-mcp-buddy\data\` |
 | pomocné soubory běžící appky, jdou kdykoli vytvořit znovu | `%LOCALAPPDATA%\naseapka\naseapka-mcp-buddy\cache\` |
 | spouštění po přihlášení | registr, `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
 
@@ -98,7 +99,11 @@ v okénku s chybou. Pomůže soubor opravit, nebo smazat a složku vybrat znovu.
 - Zápis mnoha malých souborů z Linuxu do složky projektu je pomalý, desítky
   milisekund na soubor. Agent má pokyn držet balíčky a mezivýsledky v domově.
 - Projekty jsou v Linuxu oddělené uživateli. Kdo by v něm získal práva správce,
-  viděl by domovy a připojené složky všech projektů, nic dalšího na počítači.
+  viděl by domovy všech projektů a připojené složky povolených projektů, nic
+  dalšího na počítači.
+- Jádro jednou za minutu porovná uživatele v Linuxu se záznamy v `state.yaml`.
+  Uživatele bez záznamu i s domovem samo smaže a zapíše to do výstupu jádra.
+  `~/tmp` je v paměti Linuxu (nejvýš 1 GB na projekt) a nezapisuje se na disk.
 - První spuštění Linuxu po instalaci může zdržet antivirus, který čte nové
   soubory.
 - Příkazy v Linuxu se zatím nedostanou na internet.

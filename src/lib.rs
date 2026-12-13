@@ -2,7 +2,10 @@
 //! a display (SPEC.md §Testy).
 
 #[cfg(feature = "mcp")]
+pub mod access;
+#[cfg(feature = "mcp")]
 pub mod agents;
+pub mod antivirus;
 pub mod app;
 #[cfg(feature = "tray")]
 pub mod autostart;
@@ -27,14 +30,19 @@ pub mod installation;
 pub mod ipc;
 #[cfg(feature = "vm")]
 pub mod linux;
+pub mod linux_sizes;
 pub mod list_count;
 #[cfg(feature = "mcp")]
 pub mod mcp;
+pub mod missing;
+pub mod missing_dialog;
 pub mod output;
 pub mod paths;
 pub mod ports;
+pub mod project_access;
 pub mod project_detail;
 pub mod project_fs;
+pub mod project_requests;
 pub mod projects;
 pub mod protected;
 pub mod proxy_policy;
@@ -47,6 +55,7 @@ pub mod settings;
 #[cfg(feature = "vm")]
 pub mod sftp;
 pub mod store;
+pub mod style;
 #[cfg(feature = "mcp")]
 pub mod tools;
 pub mod tray;

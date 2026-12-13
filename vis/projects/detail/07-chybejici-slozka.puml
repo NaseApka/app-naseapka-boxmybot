@@ -1,0 +1,34 @@
+' title: Chybějící složka projektu
+' type: wireframe
+' req: projects/R17
+@startsalt
+{
+{^"<b>1 · Varování</b>"
+  Složka projektu Web kavárny zmizela
+  Původní cesta: C:\Users\Jana\Projekty\web-kavarny
+  Bez složky s projektem agent nemůže pracovat.
+  Projekt zůstane v seznamu červeně.
+  Vyberte, co s projektem udělat:
+  (X) Připojit k nové složce: web-kavarny-2026
+  ( ) Vybrat jinou složku…
+  ( ) Složku jsem smazal(a): smazat i data projektu
+  a jeho prostředí v Linuxu natrvalo
+  { [ Pokračovat ] | [ Vrátím složku na místo ] | [ Rozhodnout později ] }
+}
+{^"<b>2 · Potvrzení smazání</b>"
+  Smazat data projektu Web kavárny natrvalo?
+  Natrvalo se smažou: nastavení, výjimky a zablokovaná spojení,
+  přidělené porty, tajemství, vzdálené servery
+  a prostředí projektu v Linuxu.
+  Repozitář na GitHubu zůstane.
+  { [ Smazat natrvalo ] | [ Zpět ] }
+}
+{^"<b>3 · Rozhodnout později</b>"
+  Projekt zůstane v seznamu červeně
+  jako složka nenalezena.
+  Varování se ukáže znovu
+  při dalším spuštění appky.
+  { [ Zavřít ] }
+}
+}
+@endsalt

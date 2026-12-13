@@ -12,7 +12,21 @@ pub enum TrayState {
     #[default]
     Normal,
     Attention,
+    /// The user stopped all work (`ui/R14`).
+    Stopped,
     Error,
+}
+
+/// Whether the work is stopped: the menu offers Pokračovat instead of
+/// Zastavit práci.
+static WORK_STOPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_work_stopped(stopped: bool) {
+    WORK_STOPPED.store(stopped, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn work_stopped() -> bool {
+    WORK_STOPPED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 impl TrayState {
@@ -20,6 +34,7 @@ impl TrayState {
     pub fn tooltip(self) -> String {
         match self {
             TrayState::Normal => crate::DISPLAY_NAME.to_owned(),
+            TrayState::Stopped => tr_args("tray-stopped", &[("app", crate::DISPLAY_NAME.into())]),
             TrayState::Attention => {
                 tr_args("tray-attention", &[("app", crate::DISPLAY_NAME.into())])
             }
@@ -32,15 +47,18 @@ impl TrayState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuCommand {
     Open,
+    /// Zastavit práci, or Pokračovat after it (`ui/R14`).
+    StopWork,
     Quit,
 }
 
 impl MenuCommand {
-    pub const ALL: [MenuCommand; 2] = [MenuCommand::Open, MenuCommand::Quit];
+    pub const ALL: [MenuCommand; 3] = [MenuCommand::Open, MenuCommand::StopWork, MenuCommand::Quit];
 
     pub fn id(self) -> &'static str {
         match self {
             MenuCommand::Open => "open",
+            MenuCommand::StopWork => "stop-work",
             MenuCommand::Quit => "quit",
         }
     }
@@ -48,7 +66,22 @@ impl MenuCommand {
     pub fn label(self) -> String {
         match self {
             MenuCommand::Open => tr("tray-open"),
+            MenuCommand::StopWork if work_stopped() => tr("tray-resume"),
+            MenuCommand::StopWork => tr("tray-stop-work"),
             MenuCommand::Quit => tr("tray-quit"),
+        }
+    }
+
+    /// Colored mark next to the label: the native menu has no red text, so
+    /// Zastavit práci gets a red square and Pokračovat a green triangle.
+    #[cfg(feature = "tray")]
+    pub fn icon_png(self) -> Option<&'static [u8]> {
+        match self {
+            MenuCommand::StopWork if work_stopped() => {
+                Some(include_bytes!("../assets/tray/menu-resume.png"))
+            }
+            MenuCommand::StopWork => Some(include_bytes!("../assets/tray/menu-stop.png")),
+            _ => None,
         }
     }
 
@@ -62,6 +95,7 @@ fn icon_bytes(state: TrayState) -> &'static [u8] {
     match state {
         TrayState::Normal => include_bytes!("../assets/tray/normal.png"),
         TrayState::Attention => include_bytes!("../assets/tray/attention.png"),
+        TrayState::Stopped => include_bytes!("../assets/tray/stopped.png"),
         TrayState::Error => include_bytes!("../assets/tray/error.png"),
     }
 }
@@ -69,7 +103,13 @@ fn icon_bytes(state: TrayState) -> &'static [u8] {
 /// The icon of the state as RGBA pixels, width and height.
 #[cfg(feature = "tray")]
 pub fn rgba(state: TrayState) -> Result<(Vec<u8>, u32, u32), String> {
-    let mut reader = png::Decoder::new(std::io::Cursor::new(icon_bytes(state)))
+    decode(icon_bytes(state))
+}
+
+/// A PNG as RGBA pixels, width and height.
+#[cfg(feature = "tray")]
+pub fn decode(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
         .read_info()
         .map_err(|e| e.to_string())?;
     let size = reader.output_buffer_size().ok_or("icon is too large")?;
@@ -98,7 +138,7 @@ pub mod system {
     use std::cell::RefCell;
     use std::sync::Arc;
 
-    use tray_icon::menu::{Menu, MenuEvent, MenuItem};
+    use tray_icon::menu::{IconMenuItem, Menu, MenuEvent};
     use tray_icon::{
         Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
     };
@@ -108,7 +148,12 @@ pub mod system {
     // TrayIcon is not Send: it lives on the thread of the core's event loop.
     thread_local! {
         static ICON: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
-        static ITEMS: RefCell<Vec<MenuItem>> = const { RefCell::new(Vec::new()) };
+        static ITEMS: RefCell<Vec<IconMenuItem>> = const { RefCell::new(Vec::new()) };
+    }
+
+    fn menu_icon(command: MenuCommand) -> Option<tray_icon::menu::Icon> {
+        let (rgba, width, height) = super::decode(command.icon_png()?).ok()?;
+        tray_icon::menu::Icon::from_rgba(rgba, width, height).ok()
     }
 
     fn icon(state: TrayState) -> Result<Icon, String> {
@@ -122,8 +167,15 @@ pub mod system {
         on_command: impl Fn(MenuCommand) + Send + Sync + 'static,
     ) -> Result<(), String> {
         let menu = Menu::new();
-        let items = MenuCommand::ALL
-            .map(|command| MenuItem::with_id(command.id(), command.label(), true, None));
+        let items = MenuCommand::ALL.map(|command| {
+            IconMenuItem::with_id(
+                command.id(),
+                command.label(),
+                true,
+                menu_icon(command),
+                None,
+            )
+        });
         for item in &items {
             menu.append(item).map_err(|e| e.to_string())?;
         }
@@ -160,6 +212,12 @@ pub mod system {
     /// Changes icon and tooltip by app state. Call from the event loop
     /// thread; other threads use `background::system::CoreHandle`.
     pub fn set_state(state: TrayState) -> Result<(), String> {
+        ITEMS.with_borrow(|items| {
+            for (item, command) in items.iter().zip(MenuCommand::ALL) {
+                item.set_text(command.label());
+                item.set_icon(menu_icon(command));
+            }
+        });
         let icon = icon(state)?;
         ICON.with_borrow(|slot| {
             let tray = slot.as_ref().ok_or("the icon is not running")?;
@@ -174,6 +232,7 @@ pub mod system {
         ITEMS.with_borrow(|items| {
             for (item, command) in items.iter().zip(MenuCommand::ALL) {
                 item.set_text(command.label());
+                item.set_icon(menu_icon(command));
             }
         });
         set_state(state)
@@ -259,6 +318,7 @@ pub mod system {
                 .map(|command| {
                     ksni::menu::StandardItem {
                         label: command.label().replace('_', "__"),
+                        icon_data: command.icon_png().map(<[u8]>::to_vec).unwrap_or_default(),
                         activate: Box::new(move |tray: &mut Self| (tray.on_command)(command)),
                         ..Default::default()
                     }
@@ -366,6 +426,9 @@ mod tests {
             include_bytes!("../assets/tray/normal.png").as_slice(),
             include_bytes!("../assets/tray/error.png").as_slice(),
             include_bytes!("../assets/tray/attention.png").as_slice(),
+            include_bytes!("../assets/tray/stopped.png").as_slice(),
+            include_bytes!("../assets/tray/menu-stop.png").as_slice(),
+            include_bytes!("../assets/tray/menu-resume.png").as_slice(),
         ] {
             assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
         }

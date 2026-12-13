@@ -34,7 +34,7 @@ Okno u `read_write` upozorní, že nahrání přepíše existující soubor. V p
 
 ## Nástroje MCP (`remote/R1`, `remote/R7`)
 
-Všechny mají `project` a `server` (název); cesty na serveru jsou relativní k `remote_dir`, místní relativní ke složce projektu. Cesta mimo `remote_dir` nebo mimo složku projektu (i přes `..`, odkaz nebo chráněnou cestu podle `projects/R16`) skončí chybou. Linux nepotřebují.
+Všechny mají `token` (`features/mcp/project-access.md`) a `server` (název); cesty na serveru jsou relativní k `remote_dir`, místní relativní ke složce projektu. Cesta mimo `remote_dir` nebo mimo složku projektu (i přes `..`, odkaz nebo chráněnou cestu podle `projects/R16`) skončí chybou. Linux nepotřebují.
 
 | Nástroj | Parametry | Výsledek |
 |---|---|---|

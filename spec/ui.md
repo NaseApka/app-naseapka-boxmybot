@@ -8,11 +8,12 @@ Texty jsou česky, rodově neutrální, srozumitelné netechnikovi. Překlady, v
 |---|---|---|
 | `normal` | jinak | MCP Buddy |
 | `error` | trvá chyba, kterou má uživatel řešit | MCP Buddy – něco nefunguje |
-| `attention` | čeká žádost na uživatele: adresa (`network/R12`), zapnutí zálohy (`github/R10`), vzdálený server (`remote/R2`), nastavení ze šablony (`templates/R6`) | MCP Buddy – čeká na vás žádost |
+| `stopped` | uživatel zastavil práci (`ui/R14`) | MCP Buddy – práce zastavena |
+| `attention` | čeká žádost na uživatele: projekt (`mcp/R6`), adresa (`network/R12`), zapnutí zálohy (`github/R10`), vzdálený server (`remote/R2`), nastavení ze šablony (`templates/R6`) | MCP Buddy – čeká na vás žádost |
 
 Ve Windows jádro po instalaci jednou nastaví, aby byla ikona vidět přímo v liště (ve Windows 11 `IsPromoted` u záznamu appky v `HKCU\Control Panel\NotifyIconSettings`, který systém založí po prvním zobrazení ikony), a poznamená si to do `tray_promoted` (`entities.md`). Potom nastavení nemění, takže ikonu schovanou uživatelem nechá schovanou. Nejde-li to (záznam chybí, Windows 10), zůstane ikona mezi skrytými bez hlášky. Na Macu horní lišta, na Ubuntu `ubuntu.md` §Ikona.
 
-Je-li připojený aspoň jeden agent (otevřené spojení spojky, `ui/R13`), ikona má ve všech stavech značku připojení a popisek i menu ukazují „Připojení agenti: N“. `attention` má přednost před `error`. Menu: Otevřít; Vypnout Linux (jen když běží nebo startuje; běžící příkazy na pozadí vyžadují potvrzení, `sandbox/R11`); Ukončit (běžící příkazy na pozadí také vyžadují potvrzení). Průběh ukončení je v `runtime.md` §Ukončení.
+Je-li připojený aspoň jeden agent (otevřené spojení spojky, `ui/R13`), ikona má ve všech stavech značku připojení a popisek i menu ukazují „Připojení agenti: N“. `attention` má přednost před `stopped` a ta před `error`. Menu: Otevřít; **Zastavit práci** (červeně), po zastavení **Pokračovat** (`ui/R14`); Vypnout Linux (jen když běží nebo startuje; běžící příkazy na pozadí vyžadují potvrzení, `sandbox/R11`); Ukončit (běžící příkazy na pozadí také vyžadují potvrzení). Průběh ukončení je v `runtime.md` §Ukončení.
 
 Systémové upozornění přijde při nové žádosti, při nové verzi (`platform/R4`) a při nové chybě. Kliknutí otevře okno, kde jsou žádosti, chyby i nová verze nahoře. Stejná událost se neupozorňuje opakovaně.
 
@@ -34,16 +35,19 @@ Appka odmítne adresář, který obsahuje data nebo instalaci appky nebo v nich 
 
 ## Hlavní okno (`ui/R1`, `ui/R2`)
 
-Shora: čekající žádosti (adresa, záloha, vzdálený server, nastavení ze šablony); chyby s radou; pruh nové verze (šablona); agenti, kteří se připojili, s časem posledního spojení, a odkaz na návod k propojení; kořenový adresář s tlačítky Otevřít složku a Změnit; seznam projektů s počtem. Řádek projektu: název, běžící příkazy, upozornění na neodeslanou zálohu. Chybějící projekt je označený „složka nenalezena“ s tlačítky Připojit k jiné složce a Smazat data (`projects/R17`). Prázdný seznam vysvětlí, že projekt je podsložka a že ho umí založit i agent. Dále Nový projekt ze šablony a seznam šablon s přidáním (výběr souboru i přetažení) a odebráním (`features/templates/templates.md`), Nastavení, Zkontrolovat, že vše funguje (`features/app/diagnostics.md`) a Záloha na GitHub (`features/github/backup.md`). Po připojení GitHubu okno nabídne zálohu nastavení a Obnovit ze zálohy (`features/backup/settings.md`).
+Shora: tlačítko Zastavit práci (§Zastavit práci); čekající žádosti (projekt, adresa, záloha, vzdálený server, nastavení ze šablony); chyby s radou; pruh nové verze (šablona); agenti, kteří se připojili, s časem posledního spojení, a odkaz na návod k propojení; povolené projekty s Odebrat (`features/mcp/project-access.md`); kořenový adresář s tlačítky Otevřít složku a Změnit; seznam projektů s počtem; celková velikost disku Linuxu (`sandbox/R13`). Řádek projektu: název, běžící příkazy, upozornění na neodeslanou zálohu. Chybějící projekt je červeně označený „složka nenalezena“ s tlačítky Připojit k jiné složce a Smazat data; zjištění chybějící složky otevře okno s varováním (`features/projects/projects.md` §Chybějící složka, `projects/R17`). Prázdný seznam vysvětlí, že projekt je podsložka a že ho umí založit i agent. Dále Nový projekt ze šablony a seznam šablon s přidáním (výběr souboru i přetažení) a odebráním (`features/templates/templates.md`), Nastavení, Zkontrolovat, že vše funguje (`features/app/diagnostics.md`) a Záloha na GitHub (`features/github/backup.md`). Po připojení GitHubu okno nabídne zálohu nastavení a Obnovit ze zálohy (`features/backup/settings.md`).
 
 ## Detail projektu (`ui/R3`)
 
 - **Povolené adresy:** výjimky projektu s doménou, protokolem a portem, přidání (protokol předvyplní port) a odebrání; sady (`network/R18`) přidané a odebírané jedním kliknutím, s náhledem adres a nabídkou nové verze ke schválení; seznam zablokovaných spojení s doménou, protokolem, portem a důvodem, zaškrtnutím se povolí (kromě místní sítě a tohoto počítače); rozbalitelný výchozí seznam jen pro čtení; odkaz Otevřít konfigurační soubor (`network/R6`, `ui/R3`). V začátečnickém režimu bez protokolu, portu a seznamu zablokovaných spojení (`ui/R12`).
 - **Změny a verze:** rozdělaná a odložené změny, přijmout, odložit, zahodit, vrátit k…, seznam verzí, vydat verzi (`features/github/changes.md`).
+- **Místo v Linuxu:** velikost domova projektu a čas zjištění (`sandbox/R13`, `features/sandbox/linux.md` §Místo na disku).
 - **Vzdálené servery:** přidání, potvrzení žádosti agenta, potvrzení otisku, Vyzkoušet připojení (`features/remote/files.md`).
 - **Zpřístupněné servery:** adresy s Otevřít a Vypnout, u dočasné adresy důvod (`features/network/published-servers.md`).
 - **Tajemství:** seznam jmen, přidat, nahradit, smazat. Trvale viditelný text: „Agent může tato tajemství získat, protože je dostávají jeho příkazy. Ukládejte jen údaje s omezeným oprávněním, které jde snadno zneplatnit.“ (`projects/R11`)
 - **Záloha:** zapnout, vypnout, stav, zpráva pro agenta, vynechané soubory (`features/github/backup.md`).
+- **Povolení agentů:** povolení projektu s Odebrat (`mcp/R22`).
+- **Bez gitu:** projekt bez gitu má trvale viditelné upozornění: „Soubory tohoto projektu nejsou chráněné. Co agent přepíše nebo smaže, nejde v MCP Buddy vrátit. Do projektu dávejte kopie, ne jediné originály, a zapněte ukládání verzí.“ s tlačítkem Zapnout git (`projects/R18`, `github/R12`).
 - **Obnovit prostředí** a **Smazat projekt** (`features/projects/projects.md`).
 
 ## Stav práce na projektu (`ui/R13`)
@@ -55,6 +59,22 @@ V řádku projektu v hlavním okně i v záhlaví detailu projektu je trvale vid
 - **Příkazy na pozadí:** počet běžících (`mcp/R15`), jen když je nenulový.
 
 Údaje drží jádro v paměti (`ProjectActivity`, `entities.md`), neukládají se; po restartu jádra začínají prázdné. Jádro posílá změnu oknu hned, ne pravidelným dotazováním, takže se okno změní do 2 sekund od požadavku. Indikace je v obou režimech stejná (`ui/R12`).
+
+## Zastavit práci (`ui/R14`)
+
+Červené tlačítko „Zastavit práci“ je vždy nahoře v hlavním okně (i nad úvodem, nad žádostmi a v detailu projektu, bez ohledu na režim okna) a v menu ikony. Stisk bez potvrzení:
+
+1. jádro přepne do stavu `stopped` (uloží ho v `state.yaml`, takže trvá i po restartu appky) a od té chvíle každé volání nástroje kromě `list_projects` odmítne výsledkem s chybou `user_stopped`: „The user stopped all work in MCP Buddy. Do not retry; wait until the user resumes.“ Čekající žádosti agenta zamítne;
+2. souběžně ukončí všechny příkazy včetně příkazů na pozadí, vestavěný prohlížeč, přenosy na vzdálené servery a odesílání na GitHub (git v Linuxu i zápisy jádra přes API) a vypne Linux jako `runtime.md` §Ukončení, nejpozději po 4 s násilně. Zpřístupněné servery tím přestanou běžet;
+3. okno ukáže, co bylo přerušeno: příkazy (projekt, začátek textu příkazu, jak dlouho běžel), přenosy a odesílání (projekt, cíl, kolik se stihlo), u přerušeného přenosu upozornění, že cíl může být neúplný.
+
+Linux se ve stavu `stopped` nespustí ani akcí uživatele. Tlačítko **Pokračovat** stav zruší; povolení projektů (`mcp/R22`) zůstávají a nic se samo neobnoví, další volání agenta Linux spustí jako obvykle.
+
+## Dialogy a vzhled (šablona v27, v28)
+
+Potvrzení (smazání, obnova prostředí, odebrání povolení, výjimky), varování o chybějící složce (`projects/R17`), Nastavení, O aplikaci a rozšířený detail žádostí jsou modální dialogy uvnitř hlavního okna podle šablony §Dialogy (`app::dialog`), ne samostatná okna. Potřebuje-li dialog ukázat jádro při zavřeném okně, otevře hlavní okno a dialog v něm. Žádosti agentů (projekt, adresa, záloha, vzdálený server) dialogem nejsou: zůstávají jako položky nahoře v hlavním okně, aby jich mohlo čekat víc najednou a dialog neblokoval tlačítko Zastavit práci.
+
+Hlavní okno (`ui/R15`) se otevírá 900 × 640 (`WINDOW_SIZE`) a nejde zmenšit pod 800 × 600 (`MIN_WINDOW_SIZE`, víc než minimum šablony 480 × 360). Je-li pracovní plocha obrazovky menší, okno se otevře maximalizované a minimum se sníží na její velikost, nejméně však na minimum šablony. Tlačítko Zastavit práci a čekající žádosti jsou v pevné horní části nad posouvaným obsahem; ostatní obsah (seznam projektů, detail) se posouvá. Řádek žádosti se v šířce 800 bodů zalomí tak, aby text i tlačítka Povolit a Zamítnout byly celé vidět. Ovládací prvky mají společný vzhled ze `style.rs` (šablona §Vzhled ovládacích prvků); řádky projektů, žádosti a karty v detailu projektu jsou seskupené do `egui::Frame::group`. Červené tlačítko Zastavit práci (§Zastavit práci) je jediná vlastní barva tlačítka a je definovaná ve `style.rs` pro světlý i tmavý režim.
 
 ## Režim okna (`ui/R12`)
 
@@ -105,3 +125,6 @@ Každá chyba říká, co nefunguje, co to znamená a co udělat; technický det
 8. Přepnutí režimu a zpět nezmění žádné nastavení ani data; žádost agenta vypadá v obou režimech stejně (`ui/R12`).
 9. Ve Windows 11 je ikona po instalaci vidět v liště; když ji uživatel schová a appka se restartuje, zůstane schovaná (`ui/R6`).
 10. Do 2 sekund po prvním požadavku agenta na projekt ukáže řádek projektu i detail jméno agenta a stav Linuxu „se spouští“ nebo „běží“; ikona má značku připojení, dokud je spojka připojená; v obou režimech okna vypadá indikace stejně (`ui/R13`).
+11. Do 5 sekund po stisku Zastavit práci (v okně i v menu ikony) neběží žádný příkaz, přenos ani Linux; volání agenta vrací `user_stopped` i po restartu appky, dokud uživatel nestiskne Pokračovat; povolení projektů zůstanou (`ui/R14`).
+12. Detail projektu bez gitu ukazuje upozornění na nechráněné soubory (`projects/R18`).
+13. V okně 800 × 600 test najde celé viditelné tlačítko Zastavit práci i obě tlačítka žádosti o projekt s dlouhým názvem; okno nejde zmenšit pod 800 × 600 (`ui/R15`).

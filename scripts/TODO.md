@@ -5,7 +5,25 @@
 ## Právě rozdělané
 - Nové logo a ikony (z `.drop/2026-12-12-075349-*`): `assets/app.png` (výřez z banneru), lišta `normal`/`error`/`attention`,
   stav `attention` v jádru (přednost před `error`, `ui/R6`), banner v okně O aplikaci a v README. Nasadit do Windows VM a prohlédnout.
-- Zkouška zpřístupnění webu (`publish_server`) s Jarkem ve Windows VM.
+- Zkouška zpřístupnění webu (`publish_server`) s Jarkem ve Windows VM (přes spojku ověřeno 9:05: 200 na `localhost:6020`).
+- Pád jádra po instalaci 12. 12. 9:01 (panika → 0x40000015, 1 s po startu), podruhé se nezopakoval. Přibyl `crash.log`
+  v místních datech; při dalším pádu z něj zjistit místo. Okno, kterému spadlo jádro, se k novému nepřipojí a instalátor
+  ho nechá běžet se starou chybou – navrhnout znovupřipojení (šablona?) a ukončení oken instalátorem.
+
+## Generace `spec-3c6945ba` (povolení projektů, Zastavit práci) – rozpracovaná
+Hotové: `ProjectGrant` a tokeny (`project_access`, `store`), `request_project` s čekáním 60 s, `pending`, 10 min ticha
+po zamítnutí (`project_requests`), všechny nástroje s `token`, `list_projects` s `access`, vypršení po 7 dnech (při volání
+a co hodinu), odebrání v okně ukončí projekt v Linuxu a zpřístupnění (`access.rs`, `Call::end_project`), smazání dat
+projektu ruší povolení, karta žádosti a oddíl Povolené projekty v okně. Zastavit práci: `work_stopped` v `state.yaml`,
+`user_stopped`, zamítnutí žádostí, vypnutí zpřístupnění a Linuxu, ikona `stopped`, menu Zastavit práci/Pokračovat, červené
+tlačítko a přerušené příkazy v okně. Dokumentace (`mcp-interface`, `limitations`, `capabilities`, `connecting-agents`, README), changelog.
+Zbývá:
+- Tlačítko Zapnout git u upozornění „Bez gitu“ – až bude git v appce (`github/R12`).
+- Zastavit práci: přerušit i běžící popředí příkazy (nejsou evidované; skončí s vypnutím Linuxu), přenosy a prohlížeč
+  (zatím nejsou); položka menu má místo červeného textu červenou ikonku (Jarek odsouhlasil).
+- Ověřit ve virtuálu hlášení antiviru (smazaný `vm/kernel` → karta s textem pro AI, `distribution.md` kritérium 9).
+- Připojení projektu k jiné složce povolení přenáší samo (podle `project_id`) – test chybí.
+- Ve Windows VM ověřit kritéria 2 (restart, odebrání do 1 s) a 11 z `ui.md` (do 5 s nic neběží).
 
 ## 1. Síť (`features/network/*`) – dokončení
 - Kritéria k ověření: 5 (ssh, sftp, lftp, git přes SSH na skutečný server), 7 (WebSocket hodinu bez provozu),
@@ -65,3 +83,11 @@
 - Windows VM: instalátor `vm_put` bez `path`, zkopírovat na `C:` a porovnat SHA-256; text vkládat schránkou (česká klávesnice).
   Projekty v `C:\Users\jarek\buddy-test\projekty`. Claude po nové verzi potřebuje novou konverzaci.
 - `cargo audit`/`cargo deny` nejsou v image.
+
+## spec-ed873b7d (soulad složek a domovů, místo na disku)
+Hotovo: `~/tmp` jako tmpfs 1 GB, `home_recreated`, mazání osiřelých uživatelů (při startu a každou minutu),
+varování o chybějící složce s předvybranou přejmenovanou složkou (ověřeno ve virtuálu), velikosti domovů
+a disku v okně, `fstrim` před vypnutím a zmenšení `data.qcow2` přes `qemu-img` po vypnutí.
+Zbývá ověřit ve virtuálu: kritérium 7 v `features/sandbox/linux.md` (5 GB soubor, po vypnutí disk nejvýš
+o 200 MB větší) a kritérium 10 v `projects.md` (Rozhodnout později a po restartu appky se varování ukáže znovu).
+`get_environment` zatím neexistuje, příznak `home_recreated` nese jen odpověď nástroje.

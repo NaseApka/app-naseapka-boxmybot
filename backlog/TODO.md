@@ -2,7 +2,7 @@
 
 Přerušeno 2026-12-12 na pokyn člověka.
 
-Číslo B-1 už je použité a smazané, znovu ho nepřidělovat. Další volné číslo je B-7.
+Číslo B-1 už je použité a smazané, znovu ho nepřidělovat. Další volné číslo je B-13.
 
 ## Hotové
 

@@ -7,6 +7,8 @@
                                 and other files
     release.py scripts <dir>    writes install.sh and install.ps1 for this app
                                 (SPEC.md §Instalační skripty)
+    release.py notes <dist>     writes <dist>/release-notes.md: SHA-256 of every
+                                installed file for the release notes
     release.py keygen <dir>     makes the primary and backup key pair once for
                                 all apps of NašeApka
     release.py channel <owner/repo>
@@ -28,7 +30,9 @@ import os
 import re
 import subprocess
 import sys
+import tarfile
 import tempfile
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -133,6 +137,60 @@ def other_files(dist: Path, version: str, required: list[str], flat: bool = Fals
     ]
 
 
+def archive_files(path: Path) -> list[tuple[str, str]]:
+    """(path in the installation, SHA-256) of every file of a package
+    archive; the top directory of the archive is the installation folder."""
+    try:
+        return read_archive(path)
+    except (zipfile.BadZipFile, tarfile.TarError) as e:
+        raise ReleaseError(f"{path}: balíček nejde přečíst ({e})") from e
+
+
+def read_archive(path: Path) -> list[tuple[str, str]]:
+    found = []
+    if path.name.endswith(".zip"):
+        with zipfile.ZipFile(path) as archive:
+            for info in archive.infolist():
+                if not info.is_dir():
+                    found.append((info.filename, hashlib.sha256(archive.read(info)).hexdigest()))
+    elif path.name.endswith(".tar.gz"):
+        with tarfile.open(path) as archive:
+            for member in archive:
+                if member.isfile():
+                    data = archive.extractfile(member).read()
+                    found.append((member.name, hashlib.sha256(data).hexdigest()))
+    return sorted((name.split("/", 1)[1], digest) for name, digest in found if "/" in name)
+
+
+def installed_files(dist: Path, items: list[dict]) -> list[dict]:
+    """Files each package puts on the computer (spec platform/R15). The
+    installer installs the content of the archive of the same version,
+    processor and system; a package without an archive has no list."""
+    archives = {(p["os"], p["arch"]): dist / p["name"] for p in items if p["kind"] == "archive"}
+    result = []
+    for p in items:
+        archive = archives.get((p["os"], p["arch"]))
+        if archive is None:
+            continue
+        for path, digest in archive_files(archive):
+            result.append({"package": p["name"], "path": path, "sha256": digest})
+    return result
+
+
+def notes(dist: Path) -> str:
+    """Markdown table of installed files for the release notes."""
+    info = json.loads((dist / "release.json").read_text(encoding="utf-8"))
+    lines = ["## Otisky instalovaných souborů (SHA-256)", ""]
+    for package in info["packages"]:
+        rows = [f for f in info.get("installed_files", []) if f["package"] == package["name"]]
+        lines += [f"### {package['name']}", "", f"Balíček: `{package['sha256']}`", ""]
+        if rows:
+            lines += ["| Soubor | SHA-256 |", "| --- | --- |"]
+            lines += [f"| `{f['path']}` | `{f['sha256']}` |" for f in rows]
+            lines.append("")
+    return "\n".join(lines) + "\n"
+
+
 def describe(
     dist: Path, app: str, version: str, date: str, required: list[str] = (), flat: bool = False
 ) -> bytes:
@@ -141,9 +199,11 @@ def describe(
     head = {"app": app, "version": version, "date": date}
     lines = ["{"]
     lines += [f"  {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}," for k, v in head.items()]
+    found = packages(dist, app, version, flat)
     for key, items in (
-        ("packages", packages(dist, app, version, flat)),
+        ("packages", found),
         ("files", other_files(dist, version, list(required), flat)),
+        ("installed_files", installed_files(dist, found)),
     ):
         body = ",\n".join(f"    {json.dumps(item, ensure_ascii=False)}" for item in items)
         lines.append(f'  "{key}": [' + (f"\n{body}\n  ]" if items else "]") + ",")
@@ -338,7 +398,7 @@ def keygen(directory: Path) -> None:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2 or argv[0] not in ("sign", "verify", "scripts", "keygen", "channel"):
+    if len(argv) != 2 or argv[0] not in ("sign", "verify", "scripts", "keygen", "channel", "notes"):
         print(__doc__, file=sys.stderr)
         return 2
     command, target = argv[0], Path(argv[1])
@@ -346,6 +406,9 @@ def main(argv: list[str]) -> int:
     try:
         if command == "keygen":
             keygen(target)
+            return 0
+        if command == "notes":
+            (target / "release-notes.md").write_text(notes(target), encoding="utf-8")
             return 0
         app = cargo_value("package", "name")
         version = cargo_value("package", "version")

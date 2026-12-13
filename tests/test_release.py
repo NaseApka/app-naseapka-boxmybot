@@ -6,8 +6,11 @@ import base64
 import json
 import shutil
 import sys
+import io
+import tarfile
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
@@ -20,6 +23,31 @@ PUBLIC = FIXTURES / "test-key.pem"
 OTHER = FIXTURES / "other-key.pem"
 
 
+def zip_of(files):
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr("app-1.3.0-x86_64-windows/", b"")
+        for name, content in files.items():
+            archive.writestr(f"app-1.3.0-x86_64-windows/{name}", content)
+    return data.getvalue()
+
+
+def tar_of(files):
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w:gz") as archive:
+        for name, content in files.items():
+            info = tarfile.TarInfo(f"app-1.3.0-x86_64-linux/{name}")
+            info.size = len(content)
+            archive.addfile(info, io.BytesIO(content))
+    return data.getvalue()
+
+
+def sha(data):
+    import hashlib
+
+    return hashlib.sha256(data).hexdigest()
+
+
 class ReleaseTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -29,8 +57,8 @@ class ReleaseTest(unittest.TestCase):
         self.placeholder.write_text("PLACEHOLDER\n")
         for name, data in {
             "app-1.3.0-x86_64-windows-setup.exe": b"setup",
-            "app-1.3.0-x86_64-windows.zip": b"zip",
-            "app-1.3.0-x86_64-linux.tar.gz": b"tar",
+            "app-1.3.0-x86_64-windows.zip": zip_of({"app.exe": b"exe", "sub/a.txt": b"a"}),
+            "app-1.3.0-x86_64-linux.tar.gz": tar_of({"app": b"elf"}),
             "app-1.3.0-aarch64-macos.dmg": b"dmg",
             "app-1.2.0-x86_64-linux.tar.gz": b"old",
             "other-1.3.0-x86_64-linux.tar.gz": b"other",
@@ -60,6 +88,19 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(setup["size"], 5)
         self.assertEqual(release.verify(self.dist, [PUBLIC], "app")["version"], "1.3.0")
 
+    def test_installed_files_with_hashes_per_package_and_in_the_notes(self):
+        self.sign([PUBLIC])
+        info = json.loads((self.dist / "release.json").read_text())
+        rows = {(f["package"], f["path"], f["sha256"]) for f in info["installed_files"]}
+        for package in ("app-1.3.0-x86_64-windows-setup.exe", "app-1.3.0-x86_64-windows.zip"):
+            self.assertIn((package, "app.exe", sha(b"exe")), rows)
+            self.assertIn((package, "sub/a.txt", sha(b"a")), rows)
+        self.assertIn(("app-1.3.0-x86_64-linux.tar.gz", "app", sha(b"elf")), rows)
+        self.assertFalse(any(f["package"].endswith(".dmg") for f in info["installed_files"]))
+        text = release.notes(self.dist)
+        self.assertIn(f"| `app.exe` | `{sha(b'exe')}` |", text)
+        self.assertIn("### app-1.3.0-x86_64-windows-setup.exe", text)
+
     def test_signing_fails_when_no_trusted_key_verifies(self):
         with self.assertRaises(release.ReleaseError):
             self.sign([self.placeholder, OTHER])
@@ -71,6 +112,7 @@ class ReleaseTest(unittest.TestCase):
         (self.dist / "app-1.3.0-x86_64-linux.tar.gz").write_bytes(b"evil")
         with self.assertRaises(release.ReleaseError):
             release.verify(self.dist, [PUBLIC], "app")
+        (self.dist / "app-1.3.0-x86_64-linux.tar.gz").write_bytes(tar_of({"app": b"elf"}))
         self.sign([PUBLIC])
         description = self.dist / "release.json"
         description.write_text(description.read_text().replace("2026-12-11", "2026-12-12"))

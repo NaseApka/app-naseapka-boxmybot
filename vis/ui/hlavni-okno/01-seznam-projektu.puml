@@ -1,16 +1,17 @@
 ' title: Seznam projektů
 ' type: wireframe
-' req: ui/R1, ui/R2, ui/R4, github/R6, projects/R17, ui/R13
+' req: ui/R1, ui/R2, ui/R4, github/R6, projects/R17, ui/R13, ui/R14, mcp/R22
 @startsalt
 {
 {^"<b>1 · Seznam projektů</b>"
+  [<color:#C0392B><b>■ Zastavit práci</b></color>]
   Kořenový adresář | "C:\Users\jana\MCP Buddy" | [Změnit]
   Agent | <color:#27AE60>propojen</color> | [Návod k propojení]
   --
   <b>Projekt</b> | <b>Agent</b> | <b>Linux</b> | .
-  Projekt A | <color:#27AE60>Claude · před 5 s</color> | <color:#27AE60>běží · 1 na pozadí</color> | [Detail ›]
-  Projekt B | <color:#888888>nepracuje · včera</color> | <color:#888888>vypnutý</color> | [Detail ›]
-  Projekt C | <color:#27AE60>Codex · před 1 min</color> | <color:#27AE60>běží</color> | [Detail ›]
+  Projekt A | <color:#27AE60>Claude · povoleno · před 5 s</color> | <color:#27AE60>běží · 1 na pozadí</color> | { [Odebrat povolení] | [Detail ›] }
+  Projekt B | <color:#888888>nepracuje · povoleno · včera</color> | <color:#888888>vypnutý</color> | { [Odebrat povolení] | [Detail ›] }
+  Projekt C | <color:#27AE60>Codex · povoleno · před 1 min</color> | <color:#27AE60>běží</color> | { [Odebrat povolení] | [Detail ›] }
   Projekt D | <color:#E67E22>složka nenalezena</color> | [Připojit k jiné složce] | [Smazat data]
   --
   { [Nastavení] | [Diagnostika] }
@@ -28,6 +29,15 @@
   flash disk je připojený a složka existuje.
   Pak vyberte adresář znovu.
   [Vybrat jiný adresář]
+}
+{^"<b>4 · Práce zastavena</b>"
+  <color:#C0392B><b>Práce je zastavená. Agent teď nic nesmí.</b></color>
+  Přerušeno:
+  2 příkazy ukončeny
+  1 přenos na server přerušen
+  Linux vypnut
+  Povolení projektů zůstávají.
+  [Pokračovat]
 }
 }
 @endsalt

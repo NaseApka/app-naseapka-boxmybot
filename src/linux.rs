@@ -14,7 +14,7 @@ use crate::output::{BACKGROUND_LIMIT, BackgroundOutput, BackgroundRead, Masker};
 use crate::project_fs::ProjectFs;
 use crate::sftp;
 use crate::vm_link::{Keys, Link, Stream};
-use crate::vm_process::{LAST_PORT, MOUNT, Machine};
+use crate::vm_process::{self, LAST_PORT, MOUNT, Machine};
 
 /// Linux turns itself off after this time without a call (`sandbox/R11`).
 const IDLE: Duration = Duration::from_secs(30 * 60);
@@ -68,7 +68,60 @@ struct Shared {
     phase: Mutex<Phase>,
     last_use: Mutex<Instant>,
     calls: AtomicUsize,
+    /// Told the result of every start (the window shows a blocked one).
+    on_start: std::sync::OnceLock<StartListener>,
+    /// Users the app has projects for, and what to do after removing one.
+    users: std::sync::OnceLock<Users>,
 }
+
+struct Users {
+    known: Box<dyn Fn() -> Result<std::collections::BTreeSet<String>, String> + Send + Sync>,
+    removed: Box<dyn Fn(&str) + Send + Sync>,
+}
+
+/// How often sizes of homes are found out (`sandbox/R13`).
+const MEASURE: Duration = Duration::from_secs(5 * 60);
+
+pub use crate::linux_sizes::Sizes;
+
+/// `du -sxk` lines: kilobytes and the home.
+fn parse_du(listing: &str) -> std::collections::BTreeMap<String, u64> {
+    listing
+        .lines()
+        .filter_map(|line| {
+            let (kb, path) = line.split_once('\t')?;
+            let user = path.strip_prefix("/home/")?.trim_end_matches('/');
+            Some((user.to_owned(), kb.trim().parse::<u64>().ok()? * 1024))
+        })
+        .collect()
+}
+
+async fn measure(shared: &Arc<Shared>, running: &Arc<Running>) {
+    let homes = match running.control("du -sxk /home/*/ 2>/dev/null; true").await {
+        Ok(listing) => parse_du(&listing),
+        Err(e) => {
+            eprintln!("linux: sizes of homes: {e}");
+            return;
+        }
+    };
+    let data = &shared.config.data;
+    let sizes = Sizes {
+        at: crate::project_access::now(),
+        homes,
+        disk: std::fs::metadata(data.join("data.qcow2")).map_or(0, |m| m.len()),
+    };
+    let saved = serde_json::to_vec(&sizes)
+        .map_err(|e| e.to_string())
+        .and_then(|text| std::fs::write(Sizes::path(data), text).map_err(|e| e.to_string()));
+    if let Err(e) = saved {
+        eprintln!("linux: sizes: {e}");
+    }
+}
+
+/// How often users in Linux are compared with the projects (`projects/R17`).
+const RECONCILE: Duration = Duration::from_secs(60);
+
+type StartListener = Box<dyn Fn(Result<(), &str>) + Send + Sync>;
 
 #[derive(Clone)]
 pub struct Linux(Arc<Shared>);
@@ -79,12 +132,35 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Linux {
+    /// Calls `listener` after every start of Linux, with the error when it
+    /// failed. Set once.
+    pub fn set_start_listener(&self, listener: impl Fn(Result<(), &str>) + Send + Sync + 'static) {
+        let _ = self.0.on_start.set(Box::new(listener));
+    }
+
+    /// Lets Linux remove users and homes of projects the app does not know
+    /// (`projects/R17`): right after a start and then every minute. `known`
+    /// are users of all projects with data; `removed` is told each removed
+    /// one. Set once.
+    pub fn set_users(
+        &self,
+        known: impl Fn() -> Result<std::collections::BTreeSet<String>, String> + Send + Sync + 'static,
+        removed: impl Fn(&str) + Send + Sync + 'static,
+    ) {
+        let _ = self.0.users.set(Users {
+            known: Box::new(known),
+            removed: Box::new(removed),
+        });
+    }
+
     pub fn new(config: Config) -> Self {
         Self(Arc::new(Shared {
             config,
             phase: Mutex::new(Phase::Stopped),
             last_use: Mutex::new(Instant::now()),
             calls: AtomicUsize::new(0),
+            on_start: std::sync::OnceLock::new(),
+            users: std::sync::OnceLock::new(),
         }))
     }
 
@@ -161,7 +237,10 @@ impl Linux {
         match before {
             // Dropping the task ends the emulator.
             Phase::Starting(task) => task.abort(),
-            Phase::Running(running) => running.stop(limit).await,
+            Phase::Running(running) => {
+                running.stop(limit).await;
+                compact(&self.0.config).await;
+            }
             Phase::Stopped | Phase::Stopping | Phase::Failed(_) => {}
         }
         *lock(&self.0.phase) = Phase::Stopped;
@@ -180,18 +259,64 @@ async fn start(shared: Arc<Shared>) {
             *lock(&shared.last_use) = Instant::now();
             *phase = Phase::Running(running.clone());
             tokio::spawn(watch(shared.clone(), running));
+            if let Some(listener) = shared.on_start.get() {
+                listener(Ok(()));
+            }
         }
         Err(reason) => {
             eprintln!("linux: cannot start: {reason}");
+            if let Some(listener) = shared.on_start.get() {
+                listener(Err(&reason));
+            }
             *phase = Phase::Failed(reason);
         }
     }
 }
 
+/// Removes users of Linux the app has no project for.
+async fn reconcile(shared: &Arc<Shared>, running: &Arc<Running>) {
+    let Some(users) = shared.users.get() else {
+        return;
+    };
+    // Dropping a call counts it out.
+    shared.calls.fetch_add(1, Ordering::Relaxed);
+    let call = Call {
+        running: running.clone(),
+        shared: shared.clone(),
+        counted: false,
+    };
+    let result = async {
+        let known = (users.known)()?;
+        for user in call.project_users().await? {
+            if !known.contains(&user) {
+                call.remove_user(&user).await?;
+                eprintln!("linux: removed user {user} and its home, no project has it");
+                (users.removed)(&user);
+            }
+        }
+        Ok::<_, String>(())
+    };
+    if let Err(e) = result.await {
+        eprintln!("linux: comparing users with projects: {e}");
+    }
+}
+
 /// Turns an idle Linux off and notices one that has ended.
 async fn watch(shared: Arc<Shared>, running: Arc<Running>) {
+    let mut compared = Instant::now();
+    reconcile(&shared, &running).await;
+    let mut measured = Instant::now();
+    measure(&shared, &running).await;
     loop {
         tokio::time::sleep(WATCH).await;
+        if compared.elapsed() >= RECONCILE {
+            compared = Instant::now();
+            reconcile(&shared, &running).await;
+        }
+        if measured.elapsed() >= MEASURE {
+            measured = Instant::now();
+            measure(&shared, &running).await;
+        }
         let current =
             |phase: &Phase| matches!(phase, Phase::Running(r) if Arc::ptr_eq(r, &running));
         {
@@ -214,8 +339,31 @@ async fn watch(shared: Arc<Shared>, running: Arc<Running>) {
             *phase = Phase::Stopping;
         }
         running.stop(STOP).await;
+        compact(&shared.config).await;
         *lock(&shared.phase) = Phase::Stopped;
         return;
+    }
+}
+
+/// Gives the space Linux freed back to the computer (spec sandbox/R13).
+/// Meanwhile Linux is `Stopping`: agents hear that it starts.
+async fn compact(config: &Config) {
+    let (folder, data) = (config.image.clone(), config.data.clone());
+    let done = tokio::task::spawn_blocking(move || vm_process::compact(&folder, &data)).await;
+    match done {
+        Ok(Ok(Some(saved))) => {
+            eprintln!("linux: data disk smaller by {} MB", saved >> 20);
+            if let Some(mut sizes) = Sizes::load(&config.data) {
+                sizes.disk =
+                    std::fs::metadata(config.data.join("data.qcow2")).map_or(0, |m| m.len());
+                if let Ok(text) = serde_json::to_vec(&sizes) {
+                    let _ = std::fs::write(Sizes::path(&config.data), text);
+                }
+            }
+        }
+        Ok(Ok(None)) => {}
+        Ok(Err(e)) => eprintln!("linux: data disk not compacted: {e}"),
+        Err(e) => eprintln!("linux: data disk not compacted: {e}"),
     }
 }
 
@@ -266,6 +414,8 @@ struct Slot {
     user: String,
     link: OnceCell<Link>,
     last_use: Mutex<Instant>,
+    /// Set when `project-start` ran: whether it made the home now.
+    home_made_now: Mutex<Option<bool>>,
 }
 
 /// Use of Linux by one call; Linux does not turn itself off meanwhile.
@@ -404,6 +554,7 @@ impl Call {
                 user: project.user.clone(),
                 link: OnceCell::new(),
                 last_use: Mutex::new(Instant::now()),
+                home_made_now: Mutex::new(None),
             });
             projects.insert(project.folder.clone(), slot.clone());
             (old, slot)
@@ -419,7 +570,8 @@ impl Call {
     async fn link<'a>(&self, slot: &'a Slot, project: &Project) -> Result<&'a Link, String> {
         let open = async {
             let start = format!("/usr/lib/buddy/project-start {} {}", slot.port, slot.user);
-            self.control(&start).await?;
+            let said = self.control(&start).await?;
+            *lock(&slot.home_made_now) = Some(said.lines().any(|l| l == "created"));
             let machine = &self.running.machine;
             let (link, forwards) = machine
                 .connect_forwarding(slot.port, &self.running.keys, &slot.user, PROJECT_LIMIT)
@@ -448,6 +600,64 @@ impl Call {
             projects.retain(|_, s| !std::ptr::eq(&**s, slot));
         }
         link
+    }
+
+    /// Whether connecting the project in this or an earlier call made its
+    /// home now; told once (`projects/R17`).
+    pub fn take_home_made(&self, folder: &Path) -> Option<bool> {
+        let projects = lock(&self.running.projects);
+        let slot = projects.get(folder)?;
+        lock(&slot.home_made_now).take()
+    }
+
+    /// Compares users of Linux with the projects now, as it is done every
+    /// minute.
+    pub async fn compare_users(&self) {
+        reconcile(&self.shared, &self.running).await;
+    }
+
+    /// Users of projects in Linux (`projects/R17`).
+    pub async fn project_users(&self) -> Result<Vec<String>, String> {
+        let listed = self.control("/usr/lib/buddy/project-users").await?;
+        Ok(listed
+            .lines()
+            .map(str::to_owned)
+            .filter(|l| !l.is_empty())
+            .collect())
+    }
+
+    /// Removes a user the app has no project for, with its home.
+    pub async fn remove_user(&self, user: &str) -> Result<(), String> {
+        if lock(&self.running.projects)
+            .values()
+            .any(|s| s.user == user)
+        {
+            return Err(format!("{user} is in use"));
+        }
+        self.control(&format!("/usr/lib/buddy/project-remove {user}"))
+            .await
+            .map(drop)
+    }
+
+    /// Background commands still running: folder, command and how long.
+    pub fn running_commands(&self) -> Vec<(PathBuf, String, Duration)> {
+        lock(&self.running.background)
+            .values()
+            .filter(|c| c.is_running())
+            .map(|c| (c.folder.clone(), c.command.clone(), c.started.elapsed()))
+            .collect()
+    }
+
+    /// Ends everything of the project in Linux and disconnects its folder;
+    /// the home stays (`features/mcp/project-access.md` §Odebrání).
+    pub async fn end_project(&self, folder: &Path) -> Result<(), String> {
+        let slot = lock(&self.running.projects).remove(folder);
+        lock(&self.running.background).retain(|_, c| c.folder != folder);
+        if let Some(slot) = slot {
+            let stop = format!("/usr/lib/buddy/project-stop {} {}", slot.port, slot.user);
+            self.control(&stop).await?;
+        }
+        Ok(())
     }
 
     /// Identity of this run of Linux; a new start has another one.
@@ -820,6 +1030,17 @@ impl Captured {
         let room = STREAM_LIMIT - self.bytes.len();
         self.bytes
             .extend_from_slice(&piece[..piece.len().min(room)]);
+    }
+}
+
+#[cfg(test)]
+mod size_tests {
+    #[test]
+    fn du_listing_gives_bytes_by_user() {
+        let sizes = super::parse_du("12\t/home/web/\n3\t/home/api\nbad line\n");
+        assert_eq!(sizes.get("web"), Some(&12_288));
+        assert_eq!(sizes.get("api"), Some(&3_072));
+        assert_eq!(sizes.len(), 2);
     }
 }
 

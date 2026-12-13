@@ -1,8 +1,8 @@
 # TODO – specifikace MCP Buddy
 
-## Stav při přerušení (12. 12. 2026)
+## Stav (13. 12. 2026)
 - **Hotové:** všechny doručené generace a zprávy jsou zapracované a generace potvrzené, naposledy `req-ade5a15f` (GPL-3.0-or-later, veřejný repozitář), `architecture-b5594ab5`, `app_template-b2308091` (v24) a `app_template-819c361f`, `app_template-6c84843a` (v25, vydání přes GitHub Releases), `app_template-ba62324c` (v26, klíče vydání). Požadavek na šablonu 916bd17515e2 je splněný (v nástroji už není mezi otevřenými).
-- **Rozpracované:** nic. Specifikace není úplná jen v bodech níže, které čekají na někoho jiného.
+- **Rozpracované:** nic.
 - **Otevřený dotaz na člověka:** paměť ve spec `min_memory_mb` 7000, šablona pro 8 GB radí asi 7500; ponechat, nebo změnit (`features/app/distribution.md`).
 - **Další krok:** zpracovat další doručenou generaci nebo zprávu; výsledky prototypu od implementátora nebo novou verzi šablony pro Mac.
 

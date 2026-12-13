@@ -26,5 +26,5 @@ fi
 /usr/lib/buddy/serve-port 1 root &
 echo "BUDDY-READY"
 # Reaps orphans of finished commands.
-trap 'sync; umount /home; poweroff -f' TERM
+trap 'sync; fstrim /home 2>/dev/null; umount /home; poweroff -f' TERM
 while :; do wait; sleep 1 & wait $!; done

@@ -174,7 +174,10 @@ fn show_window(
             // Pairs the window with its entry in the app list (Linux).
             .with_app_id(naseapka_mcp_buddy::desktop::desktop_id())
             .with_icon(naseapka_mcp_buddy::app_icon())
-            .with_inner_size([480.0, 320.0]),
+            .with_inner_size(naseapka_mcp_buddy::app::WINDOW_SIZE)
+            // Dialogs open inside the window (template SPEC.md §Dialogy);
+            // a smaller screen lowers it (`App::fit_screen`).
+            .with_min_inner_size(naseapka_mcp_buddy::app::MIN_WINDOW_SIZE),
         #[cfg(windows)]
         wgpu_options: direct3d(),
         ..Default::default()
@@ -244,7 +247,13 @@ fn background(open_window: bool) -> Result<(), String> {
             // The app starts its background work here and returns a function
             // that stops it; the core calls it when quitting.
             #[cfg(feature = "mcp")]
-            let (mcp, linux, requests, published) = start_mcp()?;
+            let McpParts {
+                host: mcp,
+                linux,
+                requests,
+                published,
+                project_requests,
+            } = start_mcp()?;
             return background::system::run(primary, &settings, open_window, |core| {
                 let initialized = store::state_path()
                     .and_then(|path| autostart::initialize(&path, autostart::system::set));
@@ -259,6 +268,22 @@ fn background(open_window: bool) -> Result<(), String> {
                 #[cfg(feature = "mcp")]
                 match (store::projects_path(), store::state_path()) {
                     (Ok(projects), Ok(state)) => {
+                        if let Ok(exe) = std::env::current_exe() {
+                            core.serve_linux_blocked(&linux, exe.with_file_name("vm"));
+                        }
+                        core.serve_project_access(naseapka_mcp_buddy::access::Access {
+                            requests: project_requests,
+                            domain_requests: requests.clone(),
+                            published: published.clone(),
+                            linux: linux.clone(),
+                            runtime: mcp.handle().clone(),
+                            state: state.clone(),
+                        });
+                        core.serve_missing(
+                            || settings::load().ok().and_then(|s| s.root_dir),
+                            projects.clone(),
+                            state.clone(),
+                        );
                         core.serve_domain_requests(requests, published, projects, state)
                     }
                     (Err(e), _) | (_, Err(e)) => core.notify(&e),
@@ -290,16 +315,18 @@ fn background(open_window: bool) -> Result<(), String> {
     }
 }
 
+/// What the MCP server consists of, for the core.
 #[cfg(all(core_process, feature = "mcp"))]
-fn start_mcp() -> Result<
-    (
-        std::sync::Arc<naseapka_mcp_buddy::mcp::Host>,
-        naseapka_mcp_buddy::linux::Linux,
-        std::sync::Arc<naseapka_mcp_buddy::domain_requests::DomainRequests>,
-        naseapka_mcp_buddy::published::Published,
-    ),
-    String,
-> {
+struct McpParts {
+    host: std::sync::Arc<naseapka_mcp_buddy::mcp::Host>,
+    linux: naseapka_mcp_buddy::linux::Linux,
+    requests: std::sync::Arc<naseapka_mcp_buddy::domain_requests::DomainRequests>,
+    published: naseapka_mcp_buddy::published::Published,
+    project_requests: std::sync::Arc<naseapka_mcp_buddy::project_requests::ProjectRequests>,
+}
+
+#[cfg(all(core_process, feature = "mcp"))]
+fn start_mcp() -> Result<McpParts, String> {
     use std::sync::Arc;
 
     use naseapka_mcp_buddy::linux::{Config, Linux};
@@ -324,10 +351,32 @@ fn start_mcp() -> Result<
             naseapka_mcp_buddy::gate::World::real(),
         ))),
     });
+    let state = store::state_path()?;
+    let known = state.clone();
+    let removed = state.clone();
+    linux.set_users(
+        move || Ok(store::State::load(&known)?.linux_users()),
+        move |user| {
+            let user = user.to_owned();
+            if let Err(e) = store::change_state(&removed, |s| {
+                s.pending_home_removals.remove(&user);
+                Ok(())
+            }) {
+                eprintln!("state.yaml: {e}");
+            }
+        },
+    );
     let tools = Tools::new(root, store::state_path()?, linux.clone());
     let requests = tools.domain_requests();
     let published = tools.published();
-    Ok((Arc::new(Host::start(tools)?), linux, requests, published))
+    let project_requests = tools.project_requests();
+    Ok(McpParts {
+        host: Arc::new(Host::start(tools)?),
+        linux,
+        requests,
+        published,
+        project_requests,
+    })
 }
 
 #[cfg(core_process)]

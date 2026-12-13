@@ -251,6 +251,14 @@ impl Published {
         self.servers.remove(&(folder.to_owned(), linux_port))
     }
 
+    /// Ends every address (`ui/R14`).
+    pub fn unpublish_all(&self) {
+        let removed: Vec<Server> = self.servers.lock().drain().map(|(_, s)| s).collect();
+        if !removed.is_empty() {
+            self.servers.tell();
+        }
+    }
+
     /// Ends every address of a project (deleted, missing folder).
     pub fn unpublish_project(&self, folder: &Path) {
         let removed: Vec<Server> = {

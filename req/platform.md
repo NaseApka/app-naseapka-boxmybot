@@ -1,7 +1,7 @@
 # Platforma a distribuce
 
 ## R1 · omezení · zákazník
-Appka běží na Windows 10 a 11 s procesorem x86-64, na Windows 11 s procesorem ARM, na počítačích Mac s procesorem Apple (M1 a novější) s macOS 15 a novějším a na Ubuntu 24.04 LTS a novějších vydáních LTS s procesorem x86-64. Na všech systémech má stejné funkce a stejná bezpečnostní pravidla; kde se postup liší, říká to příslušný požadavek. Macy s procesorem Intel podporované nejsou. Na jiných distribucích Linuxu se appka neověřuje.
+Appka běží na Windows 10 a 11 s procesorem x86-64, na Windows 11 s procesorem ARM, na počítačích Mac s procesorem Apple (M1 a novější) s macOS 15 a novějším a na Ubuntu 24.04 LTS a novějších vydáních LTS s procesorem x86-64. Na všech systémech má stejné funkce a stejná bezpečnostní pravidla; kde se postup liší, říká to příslušný požadavek. Macy s procesorem Intel podporované nejsou. Na jiných distribucích Linuxu se appka neověřuje. Windows 10 se podporuje, dokud pro ně Microsoft vydává bezpečnostní aktualizace (program ESU, nejdéle do 12. 10. 2027); zapnout je je na uživateli a návod ([[R7]]) na to upozorní.
 
 ## R2 · funkční · zákazník
 Uživatel appku nainstaluje jedním příkazem, který zkopíruje z návodu do terminálu; pro každý podporovaný systém je v návodu jeden. Příkaz ověří počítač ([[R11]]), stáhne appku, nainstaluje ji jen pro přihlášeného uživatele a spustí ji. Nepotřebuje práva správce ani jiný instalační nástroj. Návod popíše krok za krokem i otevření terminálu. Splněno, když jde takto nainstalovat a spustit pod běžným uživatelem na čisté instalaci každého podporovaného systému, u macOS a Ubuntu nejstarší i nejnovější podporované verze ([[R1]]).
@@ -30,8 +30,7 @@ Appka je použitelná na počítači s 8 GB RAM a 4 jádry procesoru, na kterém
 Appka se nainstaluje a funguje na každém podporovaném systému ([[R1]]) s jeho vestavěnou ochranou ve výchozím nastavení, ve Windows se zapnutým Microsoft Defenderem, bez přidávání výjimek. Ověřuje se před každým vydáním. Jiné antiviry se neověřují, uživateli s nimi pomůže [[R10]].
 
 ## R10 · funkční · zákazník
-Když se některá část appky nespustí a příčinou je pravděpodobně antivirus, appka to uživateli srozumitelně řekne ([[ui/R4]]) a nabídne tlačítkem zkopírovat text pro jeho AI. Text popisuje, co se nespustilo, jaký antivirus je v počítači a kde appka leží, a žádá AI o postup, jak v něm povolit jen MCP Buddy; vypnutí celého antiviru výslovně nechce. Obecná verze textu je i v návodu ke stažení ([[R7]]) pro případ, že antivirus zablokuje už instalaci.
-
+Když se některá část appky nespustí a příčinou je pravděpodobně antivirus, appka to uživateli srozumitelně řekne ([[ui/R4]]) a nabídne tlačítkem zkopírovat text pro jeho AI. Text popisuje, co se nespustilo, jaký antivirus je v počítači, kde appka leží a jaký otisk mají mít její soubory podle vydání na GitHubu ([[R14]], [[R15]]). Žádá AI o postup, jak nejdřív ověřit, že zablokovaný soubor má zveřejněný otisk, a jen pak v antiviru povolit právě složku MCP Buddy, a jak výrobci antiviru nahlásit planý poplach. Vypnutí celého antiviru výslovně nechce. Obecná verze textu je i v návodu ke stažení ([[R7]]) pro případ, že antivirus zablokuje už instalaci.
 ## R11 · funkční · konzultant
 Minimální požadavky na počítač ([[R1]], [[R8]]) jsou uvedené v návodu ke stažení. Instalační příkaz je ověří ještě před stažením appky a srozumitelně řekne, co počítač nesplňuje.
 @schváleno: zákazník
@@ -42,3 +41,6 @@ Odinstalace ukončí appku i její Linux ([[sandbox/R1]]) a vždy odstraní prog
 
 ## R14 · funkční · zákazník
 Instalační příkaz i appka se stahují z vydání ve veřejném repozitáři appky na GitHubu, odkud se appka také aktualizuje ([[R4]]). Přihlášení není potřeba, právo appku používat určuje licence ([[constraints/R2]]). Zdrojový kód je ve veřejném repozitáři ([[constraints/R1]]). Instalace i aktualizace před použitím ověří, že stažený balíček vydala NašeApka a že není poškozený.
+
+## R15 · funkční · konzultant
+Každé vydání ([[R14]]) uvádí otisky (SHA-256) všech souborů, které se instalují do počítače. Každé vydání se před zveřejněním nahlásí Microsoftu ke kontrole jako program bez škodlivého kódu, aby ho Microsoft Defender zbytečně neblokoval.

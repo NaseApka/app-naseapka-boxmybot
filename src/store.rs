@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::domains::{self, BlockedList, Permission, Protocol, Reason, SetRef};
 use crate::i18n::{tr, tr_args};
+use crate::project_access::{self, ProjectGrant};
 use crate::projects::{self, ProjectError, fold};
 use crate::secrets::random_hex;
 
@@ -219,10 +220,21 @@ pub struct ProjectState {
     /// when confirmed by the user, and a ticked blocked connection.
     #[serde(default, deserialize_with = "permissions_or_patterns")]
     pub agent_originated_domains: Vec<Permission>,
+    /// Linux has made the home of the project at least once.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub home_made: bool,
+    /// The home was made again empty; cleared by the first successful
+    /// `run_command` (`projects/R17`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub home_recreated: bool,
     /// Blocked domains of builds before the protocol and port existed; they
     /// cannot be converted and are dropped on the next save.
     #[serde(default, rename = "blocked_domains", skip_serializing)]
     pub legacy_blocked_domains: Dropped,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 /// A value of an obsolete key: read and forgotten.
@@ -277,6 +289,10 @@ pub struct State {
     pub autostart_initialized: bool,
     /// The tray icon was made visible in the taskbar once (`ui/R6`).
     pub tray_promoted: bool,
+    /// Projects the user allowed to agents (`mcp/R22`).
+    pub project_grants: Vec<ProjectGrant>,
+    /// The user stopped all work; holds over a restart (`ui/R14`).
+    pub work_stopped: Option<project_access::WorkStopped>,
 }
 
 /// `projects.yaml` is with the settings the user may edit (`network/R6`).
@@ -350,12 +366,22 @@ impl State {
                     ports: Vec::new(),
                     blocked_connections: BlockedList::default(),
                     legacy_blocked_domains: Dropped,
+                    home_made: false,
+                    home_recreated: false,
                     agent_originated_domains: Vec::new(),
                 });
                 self.projects.len() - 1
             }
         };
         Ok(&mut self.projects[at])
+    }
+
+    /// Users of Linux that belong to projects with data (`projects/R17`).
+    pub fn linux_users(&self) -> std::collections::BTreeSet<String> {
+        self.projects
+            .iter()
+            .filter_map(|p| p.linux_user.clone())
+            .collect()
     }
 
     /// Linux user of the project, assigned on first use and then fixed. The
@@ -390,6 +416,104 @@ impl State {
             .blocked_connections
             .record(domain, port, protocol, reason, now);
         Ok(())
+    }
+
+    /// Allows the project to an agent; returns the new token. The project
+    /// gets its record in the app, so that the grant follows its id.
+    pub fn grant(&mut self, folder: &Path, client: &str, now: u64) -> Result<String, String> {
+        let project_id = self.project_mut(folder)?.project_id.clone();
+        let token = project_access::new_token()?;
+        self.project_grants.push(ProjectGrant {
+            grant_id: random_hex().map_err(|e| e.to_string())?[..16].to_owned(),
+            project_id,
+            token_sha256: project_access::token_hash(&token),
+            client_name: client.to_owned(),
+            granted_at: now,
+            last_used_at: now,
+        });
+        Ok(token)
+    }
+
+    /// The folder a valid token belongs to. Drops expired grants. Returns
+    /// whether the state changed and needs saving.
+    pub fn use_token(&mut self, token: &str, now: u64) -> (Option<PathBuf>, bool) {
+        let before = self.project_grants.len();
+        self.project_grants.retain(|g| g.is_valid(now));
+        let mut changed = before != self.project_grants.len();
+        let hash = project_access::token_hash(token);
+        let Some(grant) = self
+            .project_grants
+            .iter_mut()
+            .find(|g| g.token_sha256 == hash)
+        else {
+            return (None, changed);
+        };
+        if now >= grant.last_used_at + project_access::USE_PRECISION_SECONDS {
+            grant.last_used_at = now;
+            changed = true;
+        }
+        let project_id = grant.project_id.clone();
+        let folder = self
+            .projects
+            .iter()
+            .find(|p| p.project_id == project_id)
+            .map(|p| p.path.clone());
+        (folder, changed)
+    }
+
+    /// Folder of a project by its id.
+    pub fn folder_of(&self, project_id: &str) -> Option<&Path> {
+        self.projects
+            .iter()
+            .find(|p| p.project_id == project_id)
+            .map(|p| p.path.as_path())
+    }
+
+    /// Removes a grant; returns the folder of its project.
+    pub fn revoke(&mut self, grant_id: &str) -> Option<PathBuf> {
+        let at = self
+            .project_grants
+            .iter()
+            .position(|g| g.grant_id == grant_id)?;
+        let grant = self.project_grants.remove(at);
+        self.folder_of(&grant.project_id).map(Path::to_owned)
+    }
+
+    /// Drops expired grants; returns the folders of projects left without any
+    /// valid grant by it.
+    pub fn expire(&mut self, now: u64) -> Vec<PathBuf> {
+        let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.project_grants)
+            .into_iter()
+            .partition(|g| !g.is_valid(now));
+        self.project_grants = kept;
+        let mut folders: Vec<PathBuf> = gone
+            .iter()
+            .filter(|g| !self.is_granted_id(&g.project_id))
+            .filter_map(|g| self.folder_of(&g.project_id).map(Path::to_owned))
+            .collect();
+        folders.dedup();
+        folders
+    }
+
+    fn is_granted_id(&self, project_id: &str) -> bool {
+        self.project_grants
+            .iter()
+            .any(|g| g.project_id == project_id)
+    }
+
+    /// Whether any agent may work in the project.
+    pub fn is_granted(&self, folder: &Path) -> bool {
+        self.project(folder)
+            .is_some_and(|p| self.is_granted_id(&p.project_id))
+    }
+
+    /// Whether the client has a grant for the project (`list_projects`).
+    pub fn is_granted_to(&self, folder: &Path, client: &str) -> bool {
+        self.project(folder).is_some_and(|p| {
+            self.project_grants
+                .iter()
+                .any(|g| g.project_id == p.project_id && g.client_name == client)
+        })
     }
 
     /// Projects of this root with data in the app but without a folder
@@ -485,6 +609,8 @@ pub fn delete_data(
         return Ok(None);
     };
     let removed = next.projects.remove(at);
+    next.project_grants
+        .retain(|g| g.project_id != removed.project_id);
     next.pending_home_removals.extend(removed.linux_user);
     next.save(state_path)?;
     *state = next;

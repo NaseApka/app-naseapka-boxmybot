@@ -10,9 +10,18 @@ připojení navíc agentovi pošle pravidla práce, která shrnují tento dokume
 
 ## Společná pravidla
 
-**Projekt.** Každé volání kromě `list_projects` a `create_project` má
-povinný parametr `project` s názvem projektu. Appka si mezi voláními žádný
-vybraný projekt nepamatuje. Na velikosti písmen v názvu nezáleží.
+**Žádost o projekt a token.** Agent pracuje jen v projektech, které mu
+uživatel povolil v okně appky. Na začátku chatu o projekt požádá nástrojem
+`request_project` a po povolení dostane **token** (text začínající `mbp_`).
+Každé volání kromě `list_projects` a `request_project` má povinný parametr
+`token`; token platí jen pro svůj projekt. Agent si token pamatuje pro každý
+projekt zvlášť, appka si mezi voláními žádný vybraný projekt nepamatuje.
+Token přestane platit, když povolení uživatel v okně odebere nebo když se
+s ním 7 dní nic nedělá. Pak volání vrátí `project_access_required` a agent
+požádá znovu.
+
+**Zastavení práce.** Odpověď `user_stopped` znamená, že uživatel v appce
+zastavil veškerou práci. Agent volání neopakuje a počká na uživatele.
 
 **Cesty.** Nástroje pro soubory pracují jen ve složce projektu. Cesta se píše
 od ní, například `obrazky/logo.png`. Stejné místo znamená i
@@ -25,7 +34,12 @@ z `~/tmp/`. Cokoli jiného skončí chybou.
 |---|---|---|
 | `~/project` | složka projektu, stejné soubory jako ve Windows | ano, patří vám |
 | `~` (domov projektu) | nástroje a prostředí Pythonu, domluvené místo je `~/venv` | přečká restart, ale počítejte s tím, že může zmizet |
-| `~/tmp` | dočasné soubory, celé výstupy příkazů v `~/tmp/output/` | ne |
+| `~/tmp` | dočasné soubory, celé výstupy příkazů v `~/tmp/output/`; je v paměti Linuxu, nejvýš 1 GB na projekt | ne, zmizí s vypnutím Linuxu |
+
+Když appka domov projektu vytvořila znovu prázdný (například po jeho smazání),
+odpověď nese `home_recreated: true` s nápovědou. Agent si má prostředí
+(`~/venv`, balíčky) nainstalovat znovu. Příznak zmizí po prvním úspěšném
+`run_command`.
 
 **Soubory jen ke čtení.** Některé soubory v projektu agent přečte, ale
 nezmění, protože podle nich programy v počítači samy spouštějí příkazy:
@@ -64,7 +78,8 @@ pod sebou. Chyba je odpověď s příznakem `isError` a anglickým vysvětlením
 
 | Chyba | Příčina a další krok |
 |---|---|
-| `unknown project "…"; call list_projects …` | projekt neexistuje; zjistit názvy nástrojem `list_projects` |
+| `project_access_required: …` | token chybí, je cizí, odebraný nebo prošlý; požádat znovu nástrojem `request_project` |
+| `the folder of project … was not found …` | složka povoleného projektu zmizela; uživatel ji v okně připojí k jiné složce |
 | `the folder for projects is not chosen yet …` | v okně appky ještě není vybraná složka; vybere ji uživatel |
 | `the projects folder is not available: …` | složka pro projekty zmizela nebo není přístupná; opraví to uživatel v okně |
 | `the project folder cannot be opened: …` | složka projektu není přístupná; zkontrolovat oprávnění |
@@ -88,35 +103,46 @@ například `No such file or directory (os error 2)`. Ve Windows má jiné zněn
 
 ## list_projects
 
-Vypíše názvy všech projektů.
+Vypíše názvy všech projektů a u každého, jestli k němu má agent povolení.
 
 Parametry: žádné.
 
-**Vrací:** názvy, každý na svém řádku. Není-li žádný projekt, větu s radou
-založit ho.
+**Vrací:** `{"projects": [{"access": true, "name": "web"}, …]}`. Není-li žádný
+projekt, větu s radou požádat o nový.
 
 **Chyby:** společné chyby o složce pro projekty.
 
 **Omezení:** projekt je jen složka přímo ve složce pro projekty. Soubory
-a odkazy na jiné složky se nevypíšou.
+a odkazy na jiné složky se nevypíšou. Bez povolení agent o projektech nezjistí
+nic víc než názvy.
 
-## create_project
+## request_project
 
-Založí nový prázdný projekt, tedy složku ve složce pro projekty.
+Požádá uživatele o přístup k projektu, s `create: true` o založení nového.
+Uživatel žádost uvidí v okně appky s důvodem od agenta a rozhodne Povolit,
+nebo Zamítnout. Volání čeká na rozhodnutí nejvýš 60 s.
 
 | Parametr | Typ | Povinný | Význam |
 |---|---|---|---|
-| `name` | text | ano | název nového projektu |
+| `name` | text | ano | název projektu |
+| `create` | ano/ne | ne | `true` založí nový projekt; výchozí `false` |
+| `template` | text | ne | šablona nového projektu; v této verzi šablony nejsou |
+| `reason` | text | ne | proč agent projekt potřebuje, pro uživatele; nejvýš 500 znaků |
 
-**Vrací:** `Created project "…".`
+**Vrací:** `{"status": "granted", "project": "web", "token": "mbp_…", …}` po
+povolení; `{"status": "denied", …}` po zamítnutí; `{"status": "pending",
+"request_id": 1, …}`, když uživatel zatím nerozhodl. Pak agent řekne
+uživateli, ať se podívá do okna, a zavolá nástroj znovu se stejnými
+parametry; naváže tím na tutéž žádost.
 
-**Chyby:** `project "…" already exists` — název už existuje, použít ho, nebo
-zvolit jiný. `invalid project name: …` — název Windows nedovolí.
-`cannot create the project folder: …` — složku nejde založit, zkontrolovat
-oprávnění.
+**Chyby:** `unknown project "…"; …see list_projects` — projekt neexistuje.
+`project "…" already exists; …` — s `create: true` pro existující název.
+`invalid name "…": …` — název Windows nedovolí. `project templates are not
+available …` — šablony v této verzi nejsou.
 
-**Omezení:** na velikosti písmen nezáleží, `Web` a `web` je totéž. Projekt
-přejmenovat ani smazat přes MCP nejde.
+**Omezení:** složka nového projektu vznikne až po povolení. Po zamítnutí
+appka další žádost o tentýž projekt od téhož agenta 10 minut odmítá bez
+dotazu. Na velikosti písmen v názvu nezáleží.
 
 ## list_directory
 
@@ -124,7 +150,7 @@ Vypíše obsah jedné složky.
 
 | Parametr | Typ | Povinný | Význam |
 |---|---|---|---|
-| `project` | text | ano | název projektu |
+| `token` | text | ano | token projektu z `request_project` |
 | `path` | text | ne | složka; bez uvedení složka projektu |
 
 **Vrací:** řádky s druhem (`file` soubor, `dir` složka, `link` odkaz),
@@ -142,7 +168,7 @@ Přečte soubor, část jeho řádků, nebo jen jeho konec.
 
 | Parametr | Typ | Povinný | Význam |
 |---|---|---|---|
-| `project` | text | ano | název projektu |
+| `token` | text | ano | token projektu z `request_project` |
 | `path` | text | ano | soubor v projektu, nebo `~/tmp/…` |
 | `start_line` | číslo | ne | první řádek, počítá se od 1 |
 | `end_line` | číslo | ne | poslední řádek včetně |
@@ -166,7 +192,7 @@ Vytvoří soubor, nebo nahradí celý jeho obsah. Chybějící složky založí.
 
 | Parametr | Typ | Povinný | Význam |
 |---|---|---|---|
-| `project` | text | ano | název projektu |
+| `token` | text | ano | token projektu z `request_project` |
 | `path` | text | ano | soubor v projektu |
 | `content` | text | ano | celý nový obsah |
 
@@ -185,7 +211,7 @@ Nahradí v souboru jeden úsek textu jiným.
 
 | Parametr | Typ | Povinný | Význam |
 |---|---|---|---|
-| `project` | text | ano | název projektu |
+| `token` | text | ano | token projektu z `request_project` |
 | `path` | text | ano | soubor v projektu |
 | `old_text` | text | ano | přesný text, který je v souboru právě jednou |
 | `new_text` | text | ano | text, který ho nahradí |
@@ -206,7 +232,7 @@ Najde text v souborech projektu.
 
 | Parametr | Typ | Povinný | Význam |
 |---|---|---|---|
-| `project` | text | ano | název projektu |
+| `token` | text | ano | token projektu z `request_project` |
 | `pattern` | text | ano | hledaný text |
 | `regex` | ano/ne | ne | `true`: `pattern` je regulární výraz; výchozí `false` |
 | `path` | text | ne | hledat jen v tomto souboru nebo složce |
@@ -227,7 +253,7 @@ Najde soubory podle masky cesty.
 
 | Parametr | Typ | Povinný | Význam |
 |---|---|---|---|
-| `project` | text | ano | název projektu |
+| `token` | text | ano | token projektu z `request_project` |
 | `pattern` | text | ano | maska; `*.html` hledá jen přímo ve složce, `**/*.html` i v podsložkách |
 | `path` | text | ne | hledat jen v této složce |
 
@@ -244,7 +270,7 @@ Spustí příkaz v Linuxu ve složce `~/project` a počká na jeho konec.
 
 | Parametr | Typ | Povinný | Význam |
 |---|---|---|---|
-| `project` | text | ano | název projektu |
+| `token` | text | ano | token projektu z `request_project` |
 | `command` | text | ano | příkaz pro bash |
 | `timeout_seconds` | číslo | ne | nejdelší doba běhu v sekundách, 1 až 200; výchozí 120 |
 
@@ -274,7 +300,7 @@ Spustí příkaz, který běží dál, i když agent dělá něco jiného.
 
 | Parametr | Typ | Povinný | Význam |
 |---|---|---|---|
-| `project` | text | ano | název projektu |
+| `token` | text | ano | token projektu z `request_project` |
 | `command` | text | ano | příkaz pro bash |
 
 **Vrací:** označení příkazu, například `{"command_id": "c1"}`.
@@ -292,7 +318,7 @@ Přečte výstup příkazu na pozadí a řekne, jestli ještě běží.
 
 | Parametr | Typ | Povinný | Význam |
 |---|---|---|---|
-| `project` | text | ano | název projektu |
+| `token` | text | ano | token projektu z `request_project` |
 | `command_id` | text | ano | označení ze `start_background_command` |
 | `offset` | číslo | ne | odkud číst: `next_offset` z minulé odpovědi; výchozí 0, tedy od začátku |
 
@@ -314,7 +340,7 @@ Zastaví příkaz na pozadí a všechno, co spustil.
 
 | Parametr | Typ | Povinný | Význam |
 |---|---|---|---|
-| `project` | text | ano | název projektu |
+| `token` | text | ano | token projektu z `request_project` |
 | `command_id` | text | ano | označení ze `start_background_command` |
 
 **Vrací:** `Stopped.`, i když příkaz už předtím skončil.
@@ -330,7 +356,7 @@ v okně appky.
 
 | Parametr | Typ | Povinný | Význam |
 |---|---|---|---|
-| `project` | text | ano | název projektu |
+| `token` | text | ano | token projektu z `request_project` |
 | `domain` | text | ano | doména, například `registry.npmjs.org`; `*.example.com` jen u `https` a `http` |
 | `protocol` | text | ano | `https`, `http`, `ssh` (i SFTP), `ftps`, nebo `tcp` pro jiné spojení |
 | `port` | číslo | ne | port; výchozí 443 pro `https`, 80 `http`, 22 `ssh`, 21 `ftps`; u `tcp` povinný |
@@ -354,7 +380,7 @@ Vypíše spojení projektu, která appka za posledních 24 hodin zablokovala.
 
 | Parametr | Typ | Povinný | Význam |
 |---|---|---|---|
-| `project` | text | ano | název projektu |
+| `token` | text | ano | token projektu z `request_project` |
 
 **Vrací:** seznam `blocked_connections` s doménou (nebo adresou), portem,
 rozpoznaným protokolem (`unknown`, když ho nešlo poznat), důvodem, jeho
@@ -376,7 +402,7 @@ prohlížeči své aplikace.
 
 | Parametr | Typ | Povinný | Význam |
 |---|---|---|---|
-| `project` | text | ano | název projektu |
+| `token` | text | ano | token projektu z `request_project` |
 | `port` | číslo | ano | port, na kterém server v Linuxu poslouchá |
 
 **Vrací:** adresu a číslo portu na tomto počítači, například
@@ -400,7 +426,7 @@ Založí v projektu git, aby šly ukládat verze souborů.
 
 | Parametr | Typ | Povinný | Význam |
 |---|---|---|---|
-| `project` | text | ano | název projektu |
+| `token` | text | ano | token projektu z `request_project` |
 
 **Vrací:** `created`, nebo `already_exists`, když projekt git už má. Pak se nic
 nezmění.
@@ -436,11 +462,17 @@ Samostatný nástroj na to zatím není, agent se zeptá příkazem.
 ```text
 list_projects {}
 
-web
+{"projects":[{"access":false,"name":"web"}]}
 ```
 
 ```text
-run_command {"project": "web", "command": "python3 --version; uv --version; git --version"}
+request_project {"name": "web", "reason": "Upravím úvodní stránku webu."}
+
+{"how_to_use":"pass this token as `token` in every call for this project; …","project":"web","status":"granted","token":"mbp_…"}
+```
+
+```text
+run_command {"token": "mbp_…", "command": "python3 --version; uv --version; git --version"}
 
 {"duration_seconds": 1.3, "exit_code": 0}
 stdout:
@@ -454,7 +486,7 @@ Při prvním příkazu odpověď přijde až po startu Linuxu, obvykle za 10 až
 ### Čtení a úprava souboru
 
 ```text
-read_file {"project": "web", "path": "index.html"}
+read_file {"token": "mbp_…", "path": "index.html"}
 
 <!doctype html>
 <html lang="cs">
@@ -465,7 +497,7 @@ read_file {"project": "web", "path": "index.html"}
 ```
 
 ```text
-edit_file {"project": "web", "path": "index.html",
+edit_file {"token": "mbp_…", "path": "index.html",
            "old_text": "<h1>Vítejte</h1>", "new_text": "<h1>Vítejte v kavárně</h1>"}
 
 Edited.
@@ -482,14 +514,14 @@ old_text was not found, the file is unchanged; read the file and copy the exact 
 V projektu je tabulka `ceny.csv`. Agent zapíše skript a spustí ho:
 
 ```text
-write_file {"project": "web", "path": "prumer.py",
+write_file {"token": "mbp_…", "path": "prumer.py",
             "content": "import csv\n\nwith open(\"ceny.csv\", encoding=\"utf-8\") as f:\n    ceny = [int(r[\"cena\"]) for r in csv.DictReader(f)]\nprint(\"Průměrná cena:\", sum(ceny) / len(ceny))\n"}
 
 Written 163 bytes.
 ```
 
 ```text
-run_command {"project": "web", "command": "python3 prumer.py"}
+run_command {"token": "mbp_…", "command": "python3 prumer.py"}
 
 {"duration_seconds": 0.9, "exit_code": 0}
 stdout:
@@ -500,7 +532,7 @@ Stažení balíčku pro Python **zatím nefunguje**, protože příkazy nemají 
 Pokus o něj po půl minutě skončí s návratovým kódem 2:
 
 ```text
-run_command {"project": "web", "command": "uv pip install --python ~/venv requests"}
+run_command {"token": "mbp_…", "command": "uv pip install --python ~/venv requests"}
 
 {"duration_seconds": 31.3, "exit_code": 2}
 stderr:
@@ -521,13 +553,13 @@ povolení agent příkaz zopakuje.
 ### Webový server na pozadí
 
 ```text
-start_background_command {"project": "web", "command": "python3 -u -m http.server 8000"}
+start_background_command {"token": "mbp_…", "command": "python3 -u -m http.server 8000"}
 
 {"command_id": "c1"}
 ```
 
 ```text
-run_command {"project": "web", "command": "sleep 10; curl -s http://localhost:8000/"}
+run_command {"token": "mbp_…", "command": "sleep 10; curl -s http://localhost:8000/"}
 
 {"duration_seconds": 10.7, "exit_code": 0}
 stdout:
@@ -539,7 +571,7 @@ stdout:
 ```
 
 ```text
-read_background_output {"project": "web", "command_id": "c1"}
+read_background_output {"token": "mbp_…", "command_id": "c1"}
 
 {"next_offset": 121, "status": "running"}
 Serving HTTP on 0.0.0.0 port 8000 (http://0.0.0.0:8000/) ...
@@ -547,7 +579,7 @@ Serving HTTP on 0.0.0.0 port 8000 (http://0.0.0.0:8000/) ...
 ```
 
 ```text
-stop_background_command {"project": "web", "command_id": "c1"}
+stop_background_command {"token": "mbp_…", "command_id": "c1"}
 
 Stopped.
 ```
@@ -557,7 +589,7 @@ Snímek stránky **zatím nefunguje**. Agent vidí jen to, co server vrátí jak
 ### Uložení verze
 
 ```text
-init_git {"project": "web"}
+init_git {"token": "mbp_…"}
 
 created
 ```
@@ -565,7 +597,7 @@ created
 Jméno a e-mail autora agent uvede přímo v příkazu, jinak git verzi neuloží:
 
 ```text
-run_command {"project": "web",
+run_command {"token": "mbp_…",
              "command": "git add -A && git -c user.name='Jana' -c user.email='jana@example.com' commit -q -m 'První verze webu' && git log --oneline"}
 
 {"duration_seconds": 2.9, "exit_code": 0}

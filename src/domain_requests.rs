@@ -210,6 +210,20 @@ impl DomainRequests {
             .collect()
     }
 
+    /// Denies everything open (`ui/R14`).
+    pub fn deny_all(&self) {
+        {
+            let mut entries = self.lock();
+            for request in entries.values_mut() {
+                if request.decision.is_none() {
+                    request.decision = Some(false);
+                }
+            }
+            self.changed.notify_all();
+        }
+        self.tell();
+    }
+
     /// Drops the requests of a deleted project.
     pub fn cancel_project(&self, project: &Path) {
         self.lock().retain(|(folder, _), _| folder != project);

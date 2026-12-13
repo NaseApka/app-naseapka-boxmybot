@@ -41,6 +41,27 @@ pub trait Backend {
     /// A change of allowed addresses, carried out by the core.
     fn change_network(&self, _folder: std::path::PathBuf, _change: crate::store::NetworkChange) {}
     fn unpublish(&self, _folder: std::path::PathBuf, _linux_port: u16) {}
+    /// Requests of agents for a project; only the core has them.
+    fn project_requests(&self) -> Vec<crate::project_requests::View> {
+        Vec::new()
+    }
+    fn decide_project(&self, _decision: crate::project_requests::Decision) {}
+    fn revoke_grant(&self, _grant_id: String) {}
+    /// Zastavit práci; without the core nothing runs that could be stopped.
+    fn work_stopped(&self) -> bool {
+        false
+    }
+    fn stop_work(&self) {}
+    fn resume_work(&self) {}
+    /// Projects whose folder disappeared (`projects/R17`).
+    fn missing(&self) -> Vec<crate::missing::Missing> {
+        Vec::new()
+    }
+    fn resolve_missing(&self, _choice: crate::missing::Resolve) {}
+    /// A part of the app the system refused to run (spec platform/R10).
+    fn linux_blocked(&self) -> Option<crate::antivirus::Blocked> {
+        None
+    }
 }
 
 /// Everything in the window process.
@@ -124,7 +145,11 @@ mod link {
         update: UpdateStatus,
         running: Running,
         requests: Vec<crate::domain_requests::View>,
+        project_requests: Vec<crate::project_requests::View>,
         published: Vec<crate::ports::PublishedAddress>,
+        work_stopped: bool,
+        linux_blocked: Option<crate::antivirus::Blocked>,
+        missing: Vec<crate::missing::Missing>,
     }
 
     /// Window side of the connection.
@@ -143,7 +168,11 @@ mod link {
                 update: UpdateStatus::default(),
                 running: Running::Yes,
                 requests: Vec::new(),
+                project_requests: Vec::new(),
                 published: Vec::new(),
+                work_stopped: false,
+                linux_blocked: None,
+                missing: Vec::new(),
             }));
             let (s, ctx) = (shared.clone(), ctx.clone());
             std::thread::spawn(move || {
@@ -155,6 +184,12 @@ mod link {
                         Ok(Some(Message::Update(status))) => shared.update = status,
                         Ok(Some(Message::DomainRequests(requests))) => shared.requests = requests,
                         Ok(Some(Message::Published(list))) => shared.published = list,
+                        Ok(Some(Message::WorkStopped(stopped))) => shared.work_stopped = stopped,
+                        Ok(Some(Message::LinuxBlocked(blocked))) => shared.linux_blocked = blocked,
+                        Ok(Some(Message::Missing(list))) => shared.missing = list,
+                        Ok(Some(Message::ProjectRequests(list))) => {
+                            shared.project_requests = list;
+                        }
                         Ok(Some(Message::Focus)) => {
                             drop(shared);
                             ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
@@ -242,6 +277,45 @@ mod link {
 
         fn unpublish(&self, folder: std::path::PathBuf, linux_port: u16) {
             self.send(&Message::Unpublish { folder, linux_port });
+        }
+
+        fn project_requests(&self) -> Vec<crate::project_requests::View> {
+            self.shared.lock().unwrap().project_requests.clone()
+        }
+
+        fn decide_project(&self, decision: crate::project_requests::Decision) {
+            self.send(&Message::DecideProject(decision));
+        }
+
+        fn revoke_grant(&self, grant_id: String) {
+            self.send(&Message::RevokeGrant { grant_id });
+        }
+
+        fn work_stopped(&self) -> bool {
+            self.shared.lock().unwrap().work_stopped
+        }
+
+        fn linux_blocked(&self) -> Option<crate::antivirus::Blocked> {
+            self.shared.lock().unwrap().linux_blocked.clone()
+        }
+
+        fn missing(&self) -> Vec<crate::missing::Missing> {
+            self.shared.lock().unwrap().missing.clone()
+        }
+
+        fn resolve_missing(&self, choice: crate::missing::Resolve) {
+            self.send(&Message::ResolveMissing(choice));
+        }
+
+        fn stop_work(&self) {
+            // Shown at once; the core confirms it.
+            self.shared.lock().unwrap().work_stopped = true;
+            self.send(&Message::StopWork);
+        }
+
+        fn resume_work(&self) {
+            self.shared.lock().unwrap().work_stopped = false;
+            self.send(&Message::ResumeWork);
         }
     }
 }

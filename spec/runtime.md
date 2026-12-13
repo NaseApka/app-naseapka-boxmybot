@@ -49,7 +49,7 @@ Funkce vrácená z `work` má podle šablony 5 sekund. Jádro proto při ukonče
 3. Jádro se při startu emulátoru připojí ke všem rourám a drží je připojené, dokud emulátor běží: QEMU na všechny čeká a odpojenou rouru znovu neotevře. Spojení SSH se na portu střídají. Každé nové začíná pozdravem s náhodným číslem, které druhá strana potvrdí; zbytky předchozího spojení obě strany zahodí a `sshd` předchozího spojení předtím skončí. Pozdrav jen srovnává proud dat, totožnost ověřují klíče SSH.
 4. `sshd -i` nikdy nečte port přímo, čekání nad ním občas neprobudí nová data a příkaz se zasekne. Port čte `cat` a `sshd` dostává data rourou.
 5. Init spustí na řídicím portu `sshd -i` pro roota. Řídicí spojení používá jen jádro a spouští přes něj jen pevně dané skripty z obrazu.
-6. Při prvním použití projektu jádro řídicím spojením založí uživatele (`projects/R2`), síťový jmenný prostor jen s loopbackem a na volném portu spustí v tomto prostoru `sshd -i`, který přijme pouze uživatele tohoto projektu.
+6. Při prvním použití povoleného projektu (`features/mcp/project-access.md`) jádro řídicím spojením založí uživatele (`projects/R2`), síťový jmenný prostor jen s loopbackem a na volném portu spustí v tomto prostoru `sshd -i`, který přijme pouze uživatele tohoto projektu.
 7. Spojení projektu nese všechno jeho: příkazy (kanál SSH s odděleným stdout, stderr a návratovým kódem), složku `~/project` (SFTP), zpětný tunel brány `netgate` k jádru a přímé tunely ke zpřístupněným serverům. **Projekt je vždy určen spojením, nikdy údajem z Linuxu.**
 8. Dojdou-li porty, uvolní se projekt nejdéle bez požadavku a bez běžících příkazů; není-li takový, agent dostane srozumitelnou chybu.
 
@@ -58,7 +58,7 @@ Díky samostatnému síťovému prostoru smí dva projekty používat stejný po
 ## Hranice důvěry
 
 - Nedůvěryhodné je vše z Linuxu (i od roota), obsah stránek i argumenty MCP. Jádro je kontroluje samo.
-- Emulátor nemá přístup ani ke kořenové složce: soubory projektů dostává jen přes SFTP jádra. Je to přísnější, než dovoluje `sandbox/R7`.
+- Emulátor nemá přístup ani ke kořenové složce: soubory projektů dostává jen přes SFTP jádra a jen u projektů s platným povolením (`sandbox/R7`, `sandbox/R8`).
 - Proces téhož uživatele počítače, který běží mimo appku, se za útočníka nepovažuje.
 
 ## Protokolování

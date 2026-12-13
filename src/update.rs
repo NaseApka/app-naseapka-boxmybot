@@ -44,6 +44,33 @@ pub struct ReleaseInfo {
     /// Other files of the release (e.g. sources); the app does not use them.
     #[serde(default)]
     pub files: Vec<ReleaseFile>,
+    /// Files each package puts on the computer (spec platform/R15).
+    #[serde(default)]
+    pub installed_files: Vec<InstalledFile>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InstalledFile {
+    /// Name of the package that installs it.
+    pub package: String,
+    /// Relative to the folder of the installation.
+    pub path: String,
+    pub sha256: String,
+}
+
+impl ReleaseInfo {
+    /// SHA-256 of a file installed by the package of this platform.
+    pub fn installed_sha(&self, (os, kind): (&str, &str), arch: &str, path: &str) -> Option<&str> {
+        let package = self
+            .packages
+            .iter()
+            .find(|p| p.os == os && p.kind == kind && p.arch == arch)?;
+        self.installed_files
+            .iter()
+            .find(|f| f.package == package.name && f.path == path)
+            .map(|f| f.sha256.as_str())
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -477,6 +504,20 @@ pub mod net {
         )
     }
 
+    /// SHA-256 of an installed file by the signed `release.json` of this
+    /// version (spec platform/R15).
+    pub fn installed_sha(path: &str) -> Result<Option<String>, String> {
+        let url = crate::antivirus::release_json_url(UPDATE_URL, crate::VERSION)
+            .ok_or("update_url is not a GitHub release")?;
+        let json = download(&url, MAX_DESCRIPTION)?;
+        let signature = download(&format!("{url}.sig"), MAX_DESCRIPTION)?;
+        verify_signature(&json, &signature, &PUBLIC_KEYS)?;
+        let info: ReleaseInfo = serde_json::from_slice(&json).map_err(|e| e.to_string())?;
+        Ok(info
+            .installed_sha(PACKAGE_OS_KIND, std::env::consts::ARCH, path)
+            .map(str::to_owned))
+    }
+
     /// Downloads and verifies the installer, starts it silently. The caller
     /// then quits the app; the installer replaces it and starts it again.
     #[cfg(windows)]
@@ -556,7 +597,31 @@ mod tests {
             date: "2026-12-11".into(),
             packages,
             files: vec![],
+            installed_files: vec![],
         }
+    }
+
+    #[test]
+    fn installed_file_hash_is_found_by_the_package_of_this_platform() {
+        let json = br#"{"app":"app","version":"1.0.0","date":"d",
+            "packages":[{"os":"windows","arch":"x86_64","kind":"installer","name":"app-setup.exe","path":"app-setup.exe","size":1,"sha256":"00"},
+                        {"os":"linux","arch":"x86_64","kind":"archive","name":"app.tar.gz","path":"app.tar.gz","size":1,"sha256":"00"}],
+            "files":[],
+            "installed_files":[{"package":"app-setup.exe","path":"vm/kernel","sha256":"aa"},
+                               {"package":"app.tar.gz","path":"vm/kernel","sha256":"bb"}]}"#;
+        let info: ReleaseInfo = serde_json::from_slice(json).unwrap();
+        assert_eq!(
+            info.installed_sha(("windows", "installer"), "x86_64", "vm/kernel"),
+            Some("aa")
+        );
+        assert_eq!(
+            info.installed_sha(("linux", "archive"), "x86_64", "vm/kernel"),
+            Some("bb")
+        );
+        assert_eq!(
+            info.installed_sha(("linux", "archive"), "x86_64", "vm/other"),
+            None
+        );
     }
 
     fn windows(info: &ReleaseInfo, current: &str) -> Result<Option<Available>, String> {

@@ -71,11 +71,17 @@ Appka i instalátor pro Windows jsou nepodepsané, verze pro Mac má jen místn�
 
 ## Antivirus (`platform/R9`, `platform/R10`)
 
-Pravděpodobná příčina je antivirus, když systém spuštění součásti odmítne jako škodlivé nebo zakázané, nebo nainstalovaná součást chybí či se liší. Okno pak řekne, co se nespustilo, a nabídne Zkopírovat text pro AI: součást, antivirus hlášený systémem, umístění appky a žádost o postup, jak povolit jen MCP Buddy; výslovně nechce antivirus vypnout. Obecná verze je v návodu ke stažení. Kontrola s vestavěnou ochranou systému ve výchozím nastavení (ve Windows Defender) je povinný bod seznamu před vydáním.
+Pravděpodobná příčina je antivirus, když systém spuštění součásti odmítne jako škodlivé nebo zakázané, nebo nainstalovaná součást chybí či se liší. Okno pak řekne, co se nespustilo, a nabídne Zkopírovat text pro AI: součást, antivirus hlášený systémem, umístění appky, verzi appky, adresu vydání na GitHubu a SHA-256 zablokovaného souboru podle `release.json` (§Otisky). Text žádá AI o postup, jak nejdřív ověřit, že soubor na disku má tento zveřejněný otisk, teprve pak povolit v antiviru právě složku MCP Buddy, a jak výrobci antiviru nahlásit planý poplach; výslovně nechce antivirus vypnout (`platform/R10`). Obecná verze je v návodu ke stažení. Kontrola s vestavěnou ochranou systému ve výchozím nastavení (ve Windows Defender) je povinný bod seznamu před vydáním.
+
+## Otisky a kontrola u Microsoftu (`platform/R15`)
+
+Každé vydání uvádí SHA-256 každého souboru, který se instaluje do počítače: v podepsaném `release.json` (nad rámec balíčků šablony seznam `installed_files` po balíčcích: relativní cesta v instalaci a SHA-256, vytvořený při `make dist` z obsahu balíčku) a v popisu vydání na GitHubu jako tabulka. Appka z něj bere otisk do textu pro AI (§Antivirus).
+
+Před zveřejněním vydání se balíčky pro Windows (instalátor a programy z instalace) odešlou Microsoftu ke kontrole formulářem pro vývojáře softwaru v Microsoft Security Intelligence jako software bez škodlivého kódu. Šablona dnes vydání zveřejní hned po nahrání souborů (šablona §Cesty vydání), proto je odeslání ruční krok seznamu před vydáním (§Ruční kontrola) na sestavení z CI před pushnutím tagu, se stejnými soubory jako ve vydání (shodné SHA-256); číslo podání se zapíše do popisu vydání. Zda jde odesílání zautomatizovat, ověří implementátor; vlastní náhrada kroku šablony nevzniká.
 
 ## Návod ke stažení
 
-Obsah: instalační příkaz pro každý systém a jak otevřít terminál, k čemu appka je, požadavky na počítač a jak je zjistit, postup při varování a blokaci (§Podpis), obecný text pro AI k antiviru, hranice odpovědnosti (`constraints/R4`). Je v `README.md` veřejného repozitáře appky, na který odkazuje i stránka vydání (§Veřejná adresa).
+Obsah: instalační příkaz pro každý systém a jak otevřít terminál, k čemu appka je, požadavky na počítač a jak je zjistit, postup při varování a blokaci (§Podpis), obecný text pro AI k antiviru včetně ověření otisku (§Antivirus), upozornění, že Windows 10 se podporují jen se zapnutými rozšířenými bezpečnostními aktualizacemi (ESU) a nejdéle do 12. 10. 2027, s odkazem na postup Microsoftu (`platform/R1`), dávat do projektu kopie, ne jediné originály, a ukládat práci do verzí (`projects/R18`), hranice odpovědnosti (`constraints/R4`). Je v `README.md` veřejného repozitáře appky, na který odkazuje i stránka vydání (§Veřejná adresa).
 
 ## Ruční kontrola před vydáním (`platform/R9`, `constraints/R6`, `success-criteria/R6`)
 

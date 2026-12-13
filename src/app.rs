@@ -23,6 +23,65 @@ struct Projects {
     names: Result<Vec<String>, RootProblem>,
     #[cfg(feature = "mcp")]
     agents: Result<Vec<AgentClient>, String>,
+    /// Allowed projects with their folders (`mcp/R22`).
+    grants: Result<Vec<(crate::project_access::ProjectGrant, Option<PathBuf>)>, String>,
+    /// Last known sizes in Linux (`sandbox/R13`).
+    sizes: Option<crate::linux_sizes::Sizes>,
+}
+
+/// What the core saved about Zastavit práci; it may not have saved it yet.
+fn load_stopped() -> Option<crate::project_access::WorkStopped> {
+    let state = crate::store::State::load(&crate::store::state_path().ok()?).ok()?;
+    state.work_stopped
+}
+
+/// Grants of agents with the folders of their projects, from the state the
+/// core writes.
+fn load_grants() -> Result<Vec<(crate::project_access::ProjectGrant, Option<PathBuf>)>, String> {
+    let state = crate::store::State::load(&crate::store::state_path()?)?;
+    let now = crate::project_access::now();
+    Ok(state
+        .project_grants
+        .iter()
+        .filter(|g| g.is_valid(now))
+        .map(|g| {
+            (
+                g.clone(),
+                state.folder_of(&g.project_id).map(Path::to_owned),
+            )
+        })
+        .collect())
+}
+
+/// Size the window opens with (spec ui.md §Dialogy a vzhled, `ui/R15`).
+pub const WINDOW_SIZE: [f32; 2] = [900.0, 640.0];
+/// The window never gets smaller (`ui/R15`), unless the screen is.
+pub const MIN_WINDOW_SIZE: [f32; 2] = [800.0, 600.0];
+/// The smallest window of the template, also on a small screen.
+pub const TEMPLATE_MIN_WINDOW_SIZE: [f32; 2] = [480.0, 360.0];
+/// Width of the content of a dialog.
+const DIALOG_WIDTH: f32 = 360.0;
+
+/// Modal dialog inside the window (template SPEC.md §Dialogy): dims and
+/// blocks the rest of the window, scrolls when its content is taller than
+/// the window. Returns `false` when the user closed it (button, Esc, click
+/// outside).
+pub fn dialog(ctx: &egui::Context, id: &str, title: &str, add: impl FnOnce(&mut egui::Ui)) -> bool {
+    let mut close = false;
+    let max_height = ctx.screen_rect().height() * 0.8;
+    let response = egui::Modal::new(egui::Id::new(id)).show(ctx, |ui| {
+        ui.set_width(DIALOG_WIDTH);
+        ui.heading(title);
+        ui.separator();
+        egui::ScrollArea::vertical()
+            .max_height(max_height - 80.0)
+            .show(ui, add);
+        ui.separator();
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            close = ui.button(tr("close")).clicked();
+        });
+    });
+    !(close || response.should_close())
 }
 
 pub struct App {
@@ -32,6 +91,13 @@ pub struct App {
     choice: Option<RootChoice>,
     projects: Option<Projects>,
     about_open: bool,
+    /// What Zastavit práci interrupted, read once from the state.
+    stopped_details: Option<Option<crate::project_access::WorkStopped>>,
+    /// The text for an AI about a blocked part is in the clipboard.
+    blocked_copied: bool,
+    missing_dialog: crate::missing_dialog::MissingDialog,
+    /// The window is fitted to a small screen (`fit_screen`).
+    screen_fitted: bool,
     banner: Option<egui::TextureHandle>,
     settings_open: bool,
     changelog: Vec<Entry>,
@@ -55,6 +121,7 @@ impl App {
     pub fn new(ctx: &egui::Context, settings: Settings, backend: Box<dyn Backend>) -> Self {
         // The system does not say: light.
         ctx.options_mut(|options| options.fallback_theme = egui::Theme::Light);
+        crate::style::apply(ctx);
         ctx.set_theme(theme_preference(settings.theme));
         #[cfg(core_process)]
         let (autostart, error) = match crate::autostart::system::enabled() {
@@ -76,6 +143,10 @@ impl App {
             choice,
             projects: None,
             about_open: false,
+            stopped_details: None,
+            blocked_copied: false,
+            missing_dialog: Default::default(),
+            screen_fitted: false,
             banner: None,
             settings_open: false,
             changelog: changelog::entries(),
@@ -100,15 +171,9 @@ impl App {
             return;
         };
         let (mut confirmed, mut cancelled) = (false, false);
-        egui::Window::new(tr_args(
-            "uninstall-title",
-            &[("app", crate::APP_NAME.into())],
-        ))
-        .id(egui::Id::new("uninstall"))
-        .default_pos([40.0, 70.0])
-        .collapsible(false)
-        .resizable(false)
-        .show(ctx, |ui| {
+        let title = tr_args("uninstall-title", &[("app", crate::APP_NAME.into())]);
+        // Over the Settings dialog: the topmost modal gets the input.
+        let open = dialog(ctx, "uninstall", &title, |ui| {
             ui.label(tr("uninstall-text"));
             ui.checkbox(&mut delete_data, tr("uninstall-delete-data"));
             ui.horizontal(|ui| {
@@ -116,7 +181,7 @@ impl App {
                 cancelled = ui.button(tr("uninstall-cancel")).clicked();
             });
         });
-        self.uninstall_confirm = (!cancelled).then_some(delete_data);
+        self.uninstall_confirm = (open && !cancelled).then_some(delete_data);
         if !confirmed {
             return;
         }
@@ -156,101 +221,89 @@ impl App {
     }
 
     fn about_window(&mut self, ctx: &egui::Context) {
-        let mut open = self.about_open;
-        egui::Window::new(tr("about"))
-            .id(egui::Id::new("about"))
-            // Below the top bar. Without a size egui first reserves 600x400,
-            // which a small window pushes over the bar.
-            .default_pos([40.0, 70.0])
-            .default_size([300.0, 160.0])
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(true)
-            .show(ctx, |ui| {
-                let banner = self.banner.get_or_insert_with(|| {
-                    ctx.load_texture("banner", banner_image(), egui::TextureOptions::LINEAR)
-                });
-                let width = ui.available_width().min(200.0);
-                let size = banner.size_vec2() * (width / banner.size_vec2().x);
-                ui.add(egui::Image::new((banner.id(), size)).corner_radius(6.0));
-                ui.heading(crate::DISPLAY_NAME);
-                ui.label(tr_args(
-                    "about-version",
-                    &[("version", crate::VERSION.into())],
-                ));
-                ui.hyperlink_to(tr("about-author"), "https://naseapka.cz");
-                ui.separator();
-                ui.strong(tr("about-news"));
-                if self.changelog.is_empty() {
-                    ui.label(tr("about-no-news"));
-                }
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    for entry in &self.changelog {
-                        ui.label(format!("{}: {}", entry.kind.label(), entry.title));
-                        ui.label(entry.text.as_str());
-                        ui.add_space(6.0);
-                    }
-                });
-            });
-        self.about_open = open;
+        if !self.about_open {
+            return;
+        }
+        let banner = self
+            .banner
+            .get_or_insert_with(|| {
+                ctx.load_texture("banner", banner_image(), egui::TextureOptions::LINEAR)
+            })
+            .clone();
+        let changelog = &self.changelog;
+        self.about_open = dialog(ctx, "about", &tr("about"), |ui| {
+            let width = ui.available_width().min(240.0);
+            let size = banner.size_vec2() * (width / banner.size_vec2().x);
+            ui.add(egui::Image::new((banner.id(), size)).corner_radius(6.0));
+            ui.strong(crate::DISPLAY_NAME);
+            ui.label(tr_args(
+                "about-version",
+                &[("version", crate::VERSION.into())],
+            ));
+            ui.hyperlink_to(tr("about-author"), "https://naseapka.cz");
+            ui.separator();
+            ui.strong(tr("about-news"));
+            if changelog.is_empty() {
+                ui.label(tr("about-no-news"));
+            }
+            for entry in changelog {
+                ui.label(format!("{}: {}", entry.kind.label(), entry.title));
+                ui.label(entry.text.as_str());
+                ui.add_space(6.0);
+            }
+        });
     }
 
     /// Choices of the user; every change applies and is saved at once. The
     /// app adds its own below.
     fn settings_window(&mut self, ctx: &egui::Context) {
-        let mut open = self.settings_open;
+        if !self.settings_open {
+            return;
+        }
         let before = self.settings.clone();
-        egui::Window::new(tr("settings"))
-            .id(egui::Id::new("settings"))
-            .default_pos([20.0, 50.0])
-            .default_size([300.0, 160.0])
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(tr("settings-theme"));
-                    for theme in Theme::ALL {
-                        ui.radio_value(&mut self.settings.theme, theme, theme.label());
-                    }
-                });
-                ui.horizontal(|ui| {
-                    ui.label(tr("settings-ui-mode"));
-                    for mode in crate::settings::UiMode::ALL {
-                        ui.radio_value(&mut self.settings.ui_mode, mode, mode.label());
-                    }
-                });
-                if i18n::languages().count() > 1 {
-                    ui.horizontal(|ui| {
-                        ui.label(tr("settings-language"));
-                        let chosen = &mut self.settings.language;
-                        ui.radio_value(chosen, None, tr("language-system"));
-                        for code in i18n::languages() {
-                            ui.radio_value(
-                                chosen,
-                                Some(code.to_owned()),
-                                i18n::language_name(code),
-                            );
-                        }
-                    });
-                }
-                if cfg!(feature = "auto-update") {
-                    ui.checkbox(&mut self.settings.update_check, tr("settings-update-check"));
-                }
-                #[cfg(core_process)]
-                if ui
-                    .checkbox(&mut self.autostart, tr("settings-autostart"))
-                    .changed()
-                    && let Err(e) = crate::autostart::system::set(self.autostart)
-                {
-                    self.autostart = !self.autostart;
-                    self.error = Some(e);
-                }
-                #[cfg(unix)]
-                if self.installed && ui.button(tr("settings-uninstall")).clicked() {
-                    self.uninstall_confirm = Some(false);
+        let open = dialog(ctx, "settings", &tr("settings"), |ui| {
+            ui.horizontal(|ui| {
+                ui.label(tr("settings-theme"));
+                for theme in Theme::ALL {
+                    ui.radio_value(&mut self.settings.theme, theme, theme.label());
                 }
             });
+            ui.horizontal(|ui| {
+                ui.label(tr("settings-ui-mode"));
+                for mode in crate::settings::UiMode::ALL {
+                    ui.radio_value(&mut self.settings.ui_mode, mode, mode.label());
+                }
+            });
+            if i18n::languages().count() > 1 {
+                ui.horizontal(|ui| {
+                    ui.label(tr("settings-language"));
+                    let chosen = &mut self.settings.language;
+                    ui.radio_value(chosen, None, tr("language-system"));
+                    for code in i18n::languages() {
+                        ui.radio_value(chosen, Some(code.to_owned()), i18n::language_name(code));
+                    }
+                });
+            }
+            if cfg!(feature = "auto-update") {
+                ui.checkbox(&mut self.settings.update_check, tr("settings-update-check"));
+            }
+            #[cfg(core_process)]
+            if ui
+                .checkbox(&mut self.autostart, tr("settings-autostart"))
+                .changed()
+                && let Err(e) = crate::autostart::system::set(self.autostart)
+            {
+                self.autostart = !self.autostart;
+                self.error = Some(e);
+            }
+            #[cfg(unix)]
+            if self.installed && ui.button(tr("settings-uninstall")).clicked() {
+                self.uninstall_confirm = Some(false);
+            }
+        });
+        // While uninstall asks, Esc or a click outside belongs to it.
+        #[cfg(unix)]
+        let open = open || self.uninstall_confirm.is_some();
         self.settings_open = open;
         if self.settings != before {
             i18n::apply(self.settings.language.as_deref());
@@ -337,6 +390,52 @@ fn show_agents(ui: &mut egui::Ui, agents: &Result<Vec<AgentClient>, String>, now
         }
     }
     ui.separator();
+}
+
+/// The agent's words, set apart from the app's texts; a long text scrolls
+/// in a low box so that the buttons of the request stay in view.
+fn agent_words(ui: &mut egui::Ui, id: impl std::hash::Hash, text: &str) {
+    egui::Frame::NONE
+        .fill(ui.visuals().extreme_bg_color)
+        .inner_margin(6.0)
+        .show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt(("agent-words", id))
+                .max_height(90.0)
+                .show(ui, |ui| ui.label(egui::RichText::new(text).italics()));
+        });
+}
+
+/// Allowed projects with Odebrat; returns the grant the user removed.
+fn show_grants(
+    ui: &mut egui::Ui,
+    grants: &Result<Vec<(crate::project_access::ProjectGrant, Option<PathBuf>)>, String>,
+) -> Option<String> {
+    let mut revoked = None;
+    let grants = match grants {
+        Err(e) => {
+            ui.colored_label(ui.visuals().error_fg_color, e);
+            return None;
+        }
+        Ok(grants) => grants,
+    };
+    ui.heading(counted_title(&tr("grants"), Some(grants.len())));
+    if grants.is_empty() {
+        ui.label(tr("grants-empty"));
+    }
+    let now = crate::project_access::now();
+    for (grant, folder) in grants {
+        let project = folder
+            .as_deref()
+            .and_then(Path::file_name)
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if crate::project_detail::grant_row(ui, grant, &project, now) {
+            revoked = Some(grant.grant_id.clone());
+        }
+    }
+    ui.separator();
+    revoked
 }
 
 /// Opens the folder in the file manager.
@@ -453,6 +552,124 @@ impl App {
         }
     }
 
+    /// Zastavit práci, always on top in both modes (`ui/R14`); after it
+    /// what was interrupted and Pokračovat.
+    /// The system refused a part of the app (spec platform/R10).
+    fn blocked_bar(&mut self, ui: &mut egui::Ui) {
+        let Some(blocked) = self.backend.linux_blocked() else {
+            return;
+        };
+        ui.colored_label(
+            ui.visuals().error_fg_color,
+            tr_args(
+                "antivirus-blocked",
+                &[("component", blocked.component.as_str().into())],
+            ),
+        );
+        ui.horizontal(|ui| {
+            if ui.button(tr("antivirus-copy")).clicked() {
+                let page =
+                    crate::antivirus::release_page(crate::update::UPDATE_URL, crate::VERSION);
+                ui.ctx()
+                    .copy_text(crate::antivirus::ai_text(&blocked, crate::VERSION, &page));
+                self.blocked_copied = true;
+            }
+            if self.blocked_copied {
+                ui.label(tr("antivirus-copied"));
+            }
+        });
+        ui.separator();
+    }
+
+    fn stop_bar(&mut self, ui: &mut egui::Ui) {
+        if !self.backend.work_stopped() {
+            let red = crate::style::stop_fill(ui.visuals());
+            let button = egui::Button::new(
+                egui::RichText::new(tr("stop-work"))
+                    .color(egui::Color32::WHITE)
+                    .strong(),
+            )
+            .fill(red);
+            if ui.add(button).clicked() {
+                self.backend.stop_work();
+                self.stopped_details = None;
+            }
+            return;
+        }
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.colored_label(ui.visuals().error_fg_color, tr("work-stopped"));
+            // The core may not have saved it yet: read again until it has.
+            if self.stopped_details.as_ref().is_none_or(Option::is_none) {
+                self.stopped_details = Some(load_stopped());
+            }
+            if let Some(Some(stopped)) = &self.stopped_details {
+                if stopped.interrupted.is_empty() {
+                    ui.label(tr("work-stopped-nothing"));
+                }
+                for item in &stopped.interrupted {
+                    ui.label(tr_args(
+                        "work-stopped-command",
+                        &[
+                            ("project", item.project.as_str().into()),
+                            ("command", item.command.as_str().into()),
+                            ("minutes", (item.ran_seconds / 60).into()),
+                        ],
+                    ));
+                }
+            }
+            if ui.button(tr("resume-work")).clicked() {
+                self.backend.resume_work();
+                self.stopped_details = None;
+            }
+        });
+    }
+
+    /// Requests of agents for a project, at the top
+    /// (features/mcp/project-access.md §Žádost o projekt).
+    fn project_requests(&mut self, ui: &mut egui::Ui) {
+        for request in self.backend.project_requests() {
+            let project = request.folder.file_name().unwrap_or_default();
+            let mut allow = None;
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                let client = request.client.as_str();
+                let name = project.to_string_lossy().into_owned();
+                let title = if request.create {
+                    tr_args(
+                        "project-request-create",
+                        &[("client", client.into()), ("project", name.into())],
+                    )
+                } else {
+                    tr_args(
+                        "project-request-open",
+                        &[("client", client.into()), ("project", name.into())],
+                    )
+                };
+                ui.add(egui::Label::new(egui::RichText::new(title).heading()).wrap());
+                // The buttons first: a long reason must not push them away (`ui/R15`).
+                ui.horizontal(|ui| {
+                    if ui.button(tr("request-allow")).clicked() {
+                        allow = Some(true);
+                    }
+                    if ui.button(tr("request-deny")).clicked() {
+                        allow = Some(false);
+                    }
+                });
+                if !request.reason.is_empty() {
+                    ui.label(tr("request-reason"));
+                    agent_words(ui, request.id, &request.reason);
+                }
+            });
+            if let Some(allow) = allow {
+                self.backend
+                    .decide_project(crate::project_requests::Decision {
+                        id: request.id,
+                        allow,
+                    });
+            }
+            ui.add_space(8.0);
+        }
+    }
+
     /// Requests of agents for a domain, at the top (spec features/network/
     /// domains.md §Žádost agenta, ui.md §Upozornění na riziko). The same in
     /// both modes of the window.
@@ -478,14 +695,17 @@ impl App {
                         ("port", permission.port().to_string().into()),
                     ],
                 ));
+                // The buttons first: a long reason must not push them away.
+                ui.horizontal(|ui| {
+                    if ui.button(tr("request-allow")).clicked() {
+                        choice = Some(Choice::Allow);
+                    }
+                    if ui.button(tr("request-deny")).clicked() {
+                        choice = Some(Choice::Deny);
+                    }
+                });
                 ui.label(tr("request-reason"));
-                // The agent's words, set apart from the app's texts.
-                egui::Frame::NONE
-                    .fill(ui.visuals().extreme_bg_color)
-                    .inner_margin(6.0)
-                    .show(ui, |ui| {
-                        ui.label(egui::RichText::new(&request.reason).italics())
-                    });
+                agent_words(ui, &request.reason, &request.reason);
                 if permission.pattern().is_wildcard() {
                     let base = permission.pattern().display();
                     let base = base.trim_start_matches("*.");
@@ -501,14 +721,6 @@ impl App {
                     }
                     _ => {}
                 }
-                ui.horizontal(|ui| {
-                    if ui.button(tr("request-allow")).clicked() {
-                        choice = Some(Choice::Allow);
-                    }
-                    if ui.button(tr("request-deny")).clicked() {
-                        choice = Some(Choice::Deny);
-                    }
-                });
                 let in_set = permission.protocol() == Protocol::Https && permission.port() == 443;
                 let sets = if in_set {
                     domains::sets_with(permission.pattern().as_str())
@@ -571,6 +783,7 @@ impl App {
                 Action::Change(change) => self.backend.change_network(folder.clone(), change),
                 Action::Unpublish(port) => self.backend.unpublish(folder.clone(), port),
                 Action::OpenUrl(url) => ui.ctx().open_url(egui::OpenUrl::new_tab(url)),
+                Action::RevokeGrant(grant_id) => self.backend.revoke_grant(grant_id),
                 Action::OpenFile(path) => {
                     if let Err(e) = open_folder(&path) {
                         self.error = Some(e.to_string());
@@ -581,7 +794,6 @@ impl App {
     }
 
     fn main_content(&mut self, ui: &mut egui::Ui, root: &Path) {
-        self.domain_requests(ui);
         if self.detail.is_some() {
             self.detail_content(ui);
             return;
@@ -596,6 +808,9 @@ impl App {
                 names: root_choice::projects(root),
                 #[cfg(feature = "mcp")]
                 agents: agents::load(),
+                grants: load_grants(),
+                sizes: crate::linux_sizes::linux_data()
+                    .and_then(|data| crate::linux_sizes::Sizes::load(&data)),
             });
         }
         ui.ctx().request_repaint_after(REFRESH);
@@ -606,6 +821,7 @@ impl App {
         let mut opened = None;
         #[cfg(feature = "mcp")]
         show_agents(ui, &projects.agents, agents::now());
+        let revoked = show_grants(ui, &projects.grants);
         ui.label(tr("root-label"));
         ui.strong(root.display().to_string());
         match &projects.names {
@@ -629,12 +845,37 @@ impl App {
                     ui.label(tr("projects-empty"));
                 }
                 for name in names {
-                    // The detail of the project opens by its name.
-                    if ui.link(name).clicked() {
-                        opened = Some(root.join(name));
-                    }
+                    egui::Frame::group(ui.style()).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        // The detail of the project opens by its name.
+                        if ui.link(name).clicked() {
+                            opened = Some(root.join(name));
+                        }
+                    });
+                }
+                if let Some(sizes) = &projects.sizes {
+                    ui.label(tr_args(
+                        "linux-disk-size",
+                        &[
+                            ("size", crate::linux_sizes::text(sizes.disk).into()),
+                            (
+                                "when",
+                                crate::project_access::ago(sizes.at, crate::project_access::now())
+                                    .into(),
+                            ),
+                        ],
+                    ));
+                }
+                let missing = self.backend.missing();
+                if let Some(m) = crate::missing_dialog::rows(ui, &missing, root) {
+                    self.missing_dialog.reopen(m);
                 }
             }
+        }
+        if let Some(grant_id) = revoked {
+            self.backend.revoke_grant(grant_id);
+            // Shown without it at once.
+            self.projects = None;
         }
         if let Some(folder) = opened {
             self.open_detail(folder);
@@ -653,12 +894,46 @@ impl App {
         }
     }
 
+    /// On a screen smaller than the window the window opens maximized and
+    /// may get smaller down to the screen (`ui/R15`). Once, when the size
+    /// of the screen is known.
+    fn fit_screen(&mut self, ctx: &egui::Context) {
+        if self.screen_fitted {
+            return;
+        }
+        let Some(monitor) = ctx.input(|i| i.viewport().monitor_size) else {
+            return;
+        };
+        self.screen_fitted = true;
+        // The taskbar and the title bar are not part of the work area.
+        let work = monitor - egui::vec2(0.0, 80.0);
+        let [width, height] = MIN_WINDOW_SIZE;
+        if work.x >= width && work.y >= height {
+            return;
+        }
+        let [low_w, low_h] = TEMPLATE_MIN_WINDOW_SIZE;
+        let min = egui::vec2(work.x.min(width).max(low_w), work.y.min(height).max(low_h));
+        ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(min));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+    }
+
     /// The whole content of the window; tests draw it without a display.
     fn show(&mut self, ctx: &egui::Context) {
         if !self.check_running(ctx) {
             return;
         }
+        self.fit_screen(ctx);
         egui::TopBottomPanel::top("menu").show(ctx, |ui| {
+            self.stop_bar(ui);
+            // Requests stay above the scrolled content (`ui/R15`); many of
+            // them scroll on their own.
+            let requests = !self.backend.project_requests().is_empty()
+                || !self.backend.domain_requests().is_empty();
+            if requests && self.settings.root_dir.is_some() {
+                self.project_requests(ui);
+                self.domain_requests(ui);
+            }
+            self.blocked_bar(ui);
             ui.horizontal(|ui| {
                 if ui.button(tr("settings")).clicked() {
                     self.settings_open = true;
@@ -685,6 +960,10 @@ impl App {
         });
         self.settings_window(ctx);
         self.about_window(ctx);
+        if let Some(choice) = self.missing_dialog.show(ctx, &self.backend.missing()) {
+            self.backend.resolve_missing(choice);
+            self.projects = None;
+        }
         #[cfg(unix)]
         self.uninstall_window(ctx);
     }
@@ -735,8 +1014,19 @@ mod tests {
     /// Draws the window twice (the first frame only measures) and returns
     /// every text on it.
     fn draw(ctx: &egui::Context, app: &mut App) -> String {
-        let _ = ctx.run(egui::RawInput::default(), |ctx| app.show(ctx));
-        let output = ctx.run(egui::RawInput::default(), |ctx| app.show(ctx));
+        // A tall window: everything is in view.
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(WINDOW_SIZE[0], 3000.0),
+            )),
+            ..Default::default()
+        };
+        // Nested scrolled boxes settle in the third frame.
+        for _ in 0..2 {
+            let _ = ctx.run(input(), |ctx| app.show(ctx));
+        }
+        let output = ctx.run(input(), |ctx| app.show(ctx));
         let mut texts = String::new();
         for clipped in output.shapes {
             collect(&clipped.shape, &mut texts);
@@ -779,23 +1069,99 @@ mod tests {
     }
 
     #[test]
-    fn windows_do_not_cover_the_top_bar() {
+    fn dialogs_fit_the_smallest_window_and_close_with_escape() {
         let ctx = egui::Context::default();
         let mut app = App::new(&ctx, Settings::default(), Box::new(Fake(Running::Yes)));
         app.settings_open = true;
-        app.about_open = true;
-        // The size `main.rs` opens the window with.
-        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, [480.0, 320.0].into());
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, TEMPLATE_MIN_WINDOW_SIZE.into());
+        let input = |events| egui::RawInput {
+            screen_rect: Some(screen),
+            events,
+            ..Default::default()
+        };
+        for _ in 0..3 {
+            let _ = ctx.run(input(vec![]), |ctx| app.show(ctx));
+        }
+        let rect = ctx
+            .memory(|m| m.area_rect(egui::Id::new("settings")))
+            .unwrap();
+        assert!(screen.contains_rect(rect), "{rect:?}");
+        let escape = egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = ctx.run(input(vec![escape]), |ctx| app.show(ctx));
+        assert!(!app.settings_open);
+    }
+
+    /// A long project request in the smallest window (`ui/R15`, ui.md
+    /// criterion 13).
+    struct LongRequest;
+
+    impl Backend for LongRequest {
+        fn update_status(&self) -> UpdateStatus {
+            UpdateStatus::default()
+        }
+        fn install_update(&self) {}
+        fn settings_changed(&self, _: &Settings) {}
+        fn closing(&self, _: &mut Settings) -> bool {
+            false
+        }
+        fn running(&self) -> Running {
+            Running::Yes
+        }
+        fn project_requests(&self) -> Vec<crate::project_requests::View> {
+            vec![crate::project_requests::View {
+                id: 1,
+                client: "Claude".into(),
+                folder: PathBuf::from(format!(
+                    "/root/{}",
+                    "velmi-dlouhy-nazev-projektu-".repeat(6)
+                )),
+                create: true,
+                template: None,
+                reason: "Potřebuji ".repeat(40),
+            }]
+        }
+    }
+
+    #[test]
+    fn stop_and_request_buttons_are_whole_in_the_smallest_window() {
+        let home = tempfile::tempdir().unwrap();
+        let ctx = egui::Context::default();
+        let settings = Settings {
+            root_dir: Some(home.path().to_path_buf()),
+            ..Settings::default()
+        };
+        let mut app = App::new(&ctx, settings, Box::new(LongRequest));
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, MIN_WINDOW_SIZE.into());
+        let mut output = None;
         for _ in 0..3 {
             let input = egui::RawInput {
                 screen_rect: Some(screen),
                 ..Default::default()
             };
-            let _ = ctx.run(input, |ctx| app.show(ctx));
+            output = Some(ctx.run(input, |ctx| app.show(ctx)));
         }
-        for id in ["settings", "about"] {
-            let rect = ctx.memory(|m| m.area_rect(egui::Id::new(id))).unwrap();
-            assert!(rect.top() >= 40.0, "{id}: {rect:?}");
+        let mut found = Vec::new();
+        for clipped in output.unwrap().shapes {
+            if let egui::Shape::Text(text) = &clipped.shape {
+                let rect = text.visual_bounding_rect();
+                found.push((text.galley.text().to_owned(), rect, clipped.clip_rect));
+            }
+        }
+        for key in [tr("stop-work"), tr("request-allow"), tr("request-deny")] {
+            let (_, rect, clip) = found
+                .iter()
+                .find(|(text, ..)| *text == key)
+                .unwrap_or_else(|| panic!("{key} is not drawn"));
+            assert!(
+                screen.contains_rect(*rect) && clip.contains_rect(*rect),
+                "{key}: {rect:?}"
+            );
         }
     }
 

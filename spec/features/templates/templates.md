@@ -26,9 +26,9 @@ Jen v okně (výběr souboru nebo přetažení); MCP nástroj pro přidání nee
 
 ## Založení projektu (`templates/R1`, `templates/R6`)
 
-V okně (Nový projekt → ze šablony) nebo nástrojem `create_project` s parametrem `template` (`id`). Postup:
+V okně (Nový projekt → ze šablony) nebo nástrojem `request_project` s `create: true` a `template` (`id`), po povolení uživatelem. Postup:
 
-1. Založí se složka projektu (stejná pravidla jako `create_project`), zkopírují se `files/` a licence šablony jako `TEMPLATE-LICENSE` (je-li).
+1. Založí se složka projektu (stejná pravidla jako `request_project` s `create: true`), zkopírují se `files/` a licence šablony jako `TEMPLATE-LICENSE` (je-li).
 2. Jádro založí git jako `init_git` (`github/R12`) a uloží první stav (commit v hlavní větvi, bez značky verze) s popisem „Projekt ze šablony <název> <verze>“ (`github/R16`).
 3. Má-li šablona nastavení, okno ho ukáže po položkách s tlačítkem „Použít nastavení“ (jedním kliknutím) a možností položky odškrtnout. Platí až po potvrzení, i když projekt založil agent; agent dostane `settings_pending` a projekt jde používat i před potvrzením.
 4. Projekt je dál na šabloně nezávislý; vazba se drží jen pro úvodní prompt (`template_id`, `template_version` v `state.yaml`).
@@ -39,7 +39,7 @@ V okně (Nový projekt → ze šablony) nebo nástrojem `create_project` s param
 
 ## Úvodní prompt (`templates/R7`)
 
-Nástroj `get_template_prompt` (`project` nebo `template`) vrátí prompt a pokyny z nastavení. `list_projects` a `get_environment` u projektu ze šablony uvedou, že prompt existuje, a pravidla prostředí agentovi řeknou, ať si ho na začátku práce vyžádá. `list_templates` vrátí přidané šablony (id, název, popis, verze), aby agent mohl prompt získat i podle šablony, se kterou chce uživatel pracovat. Prompt oprávnění nemění. V okně je prompt k přečtení u šablony i před přidáním.
+Nástroj `get_template_prompt` (`token` nebo `template`) vrátí prompt a pokyny z nastavení. `list_projects` a `get_environment` u projektu ze šablony uvedou, že prompt existuje, a pravidla prostředí agentovi řeknou, ať si ho na začátku práce vyžádá. `list_templates` vrátí přidané šablony (id, název, popis, verze), aby agent mohl prompt získat i podle šablony, se kterou chce uživatel pracovat. Prompt oprávnění nemění. V okně je prompt k přečtení u šablony i před přidáním.
 
 ## Záloha (`templates/R4`)
 

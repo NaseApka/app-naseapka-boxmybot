@@ -1,0 +1,23 @@
+' title: Žádost agenta o projekt
+' type: wireframe
+' req: mcp/R6, mcp/R22
+@startsalt
+{
+{^"<b>1 · Žádost o otevření projektu</b>"
+  Agent <b>Claude</b> chce pracovat v projektu <b>Web kavárny</b>.
+  Po povolení v projektu smí číst soubory,
+  měnit je a spouštět příkazy.
+  { [<color:#E67E22><b>Povolit</b></color>] | [<color:#E67E22><b>Zamítnout</b></color>] }
+}
+{^"<b>2 · Žádost o nový projekt</b>"
+  Agent <b>Codex</b> chce založit nový projekt.
+  Vznikne nová složka pro projekt v kořenovém adresáři.
+  Název projektu | "Web školky"
+  { [<color:#E67E22><b>Založit a povolit</b></color>] | [<color:#E67E22><b>Zamítnout</b></color>] }
+}
+{^"<b>3 · Povoleno</b>"
+  <color:#27AE60><b>Claude teď pracuje v projektu Web kavárny.</b></color>
+  <color:#27AE60>Povolení odeberete v přehledu projektů.</color>
+}
+}
+@endsalt

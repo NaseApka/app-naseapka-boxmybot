@@ -40,3 +40,9 @@ Okno appky má začátečnický a pokročilý režim; výchozí je začátečnic
 
 ## R13 · funkční · zákazník
 V přehledu projektů ([[R2]]) i v detailu projektu ([[R3]]) appka u každého projektu průběžně ukazuje, zda s ním právě pracuje agent, který (podle údaje, který agent sdělí při připojení, např. Claude nebo Codex) a kdy naposledy poslal požadavek, a zda pro projekt běží Linux s přihlášeným uživatelem projektu, nebo je vypnutý a spustí se s dalším požadavkem agenta ([[sandbox/R9]]); běží-li příkazy na pozadí ([[mcp/R15]]), ukáže i jejich počet. Ikona appky ([[R6]]) ukáže, že je připojený aspoň jeden agent. Indikace vypadá v začátečnickém i pokročilém režimu ([[R12]]) stejně. Splněno, když se po prvním požadavku agenta na projekt stav v okně změní do 2 sekund.
+
+## R14 · funkční · zákazník
+V okně appky i v nabídce ikony ([[R6]]) je vždy dostupné výrazné červené tlačítko „Zastavit práci“, podobné nouzovému vypínači u stroje. Okamžitě ukončí všechny příkazy včetně příkazů na pozadí ([[mcp/R15]]), vestavěný prohlížeč ([[browser/R1]]), přenosy na vzdálené servery ([[remote/R1]]) a odesílání na GitHub a vypne Linux. Dokud uživatel nestiskne „Pokračovat“, appka každé volání agenta odmítne se zprávou, že uživatel práci zastavil, a Linux znovu nespustí. Povolení projektů ([[mcp/R22]]) zůstanou. Okno po zastavení ukáže, co bylo přerušeno. Splněno, když do 5 sekund od stisknutí neběží žádný příkaz ani přenos.
+
+## R15 · kvalitativní · zákazník
+Okno appky jde zmenšit nejvýš na 800 × 600 bodů a při prvním spuštění se otevře aspoň v této velikosti. I v nejmenší velikosti je vidět celý seznam projektů ([[R2]]) s tlačítkem „Zastavit práci“ ([[R14]]) a žádost agenta ([[mcp/R6]]) se vejde celá včetně tlačítek Povolit a Zamítnout. Delší obsah se posouvá. Na obrazovce menší než 800 × 600 se okno přizpůsobí obrazovce. Splněno, když automatický test v okně 800 × 600 najde tlačítko „Zastavit práci“ i obě tlačítka žádosti celá viditelná.

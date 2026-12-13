@@ -49,6 +49,16 @@ pub enum Message {
         folder: std::path::PathBuf,
         change: crate::store::NetworkChange,
     },
+    /// The user decided a request of an agent for a project.
+    DecideProject(crate::project_requests::Decision),
+    /// Zastavit práci in the window (`ui/R14`).
+    StopWork,
+    /// Pokračovat after it.
+    ResumeWork,
+    /// The user removed an agent's access to a project.
+    RevokeGrant {
+        grant_id: String,
+    },
     /// The user turned a published server off.
     Unpublish {
         folder: std::path::PathBuf,
@@ -76,8 +86,18 @@ pub enum Message {
     Update(UpdateStatus),
     /// Requests of agents for a domain waiting for the user, after every change.
     DomainRequests(Vec<crate::domain_requests::View>),
+    /// Whether the work is stopped, after every change.
+    WorkStopped(bool),
+    /// Requests of agents for a project waiting for the user.
+    ProjectRequests(Vec<crate::project_requests::View>),
     /// Servers of projects published on this computer, after every change.
     Published(Vec<crate::ports::PublishedAddress>),
+    /// Projects whose folder disappeared, after every change.
+    Missing(Vec<crate::missing::Missing>),
+    /// The user's choice for a missing project.
+    ResolveMissing(crate::missing::Resolve),
+    /// A part of the app the system refused to run, or `None`.
+    LinuxBlocked(Option<crate::antivirus::Blocked>),
 }
 
 /// The running core; the lock is held until the value is dropped.

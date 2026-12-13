@@ -1,7 +1,7 @@
 # Rozhraní MCP
 
 ## R1 · rozhraní · zákazník
-Appka je MCP server. Každé volání kromě výpisu projektů nese projekt ([[projects/R1]]), ve kterém se má provést; appka si mezi voláními žádný zvolený projekt nepamatuje.
+Appka je MCP server. Agent pracuje jen v projektech ([[projects/R1]]), které mu povolil uživatel ([[R6]]); každé volání kromě výpisu projektů a žádosti o projekt nese token povolení jednoho projektu a provede se v něm. Jiný projekt agent tokenem zvolit nemůže.
 
 ## R2 · omezení · zákazník
 Appka nic nezapisuje do nastavení agentních systémů (Claude, ChatGPT); propojení provede uživatel sám podle návodu ([[R3]]).
@@ -16,7 +16,7 @@ Appka ověří a uživateli ukáže, že se agent skutečně připojil.
 Appka přijímá agenty jen z tohoto počítače a jen od programů spuštěných přihlášeným uživatelem počítače; po síti, z webové stránky, z Linuxu ([[sandbox/R1]]) ani z jiného účtu na počítači se připojit nejde. Programy téhož uživatele appka mezi sebou nerozlišuje, je to známý limit.
 
 ## R6 · funkční · zákazník
-Agent přes MCP vypíše projekty ([[projects/R1]]) a založí nový projekt (vznikne nová podsložka).
+Agent přes MCP vypíše názvy projektů a požádá o otevření projektu nebo o založení nového (vznikne nová podsložka). Appka zobrazí dotaz s názvem projektu a volbami Povolit / Zamítnout; po povolení dostane agent náhodný token, který vydá appka ([[R22]]). Agent může mít povolených víc projektů, každý se samostatným povolením a vlastním tokenem, třeba při převodu obsahu z jednoho projektu do druhého. Návod k propojení ([[R3]]) a popis nástrojů agentovi řeknou, že má o projekt požádat na začátku chatu, token si pamatovat pro každý projekt zvlášť a posílat ho s každým voláním.
 
 ## R7 · funkční · zákazník
 Agent ve zvoleném projektu čte soubor, zapíše soubor, upraví část souboru a vypíše obsah složky; vše jen uvnitř složky projektu ([[projects/R4]]) a dočasné složky ([[projects/R5]]).
@@ -64,3 +64,6 @@ Claude i Codex umí spouštět příkazy a číst soubory i vlastní cestou mimo
 
 ## R21 · funkční · zákazník
 Práci se změnami a verzemi ([[github/R15]], [[github/R16]]) zvládne agent přes nástroje MCP, aniž by skládal příkazy `git`: zjistí stav projektu (rozdělaná a odložené změny, neuložené a neodeslané úpravy, poslední verze), změnu založí, uloží její stav, ukáže rozdíly, odloží ji, vrátí se k ní, přijme ji nebo zahodí a vrátí projekt k dřívějšímu stavu ([[github/R14]]). Každá odpověď řekne, jaký je teď stav a co má smysl udělat dál; u konfliktu vyjmenuje dotčené soubory a postup řešení. Nástroj, který by mohl přepsat neuloženou práci, ji nejdřív uloží. Běžné příkazy `git` fungují dál ([[github/R4]]).
+
+## R22 · funkční · zákazník
+Token ([[R6]]) platí jen pro svůj projekt a zanikne po 7 dnech, kdy s ním agent nevolal; restart appky ani počítače ho nezruší. Neplatný nebo chybějící token vrátí agentovi srozumitelnou odpověď, že má o projekt požádat znovu. Okno appky ukazuje povolené projekty s agentem a uživatel může každé povolení kdykoli odebrat. Splněno, když v automatických testech selže každé volání s tokenem jiného projektu, s odebraným nebo prošlým tokenem nebo bez tokenu.
