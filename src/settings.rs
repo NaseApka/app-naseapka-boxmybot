@@ -80,11 +80,21 @@ impl VmMemory {
         self.0
     }
 
-    /// Sizes offered on a computer with `total_mb`: at most half of it.
-    pub fn offered(total_mb: u64) -> impl Iterator<Item = Self> {
-        Self::ALL
-            .into_iter()
-            .filter(move |m| u64::from(m.0) * 2 <= total_mb)
+    /// Sizes offered on a computer with `total_mb`: at most half of it. The
+    /// smallest is always there; all of them when the memory is not known.
+    pub fn offered(total_mb: Option<u64>) -> impl Iterator<Item = Self> {
+        Self::ALL.into_iter().filter(move |m| {
+            *m == Self::default() || total_mb.is_none_or(|total| u64::from(m.0) * 2 <= total)
+        })
+    }
+
+    /// This size, or the largest offered one when the computer has less
+    /// memory, e.g. with settings restored from another computer.
+    pub fn within(self, total_mb: Option<u64>) -> Self {
+        Self::offered(total_mb)
+            .filter(|m| m.0 <= self.0)
+            .last()
+            .unwrap_or_default()
     }
 }
 
@@ -222,8 +232,12 @@ mod tests {
         std::fs::write(&path, "vm_memory_mb: 700\n").unwrap();
         assert!(load_from(&path).is_err());
         std::fs::remove_file(path).unwrap();
-        let offered: Vec<u32> = VmMemory::offered(7_900).map(VmMemory::mb).collect();
+        let offered: Vec<u32> = VmMemory::offered(Some(7_900)).map(VmMemory::mb).collect();
         assert_eq!(offered, [512, 1024, 2048]);
+        assert_eq!(VmMemory::offered(None).count(), 4);
+        assert_eq!(VmMemory::offered(Some(256)).count(), 1);
+        assert_eq!(VmMemory(4096).within(Some(7_900)), VmMemory(2048));
+        assert_eq!(VmMemory(1024).within(Some(7_900)), VmMemory(1024));
     }
 
     #[test]

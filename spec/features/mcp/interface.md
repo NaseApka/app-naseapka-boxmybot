@@ -13,7 +13,7 @@
 
 ## Spuštění Linuxu na požadavek
 
-První volání nástroje spustí Linux (`sandbox/R9`); `initialize`, `server/discover` a `tools/list` ne. Nástroj, který Linux nepotřebuje (`list_projects`, `request_project`, práce se soubory v `~/project`, domény, `init_git`, `get_environment`, `remote_*`, `list_templates`, `get_template_prompt`), odpoví hned. Ostatní na start čekají nejvýš 30 s a po naběhnutí Linuxu se rovnou provedou. Nenaběhne-li do té doby, vrátí **běžný výsledek, ne chybu**: `status: "linux_starting"` a text „Linux is still starting, this is not an error. Call the same tool again right away and keep retrying for at least 2 minutes.“ (`sandbox/R10`). Volání se přitom neprovede; zopakované čeká znovu až 30 s. Při selhání startu vrátí hned chybu s důvodem.
+První volání nástroje spustí Linux (`sandbox/R9`); `initialize`, `server/discover` a `tools/list` ne. Nástroj, který Linux nepotřebuje (`list_projects`, `request_project`, práce se soubory v `~/project`, domény, `init_git`, `get_environment`, `remote_*` kromě `remote_sync` s `version`, `list_templates`, `get_template_prompt`), odpoví hned. Ostatní na start čekají nejvýš 30 s a po naběhnutí Linuxu se rovnou provedou. Nenaběhne-li do té doby, vrátí **běžný výsledek, ne chybu**: `status: "linux_starting"` a text „Linux is still starting, this is not an error. Call the same tool again right away and keep retrying for at least 2 minutes.“ (`sandbox/R10`). Volání se přitom neprovede; zopakované čeká znovu až 30 s. Při selhání startu vrátí hned chybu s důvodem.
 
 ## Nástroje
 

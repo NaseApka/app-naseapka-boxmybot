@@ -1,6 +1,6 @@
 ' title: Detail projektu – síť a přístup
 ' type: wireframe
-' req: ui/R3, ui/R12, network/R1, network/R5, network/R10, network/R18, templates/R1, ui/R13, mcp/R22
+' req: ui/R3, ui/R12, network/R1, network/R5, network/R10, network/R18, templates/R1, ui/R13, mcp/R22, mcp/R23
 @startsalt
 {
 {^"<b>1 · Běžný stav</b>"
@@ -8,6 +8,9 @@
   Poslední požadavek agenta: <color:#27AE60>před 5 s</color>
   Linux: <color:#27AE60>běží, uživatel projektu přihlášen, 1 příkaz na pozadí</color>
   Vzniklo ze šablony: Webová aplikace
+  {^"Text do pokynů projektu v Claude nebo ChatGPT (nepovinné)"
+    "V tomto projektu pracuj přes BoxMyBot, projekt muj-web." | [ Zkopírovat ]
+  }
   {^"Povolené výjimky nad výchozí seznam"
     <b>Doména</b> | <b>Protokol</b> | <b>Port</b> | .
     api.example.com | HTTPS | 443 | [ Odebrat ]

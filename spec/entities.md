@@ -46,7 +46,7 @@ Zápis YAML je atomický (dočasný soubor a přejmenování). Žádná data app
 | uložený stav | `SavedState` (commit) | uložený stav změny (`github/R5`) |
 | verze | `Version` (značka `v<N>`) | označený přijatý stav hlavní větve (`github/R16`) |
 | hlavní větev | `main_branch` | větev, do které se změny přijímají (`github/R15`) |
-| záloha nastavení | `SettingsBackup` | servisní repozitář `mcp-buddy-settings` se zálohou nastavení a zašifrovaných hesel (`backup/R1`) |
+| záloha nastavení | `SettingsBackup` | servisní repozitář `boxmybot-settings` se zálohou nastavení a zašifrovaných hesel (`backup/R1`) |
 | obnovovací kód | `recovery_code` | kód, kterým se šifrují a obnovují zálohovaná hesla (`backup/R3`) |
 | záloha v servisním repozitáři | `backup_id` | náhodné id složky jedné zálohy; výchozí „Hlavní záloha“ (`backup/R1`, `backup/R7`) |
 | vzdálený server | `RemoteServer` | server SFTP/FTPS nastavený u projektu (`remote/R2`) |
@@ -73,7 +73,7 @@ Projekty se zjišťují z disku: projekt je každá přímá podsložka `root_di
 - Agent projekt určuje **přesným názvem složky** v aktuálním kořenovém adresáři (porovnává se bez ohledu na velikost písmen).
 - **Data projektu patří k úplné cestě složky** (bez ohledu na velikost písmen), ne k názvu (`projects/R17`). Projekt má data, když má záznam v `state.yaml`; ten vznikne až prvním použitím v Linuxu nebo prvním uložením nastavení, výjimky, tajemství, portu, zálohy, vzdáleného serveru či zablokovaného spojení. Pouhé zobrazení v seznamu ho nezaloží. Záznam dostane náhodné `project_id`, pod kterým jsou i tajemství v úložišti pověření.
 - Záznam v aktuálním kořenovém adresáři bez existující složky je projekt ve stavu `missing`. Není-li dostupný sám kořenový adresář, jde o chybu kořene (`ui.md` §Chyby), ne o chybějící projekty. Záznamy z jiného kořene se neukazují ani nemění.
-- `linux_user` vznikne při prvním použití (`projects/R2`) a už se nemění: název malými písmeny bez diakritiky, znaky mimo `[a-z0-9-]` se nahradí `-`, nezačíná-li písmenem, předřadí se `p-`, nejvýš 28 znaků; kolize a rezervovaná jména (`root`, `gitsvc`, …) řeší přípona `-2`, `-3`. Je v `state.yaml`.
+- `linux_user` vznikne při prvním použití (`projects/R2`) a už se nemění: název malými písmeny bez diakritiky, znaky mimo `[a-z0-9-]` se nahradí `-`, nezačíná-li písmenem, předřadí se `p-`, nejvýš 28 znaků; kolize a rezervovaná jména (`root`, …) řeší přípona `-2`, `-3`. Je v `state.yaml`.
 
 `projects.yaml` (klíč = úplná cesta složky):
 
@@ -131,11 +131,11 @@ Jméno `[A-Z_][A-Z0-9_]*`, jedinečné v projektu; jména, kterými appka říd�
 
 ## ProjectActivity
 
-Jen v paměti jádra, neukládá se (`ui/R13`). Klíč `project_id`; `agents` (seznam: `client_name`, `connection_id`, `last_request_at`), `linux_state` (`stopped` | `starting` | `running`; `running` jen s přihlášeným uživatelem projektu), `background_command_count`. Smazáním projektu zaniká.
+Jen v paměti jádra, neukládá se (`ui/R13`). Klíč `project_id`; `agents` (seznam: `client_name`, `connection_id`, `last_request_at`), `linux_state` (`stopped` | `starting` | `running_unused` | `running`; `running` jen s přihlášeným uživatelem projektu, `running_unused`, když Linux běží bez něj), `background_command_count`. Smazáním projektu zaniká.
 
 ## Životní cyklus vztahů projektu
 
-| Operace | Složka na počítači | Domov, uživatel a kopie repozitáře v Linuxu | Příkazy a zpřístupněné servery | Data projektu v appce (tajemství, výjimky a zablokovaná spojení, vzdálené servery s hesly a klíči, nastavení, porty, vazba zálohy) | Repozitář na GitHubu | Záloha nastavení |
+| Operace | Složka na počítači | Domov a uživatel v Linuxu | Příkazy a zpřístupněné servery | Data projektu v appce (tajemství, výjimky a zablokovaná spojení, vzdálené servery s hesly a klíči, nastavení, porty, vazba zálohy) | Repozitář na GitHubu | Záloha nastavení |
 |---|---|---|---|---|---|---|
 | Obnova prostředí (`projects/R7`) | beze změny | domov se založí znovu prázdný | ukončí se | beze změny | beze změny | beze změny |
 | Smazání projektu (`projects/R8`) | do koše | smažou se natrvalo | ukončí se | smažou se natrvalo | beze změny | projekt zmizí z další zálohy, historie zůstane |

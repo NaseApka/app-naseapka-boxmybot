@@ -74,7 +74,7 @@ mod tests {
     #[test]
     fn folder_is_created_only_by_confirming() {
         let home = tempfile::tempdir().unwrap();
-        let folder = home.path().join("MCP Buddy");
+        let folder = home.path().join("BoxMyBot");
         let mut choice = RootChoice::new(folder.clone(), &[]);
         assert_eq!(choice.projects, Ok(vec![]));
         assert!(!folder.exists());

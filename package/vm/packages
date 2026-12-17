@@ -1,5 +1,6 @@
 alpine-baselayout
 alpine-keys
+alpine-release
 apk-tools
 bash
 busybox
@@ -8,9 +9,14 @@ ca-certificates-bundle
 cryptsetup
 curl
 e2fsprogs
+exiftool
 gawk
 git
 grep
+imagemagick
+imagemagick-heic
+imagemagick-jpeg
+imagemagick-webp
 iproute2-minimal
 jq
 linux-virt

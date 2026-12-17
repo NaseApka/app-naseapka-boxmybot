@@ -1,0 +1,27 @@
+#!/bin/sh
+# project-git <user> <name> <email> [<repository>]: the git configuration of
+# a project, written by root and read-only for the agent (spec
+# features/github/backup.md §Cesta k GitHubu, §Autor). With a repository
+# (owner/name on GitHub) its address leads to the core, which adds the
+# sign-in; other addresses are untouched.
+set -e
+case "$1" in ''|*[!a-z0-9-]*) echo "bad user" >&2; exit 2 ;; esac
+case "$4" in *[!A-Za-z0-9._/-]*) echo "bad repository" >&2; exit 2 ;; esac
+mkdir -p /etc/boxmybot/users
+file=/etc/boxmybot/users/$1.gitconfig
+new=$file.new
+rm -f "$new"
+git config --file "$new" user.name "$2"
+git config --file "$new" user.email "$3"
+if [ -n "$4" ]; then
+    relay=http://git.boxmybot.internal/backup.git
+    git config --file "$new" --add "url.$relay.insteadOf" "https://github.com/$4.git"
+    git config --file "$new" --add "url.$relay.insteadOf" "https://github.com/$4"
+    git config --file "$new" --add "url.$relay.insteadOf" "git@github.com:$4.git"
+fi
+chmod 644 "$new"
+mv "$new" "$file"
+index=/etc/boxmybot/users.gitconfig
+touch "$index"
+grep -qF "gitdir:/home/$1/\"" "$index" ||
+    printf '[includeIf "gitdir:/home/%s/"]\n\tpath = %s\n' "$1" "$file" >> "$index"

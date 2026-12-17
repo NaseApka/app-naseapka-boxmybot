@@ -3,7 +3,7 @@
 
 use std::process::{Command, Stdio};
 
-const CONNECTOR: &str = env!("CARGO_BIN_EXE_naseapka-mcp-buddy-connect");
+const CONNECTOR: &str = env!("CARGO_BIN_EXE_boxmybot-connect");
 
 #[test]
 fn version_flag_prints_name_and_version() {

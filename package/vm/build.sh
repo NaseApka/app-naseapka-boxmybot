@@ -1,6 +1,6 @@
 #!/bin/sh
 # build.sh <work dir> <output dir>: builds the Linux image of the virtual
-# machine from Alpine packages. Runs without root on Linux x86_64; downloads
+# machine from the Alpine packages locked in package/image-alpine.lock. Runs without root on Linux x86_64; downloads
 # only from dl-cdn.alpinelinux.org.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -15,17 +15,18 @@ work=$(cd "$work" && pwd) out=$(cd "$out" && pwd)
 cd "$work"
 [ -f $minirootfs ] || curl -fsSO $mirror/releases/x86_64/$minirootfs
 echo "$minirootfs_sha  $minirootfs" | sha256sum -c - >/dev/null
-rm -rf base rootfs tools initramfs && mkdir base
+rm -rf base rootfs tools locked initramfs && mkdir base
 # The verified archive has apk and the keys that check every package. Releases
 # stay on the server; old versions of packages, such as a static apk, do not.
 tar xzf $minirootfs -C base ./etc/apk/keys ./sbin/apk ./lib ./usr/lib
 printf '%s\n' $mirror/main $mirror/community > repositories
+repositories=$work/repositories
 
 install() { # <root> <packages...>
     root=$1; shift
     mkdir -p "$root/etc/apk" && cp -r base/etc/apk/keys "$root/etc/apk/"
     base/lib/ld-musl-x86_64.so.1 --library-path base/lib:base/usr/lib base/sbin/apk --root "$root" --usermode --initdb --arch x86_64 \
-        --keys-dir "$work/base/etc/apk/keys" --repositories-file "$work/repositories" \
+        --keys-dir "$work/base/etc/apk/keys" --repositories-file "$repositories" \
         --no-scripts --no-chown --no-progress --quiet add "$@"
 }
 # Tools of Alpine run on any Linux through its own loader.
@@ -33,9 +34,14 @@ tool() {
     name=$1; shift
     tools/lib/ld-musl-x86_64.so.1 --library-path tools/lib:tools/usr/lib "tools/$name" "$@"
 }
-install tools squashfs-tools busybox kmod qemu-img 7zip
-# shellcheck disable=SC2046
-install rootfs $(cat "$here/packages")
+install tools squashfs-tools busybox kmod qemu-img 7zip zstd
+# The image only from locked packages (spec features/app/distribution.md
+# §Obnova zámků balíčků); apk checks their signatures and that none is missing.
+python3 -I "$here/alpine.py" fetch "$work/apk" "$here/../image-alpine.lock" locked
+repositories=/dev/null
+install rootfs locked/*.apk
+# Installed from files they would be tied to exactly these builds.
+grep -v '^#' "$here/packages" | sort > rootfs/etc/apk/world
 cp repositories rootfs/etc/apk/repositories
 
 # What the skipped package scripts would do.
@@ -51,7 +57,7 @@ grep -q '^sshd:' rootfs/etc/passwd || {
 }
 grep -q '^root:\*' rootfs/etc/shadow || sed -i 's/^root:[^:]*/root:*/' rootfs/etc/shadow
 cp -r "$here/rootfs/." rootfs/
-chmod 755 rootfs/usr/lib/buddy/*
+chmod 755 rootfs/usr/lib/boxmybot/*
 chmod 4755 rootfs/usr/bin/fusermount3
 
 version=$(ls rootfs/lib/modules)
@@ -84,4 +90,29 @@ rm -rf rootfs/boot
 rm -f "$out/linux.img"
 tool usr/bin/mksquashfs rootfs "$out/linux.img" -all-root -comp zstd -noappend -quiet -no-progress
 tool usr/bin/qemu-img create -q -f qcow2 "$out/empty-data.qcow2" 32G
+# Swap, new at every start and encrypted by Linux (sandbox/R12).
+tool usr/bin/qemu-img create -q -f qcow2 "$out/empty-swap.qcow2" 2G
+# Tools for the agent with versions of this image (mcp/R16).
+db=$(cd rootfs && find lib/apk usr/lib/apk -name installed 2>/dev/null | head -1)
+grep -v '^#' "$here/tools" | while read -r command package; do
+    [ -n "$command" ] || continue
+    awk -v want="$package" -v command="$command" '
+        /^P:/ { p = substr($0, 3) }
+        /^V:/ { v = substr($0, 3) }
+        /^T:/ { t = substr($0, 3) }
+        /^$/ { if (p == want) { found = 1; exit } }
+        END {
+            if (!found && p != want) { print "no package " want > "/dev/stderr"; exit 1 }
+            gsub(/"/, "\\\"", t)
+            printf "- command: %s\n  package: %s\n  version: \"%s\"\n  description: \"%s\"\n", command, want, v, t
+        }' "rootfs/$db"
+done > "$out/tools.yaml"
 (cd rootfs && find lib/apk usr/lib/apk -name installed 2>/dev/null | head -1 | xargs awk '/^P:/{p=substr($0,3)} /^V:/{print p "=" substr($0,3)}') | sort > "$out/packages.lock"
+# Packages whose licence obliges us to offer the source (spec
+# features/app/distribution.md §Zdrojové kódy GPL): name, version, aports
+# origin and commit, licence. release-files.sh fetches their sources.
+(cd rootfs && find lib/apk usr/lib/apk -name installed 2>/dev/null | head -1 | xargs awk -F'\t' '
+    /^P:/ { p = substr($0, 3) } /^V:/ { v = substr($0, 3) } /^o:/ { o = substr($0, 3) }
+    /^c:/ { c = substr($0, 3) } /^L:/ { l = substr($0, 3) }
+    /^$/ { if (l ~ /GPL|MPL|EPL|CDDL|EUPL/) print p "\t" v "\t" o "\t" c "\t" l; p = v = o = c = l = "" }
+') | sort > "$out/copyleft.tsv"

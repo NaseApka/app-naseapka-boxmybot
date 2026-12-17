@@ -65,7 +65,7 @@ impl fmt::Display for ProjectError {
             ),
             Self::FolderMissing(name) => write!(
                 f,
-                "project folder not found: \"{name}\"; the user can fix it in the MCP Buddy window"
+                "project folder not found: \"{name}\"; the user can fix it in the BoxMyBot window"
             ),
             Self::RootUnavailable(e) => write!(f, "the projects folder is not available: {e}"),
             Self::Io(e) => write!(f, "cannot create the project folder: {e}"),

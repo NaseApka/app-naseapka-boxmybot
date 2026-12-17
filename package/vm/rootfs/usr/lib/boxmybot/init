@@ -1,0 +1,42 @@
+#!/bin/sh
+# Process 1. The core starts everything else through the control connection.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t tmpfs -o mode=1777 tmp /tmp
+mount -t tmpfs -o mode=755 run /run
+mkdir -p /dev/pts /dev/shm /run/boxmybot /run/cgroup /run/sshd /var/empty
+mount -t devpts devpts /dev/pts
+mount -t tmpfs -o mode=1777 shm /dev/shm
+mount -t cgroup2 cgroup /run/cgroup || { echo "BOXMYBOT-FAIL control groups"; poweroff -f; }
+chmod 666 /dev/fuse
+ip link set lo up
+hostname boxmybot
+for m in ext4 dm-crypt; do modprobe "$m" || echo "BOXMYBOT-FAIL module $m"; done
+
+fw=/sys/firmware/qemu_fw_cfg/by_name/opt/boxmybot
+(umask 077; cat $fw/host_key/raw > /run/boxmybot/host_key)
+cat $fw/client_key/raw > /run/boxmybot/client_key || { echo "BOXMYBOT-FAIL keys"; poweroff -f; }
+
+if [ -b /dev/vdb ]; then
+    blkid /dev/vdb | grep -q ext4 || mkfs.ext4 -q -E discard,lazy_itable_init=1 /dev/vdb
+    mount -o discard,noatime /dev/vdb /home || { echo "BOXMYBOT-FAIL data disk"; poweroff -f; }
+fi
+
+# Swap on a disk new at every start, encrypted with a key only in memory
+# (sandbox/R12).
+if [ -b /dev/vdc ]; then
+    cryptsetup open --type plain --cipher aes-xts-plain64 --key-size 512 \
+        --key-file /dev/urandom /dev/vdc swap &&
+        mkswap /dev/mapper/swap >/dev/null && swapon /dev/mapper/swap ||
+        echo "swap: not used" >&2
+fi
+# Out of memory, a command is killed at once instead of Linux standing still
+# for minutes while it only moves pages between memory and swap.
+echo 1000 > /sys/kernel/mm/lru_gen/min_ttl_ms || echo "lru_gen: not used" >&2
+
+/usr/lib/boxmybot/serve-port 1 root &
+echo "BOXMYBOT-READY"
+# Reaps orphans of finished commands.
+trap 'sync; fstrim /home 2>/dev/null; umount /home; poweroff -f' TERM
+while :; do wait; sleep 1 & wait $!; done

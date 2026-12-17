@@ -1,0 +1,31 @@
+' title: Uložení záznamů o činnosti
+' type: wireframe
+' req: logging/R6, logging/R2, logging/R3
+@startsalt
+{
+{^"<b>1 · Záznamy v nastavení</b>"
+  Záznamy zůstávají v tomto počítači.
+  Nikam se samy neodesílají a staré se mažou samy.
+  [Prohlédnout obsah]
+  [Uložit do souboru]
+}
+{^"<b>2 · Náhled obsahu</b>"
+  "<color:#9e9e9e>░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░</color>"
+  "<color:#9e9e9e>░░░░░░░░░░░░░░░░░░░░</color>"
+  "<color:#9e9e9e>░░░░░░░░░░░░░░░░░░░░░░░░░░</color>"
+  "<color:#9e9e9e>░░░░░░░░░░░░</color>"
+  Záznamy neobsahují hesla, obsah souborů ani výstup příkazů.
+  [Uložit do souboru]
+  [Zavřít]
+}
+{^"<b>3 · Uloženo</b>"
+  <color:#2e7d32><b>Soubor je uložený.</b></color>
+  Můžete ho předat podpoře nebo své AI.
+}
+{^"<b>4 · Uložení se nepovedlo</b>"
+  <color:#c62828><b>Na disku není dost místa.</b></color>
+  Uvolněte místo a zkuste to znovu.
+  [Zkusit znovu]
+}
+}
+@endsalt

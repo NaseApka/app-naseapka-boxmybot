@@ -17,7 +17,7 @@ Potvrzení uvede název a vyjmenuje:
 - repozitář na GitHubu zůstane;
 - má-li zálohovaný projekt neodeslané změny, upozorní na ně (`features/github/backup.md` §Stav).
 
-Pořadí: ukončit příkazy, odpojit složku, přesunout ji do koše, smazat data projektu v appce, smazat domov, uživatele a kopii repozitáře v Linuxu. Nejde-li složka do koše, nic dalšího se neprovede a nikdy se nemaže natrvalo. Neběží-li Linux nebo úklid v něm selže, uživatel se zapíše do `pending_home_removals` a uklidí se při příštím startu Linuxu. Složka obnovená z koše je nový projekt.
+Pořadí: ukončit příkazy, odpojit složku, přesunout ji do koše, smazat data projektu v appce, smazat domov a uživatele v Linuxu. Nejde-li složka do koše, nic dalšího se neprovede a nikdy se nemaže natrvalo. Neběží-li Linux nebo úklid v něm selže, uživatel se zapíše do `pending_home_removals` a uklidí se při příštím startu Linuxu. Složka obnovená z koše je nový projekt.
 
 ## Soulad složek, dat a domovů (`projects/R17`)
 
@@ -31,13 +31,15 @@ Jádro porovná složky v kořenovém adresáři, záznamy v `state.yaml` a domo
 
 Když složka projektu s daty zmizí, appka nic nesmaže. Ukončí jeho příkazy a servery, projekt je `missing` a v seznamu červeně „složka nenalezena“. Agent ho v `list_projects` nevidí; volání s jeho tokenem vrátí chybu „project folder not found“.
 
-Hned při zjištění appka otevře hlavní okno (i když bylo zavřené) s dialogem varování (`ui.md` §Dialogy a vzhled), který ukáže původní cestu a nabídne:
+Hned při zjištění appka otevře hlavní okno (i když bylo zavřené) s dialogem varování (`ui.md` §Dialogy a vzhled), který ukáže původní cestu. Je to potvrzovací dialog šablony (`ui.md` §Dialogy a vzhled) bez přepínačů; každé tlačítko hned provede svou akci:
 
-- **Připojit k nové složce:** předvybraná, pokud v kořenovém adresáři od posledního porovnání přibyla složka bez vlastních dat (typicky přejmenovaná); je-li jich víc, nabídne nejnovější. Data přejdou k ní, linuxový uživatel, domov i povolení agentů se nezmění.
-- **Vybrat jinou složku…:** nabídne jen složky z kořenového adresáře bez vlastních dat.
-- **Složku jsem smazal(a):** po druhém potvrzení se stejným výčtem jako smazání projektu (kromě složky) smaže natrvalo data projektu v appce i domov a uživatele v Linuxu; repozitář na GitHubu zůstane.
+- **Připojit k „<složka>“:** jen pokud v kořenovém adresáři od posledního porovnání přibyla složka bez vlastních dat (typicky přejmenovaná); je-li jich víc, nabídne nejnovější a stojí v řadě první. Data přejdou k ní, linuxový uživatel, domov i povolení agentů se nezmění.
+- **Vybrat jinou složku…:** otevře výběr jen ze složek kořenového adresáře bez vlastních dat; po výběru a potvrzení proběhne připojení stejně jako výše. Zrušení výběru vrátí do dialogu.
+- **Vrátím složku na místo:** appka hned znovu porovná složky. Je-li složka zpět, dialog zmizí a projekt funguje dál; jinak dialog zůstane s hláškou, že složka na původní cestě stále není.
+- **Složku jsem smazal(a) – smazat data:** po druhém potvrzení se stejným výčtem jako smazání projektu (kromě složky) smaže natrvalo data projektu v appce i domov a uživatele v Linuxu; repozitář na GitHubu zůstane.
+- **Zrušit** (také Esc a kliknutí mimo): rozhodnutí odloží, dialog zavře beze změny. Text dialogu to řekne větou „Zrušit = rozhodnu později, varování se ukáže znovu.“
 
-Tlačítka: Pokračovat (provede volbu), Vrátím složku na místo a Rozhodnout později (obě okno zavřou beze změny). Nerozhodnutý projekt zůstane `missing` a varování se ukáže znovu při každém spuštění appky. Pokud se složka mezitím vrátí na místo, okno zmizí a projekt funguje dál. Řádek projektu v hlavním okně nabízí tytéž akce.
+Nerozhodnutý projekt zůstane `missing` a varování se ukáže znovu při každém spuštění appky. Pokud se složka mezitím vrátí na místo, dialog zmizí a projekt funguje dál. Řádek projektu v hlavním okně nabízí tytéž akce.
 
 ## Tajemství (`projects/R9`, `projects/R10`)
 
@@ -53,7 +55,7 @@ Hodnotu zadá uživatel v detailu projektu. Jádro ji při spuštění předá p
 6. Změna kořenového adresáře a návrat zpět zachová data projektů (`projects/R17`).
 7. Příkaz projektu A vidí své tajemství, příkaz projektu B ne, ani přes výpis procesů (`projects/R10`).
 8. Hodnota tajemství není v žádném souboru appky, protokolu ani složce projektu (`projects/R9`, `mcp/R18`).
-9. Po přejmenování složky se do minuty ukáže varování s předvybraným připojením k nové složce; po Pokračovat má projekt tajemství, výjimky, domov i povolení agentů (`projects/R17`).
-10. Rozhodnout později nechá projekt `missing` a po restartu appky se varování ukáže znovu (`projects/R17`).
+9. Po přejmenování složky se do minuty ukáže varování s tlačítkem Připojit k nové složce na prvním místě; po stisku tlačítka Připojit má projekt tajemství, výjimky, domov i povolení agentů (`projects/R17`).
+10. Dialog chybějící složky nemá přepínače a každé jeho tlačítko provede akci hned; Zrušit i Esc nechají projekt `missing` a po restartu appky se varování ukáže znovu; Vrátím složku na místo při stále chybějící složce nechá dialog otevřený s hláškou, při vrácené složce ho zavře a projekt funguje (`projects/R17`).
 11. Uživatel v Linuxu bez záznamu v `state.yaml` po nejbližším porovnání zmizí i s domovem; domov projektu z jiného kořenového adresáře zůstane (`projects/R17`).
 12. Projekt se smazaným domovem v Linuxu při dalším volání agenta dostane prázdný domov a `home_recreated: true` (`projects/R17`).

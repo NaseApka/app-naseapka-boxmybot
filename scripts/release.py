@@ -14,6 +14,8 @@
     release.py channel <owner/repo>
                                 checks the release channel and prints it
                                 (SPEC.md §Cesty vydání)
+    release.py publish          checks and prints who publishes the release,
+                                auto or manual
 
 Other files of a release (e.g. sources) lie in <dist>/release-files/; those in
 `required_files` of [package.metadata.release] must be there.
@@ -40,6 +42,7 @@ KEYS = ROOT / "installer" / "release-keys"
 KEY_NAMES = ("primary", "backup")
 FILES_DIR = "release-files"
 CHANNELS = ("github", "private")
+PUBLISH = ("auto", "manual")
 
 # <app>-<version>-<processor>-<system><suffix> as made by the Makefile.
 SUFFIXES = {
@@ -92,6 +95,13 @@ def check_channel(channel: str, url: str, repository: str) -> str:
     if url.rstrip("/") != expected:
         raise ReleaseError(f"update_url musí být {expected}, je {url!r}")
     return channel
+
+
+def check_publish(value: str) -> str:
+    """Who publishes the release (SPEC.md §Cesty vydání)."""
+    if value not in PUBLISH:
+        raise ReleaseError(f"publish v [package.metadata.release] musí být {' nebo '.join(PUBLISH)}, je {value!r}")
+    return value
 
 
 def packages(dist: Path, app: str, version: str, flat: bool = False) -> list[dict]:
@@ -276,8 +286,11 @@ INSTALL_SETTINGS = (
     "min_cpus",
     "windows_min_build",
     "linux_min_os",
+    "linux_verified_os",
     "first_run_switches",
 )
+# "<distribution> <version>" as in /etc/os-release.
+LINUX_SETTINGS = ("linux_min_os", "linux_verified_os")
 SCRIPTS = ROOT / "installer"
 
 
@@ -320,10 +333,11 @@ def write_scripts(out: Path, app: str, url: str, keys: list[Path], settings: dic
     if not all("BEGIN PUBLIC KEY" in pem for pem in pems):
         raise ReleaseError("installer/release-keys/ nemá skutečné veřejné klíče (release.py keygen)")
     for name, value in settings.items():
-        if name != "linux_min_os" and name != "first_run_switches" and value and not value.isdigit():
+        if name not in (*LINUX_SETTINGS, "first_run_switches") and value and not value.isdigit():
             raise ReleaseError(f"[package.metadata.install] {name} musí být číslo: {value}")
-    if settings["linux_min_os"] and not re.fullmatch(r"[a-z0-9._-]+ [0-9.]+", settings["linux_min_os"]):
-        raise ReleaseError(f"linux_min_os má tvar \"ubuntu 24.04\": {settings['linux_min_os']}")
+    for name in LINUX_SETTINGS:
+        if settings[name] and not re.fullmatch(r"[a-z0-9._-]+ [0-9.]+", settings[name]):
+            raise ReleaseError(f"{name} má tvar \"ubuntu 24.04\": {settings[name]}")
     switches = settings["first_run_switches"].split()
     for switch in switches:
         if not re.fullmatch(r"[a-z][a-z0-9]*(-[a-z0-9]+)*", switch):
@@ -339,6 +353,7 @@ def write_scripts(out: Path, app: str, url: str, keys: list[Path], settings: dic
         **common,
         "LINUX_DISTRO": distro,
         "LINUX_MIN_VERSION": distro_version,
+        "LINUX_VERIFIED_OS": settings["linux_verified_os"],
         "MACOS_MIN": makefile_value("MACOS_MIN"),
         "SWITCHES": " ".join(switches),
         "KEYS": "".join(pems),
@@ -398,6 +413,13 @@ def keygen(directory: Path) -> None:
 
 
 def main(argv: list[str]) -> int:
+    if argv == ["publish"]:
+        try:
+            print(check_publish(cargo_value("package.metadata.release", "publish")))
+        except (ReleaseError, OSError) as e:
+            print(f"release.py: {e}", file=sys.stderr)
+            return 1
+        return 0
     if len(argv) != 2 or argv[0] not in ("sign", "verify", "scripts", "keygen", "channel", "notes"):
         print(__doc__, file=sys.stderr)
         return 2

@@ -1,0 +1,16 @@
+# Tools the agent is told about (spec features/sandbox/linux.md, mcp/R16):
+# command and the package it comes from. build.sh writes tools.yaml with the
+# version and the description of the package; a test checks each command.
+python3 python3
+uv uv
+git git
+bash bash
+sed sed
+awk gawk
+grep grep
+rg ripgrep
+curl curl
+jq jq
+xmlstarlet xmlstarlet
+magick imagemagick
+exiftool exiftool

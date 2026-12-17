@@ -68,8 +68,9 @@ impl Servers {
 
     /// Tells the window; call without holding the lock.
     fn tell(&self) {
-        let list = addresses(&self.lock());
+        // Read under the lock of the listener: the last call tells the newest.
         if let Some(listener) = &*self.1.lock().unwrap_or_else(|e| e.into_inner()) {
+            let list = addresses(&self.lock());
             listener(list);
         }
     }
@@ -277,8 +278,9 @@ impl Published {
 }
 
 /// Passes every connection to the server in Linux. Open connections are
-/// never ended for being idle (WebSocket).
+/// never ended for being idle (WebSocket), only with the publishing.
 async fn serve(listener: TcpListener, linux: Linux, project: Project, linux_port: u16) {
+    let mut connections = tokio::task::JoinSet::new();
     loop {
         let Ok((mut stream, _)) = listener.accept().await else {
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -286,7 +288,8 @@ async fn serve(listener: TcpListener, linux: Linux, project: Project, linux_port
         };
         let linux = linux.clone();
         let project = project.clone();
-        tokio::spawn(async move {
+        while connections.try_join_next().is_some() {}
+        connections.spawn(async move {
             let Some(call) = linux.current() else {
                 return;
             };

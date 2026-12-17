@@ -119,19 +119,19 @@ pub struct UpdateStatus {
     pub installing: bool,
     /// Why the last installation failed.
     pub error: Option<String>,
-    /// The installer (Windows) or the new version (Linux) runs and waits for
+    /// The installer (Windows) or the new version (Linux, macOS) runs and waits for
     /// the app to quit.
     pub installer_started: bool,
 }
 
 /// The app installs an offered version itself: on Windows by the installer,
-/// on Linux when installed by the install script (SPEC.md §Instalace na
-/// Linuxu a macOS). Elsewhere it offers the download.
+/// on Linux and macOS when installed in the agreed place (SPEC.md §Instalace
+/// na Linuxu a macOS). Elsewhere it offers the download.
 pub fn installs_itself() -> bool {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     return crate::installation::program_dir().is_some();
-    #[cfg(not(target_os = "linux"))]
-    return cfg!(windows);
+    #[cfg(not(unix))]
+    return true;
 }
 
 /// URL of a file under `base` (`UPDATE_URL`).
@@ -535,31 +535,53 @@ pub mod net {
         Ok(())
     }
 
-    /// Downloads and verifies the archive, replaces the program in
-    /// `~/.local/lib/<app-id>` and starts the new version, which waits until
-    /// this one quits (SPEC.md §Instalace na Linuxu a macOS).
-    #[cfg(target_os = "linux")]
+    /// Downloads and verifies the package, replaces the program and starts
+    /// the new version, which waits until this one quits (SPEC.md §Instalace
+    /// na Linuxu a macOS). When it cannot start, the previous one is back.
+    #[cfg(unix)]
     pub fn install(package: &Download) -> Result<(), String> {
-        let dir = crate::installation::program_dir().ok_or_else(|| tr("update-not-supported"))?;
-        let archive = fetch(package)?;
+        use crate::installation;
+        let dir = installation::program_dir().ok_or_else(|| tr("update-not-supported"))?;
+        let file = fetch(package)?;
         let replace_failed =
             |reason: String| tr_args("update-replace-failed", &[("reason", reason.into())]);
-        let exe = crate::installation::replace(&dir, &archive).map_err(replace_failed)?;
-        let _ = std::fs::remove_file(&archive);
-        std::process::Command::new(&exe)
-            .arg("--after-update")
-            .spawn()
-            .map_err(|e| replace_failed(format!("{}: {e}", exe.display())))?;
-        Ok(())
+        let exe = installation::replace(&dir, &file).map_err(replace_failed)?;
+        let _ = std::fs::remove_file(&file);
+        start(&dir, &exe).map_err(|e| {
+            let reason = match installation::restore(&dir) {
+                Ok(()) => e,
+                Err(back) => format!("{e} (back: {back})"),
+            };
+            replace_failed(reason)
+        })
     }
 
-    #[cfg(not(any(windows, target_os = "linux")))]
-    pub fn install(_package: &Download) -> Result<(), String> {
-        Err(tr("update-not-supported"))
+    #[cfg(target_os = "linux")]
+    fn start(_dir: &std::path::Path, exe: &std::path::Path) -> Result<(), String> {
+        std::process::Command::new(exe)
+            .arg("--after-update")
+            .spawn()
+            .map(drop)
+            .map_err(|e| format!("{}: {e}", exe.display()))
+    }
+
+    /// `-n`: this version still runs and the system would only activate it.
+    #[cfg(target_os = "macos")]
+    fn start(dir: &std::path::Path, _exe: &std::path::Path) -> Result<(), String> {
+        let status = std::process::Command::new("open")
+            .arg("-n")
+            .arg(dir)
+            .args(["--args", "--after-update"])
+            .status()
+            .map_err(|e| format!("open: {e}"))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("open: {status}"))
+        }
     }
 
     /// Downloads and verifies the package into a temporary file.
-    #[cfg(any(windows, target_os = "linux"))]
     fn fetch(package: &Download) -> Result<std::path::PathBuf, String> {
         let data = download(&package.url, package.size.min(MAX_DOWNLOAD))?;
         verify_download(&data, package)?;

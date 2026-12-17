@@ -1,15 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Description of the app for macOS (template-rust-desktop SPEC.md §macOS).
-     `make macos` fills in @VERSION@ and @MACOS_MIN@. -->
+     `make macos` fills in @VERSION@ and @MACOS_MIN@. An app with the `tray`
+     feature adds the key LSUIElement set to true (§Běh na pozadí s ikonou). -->
 <plist version="1.0">
 <dict>
 	<key>CFBundleIdentifier</key>
-	<string>cz.naseapka.naseapka-mcp-buddy</string>
+	<string>cz.naseapka.boxmybot</string>
 	<key>CFBundleName</key>
-	<string>naseapka-mcp-buddy</string>
+	<string>boxmybot</string>
 	<key>CFBundleExecutable</key>
-	<string>naseapka-mcp-buddy</string>
+	<string>boxmybot</string>
 	<key>CFBundleIconFile</key>
 	<string>app</string>
 	<key>CFBundlePackageType</key>

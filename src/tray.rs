@@ -1,11 +1,11 @@
-//! Tray icon (SPEC.md §Běh na pozadí s ikonou) on Windows and Linux with the
-//! `tray` feature. States and menu items are plain code tested without a
+//! Tray icon (SPEC.md §Běh na pozadí s ikonou) with the `tray`
+//! feature. States and menu items are plain code tested without a
 //! display; `system` talks to the system and lives in the core process.
 
 use crate::i18n::{tr, tr_args};
 
 /// Icon state shown in the tray. The app adds its own states and their
-/// icons in `assets/tray/<state>.png`; the skeleton ships `normal` and `error`.
+/// icons in `assets/media/tray/<state>.png`; the skeleton ships `normal` and `error`.
 /// `Attention`: a request waits for the user (spec ui/R6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TrayState {
@@ -17,16 +17,89 @@ pub enum TrayState {
     Error,
 }
 
-/// Whether the work is stopped: the menu offers Pokračovat instead of
-/// Zastavit práci.
-static WORK_STOPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// What the icon and its menu show besides the state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct MenuInfo {
+    /// The menu offers Pokračovat instead of Zastavit práci.
+    pub stopped: bool,
+    /// Open connections of agents (`ui/R13`).
+    pub connected: usize,
+    /// Linux runs or starts, so it can be stopped.
+    pub linux: bool,
+}
 
-pub fn set_work_stopped(stopped: bool) {
-    WORK_STOPPED.store(stopped, std::sync::atomic::Ordering::Relaxed);
+static INFO: std::sync::Mutex<MenuInfo> = std::sync::Mutex::new(MenuInfo {
+    stopped: false,
+    connected: 0,
+    linux: false,
+});
+
+/// Returns whether it changed; then call `system::refresh`.
+pub fn set_menu_info(info: MenuInfo) -> bool {
+    let mut old = INFO.lock().unwrap_or_else(|e| e.into_inner());
+    std::mem::replace(&mut *old, info) != info
+}
+
+fn info() -> MenuInfo {
+    *INFO.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn work_stopped() -> bool {
-    WORK_STOPPED.load(std::sync::atomic::Ordering::Relaxed)
+    info().stopped
+}
+
+/// "Připojení agenti: 2", when there is any.
+fn connected_text(info: MenuInfo) -> Option<String> {
+    (info.connected > 0).then(|| tr_args("activity-connected", &[("count", info.connected.into())]))
+}
+
+/// The tooltip of the icon: the state and the connected agents.
+pub fn tooltip(state: TrayState, info: MenuInfo) -> String {
+    let mut text = state.tooltip();
+    if let Some(connected) = connected_text(info) {
+        text.push('\n');
+        text.push_str(&connected);
+    }
+    text
+}
+
+/// A line of the icon menu, top to bottom.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MenuLine {
+    /// Only tells something, cannot be clicked.
+    Text(String),
+    Command(MenuCommand),
+}
+
+pub fn menu(info: MenuInfo) -> Vec<MenuLine> {
+    let commands = MenuCommand::ALL
+        .into_iter()
+        .filter(|c| info.linux || *c != MenuCommand::StopLinux)
+        .map(MenuLine::Command);
+    connected_text(info)
+        .map(MenuLine::Text)
+        .into_iter()
+        .chain(commands)
+        .collect()
+}
+
+/// Draws the mark of connected agents: a green dot at the bottom left, the
+/// marks of the states are at the bottom right.
+#[cfg(feature = "tray")]
+fn draw_connected(rgba: &mut [u8], width: u32, height: u32) {
+    let size = width.min(height) as f32;
+    let radius = size * 0.17;
+    let (cx, cy) = (radius + size * 0.06, height as f32 - radius - size * 0.06);
+    for (i, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let (x, y) = (i as u32 % width, i as u32 / width);
+        let distance = (x as f32 + 0.5 - cx).hypot(y as f32 + 0.5 - cy);
+        if distance <= radius {
+            *pixel = [0x2e, 0xcc, 0x71, 0xff];
+        } else if distance <= radius + size * 0.06 {
+            // Sets it apart from the picture under it.
+            *pixel = [0xff, 0xff, 0xff, 0xff];
+        }
+    }
 }
 
 impl TrayState {
@@ -49,16 +122,24 @@ pub enum MenuCommand {
     Open,
     /// Zastavit práci, or Pokračovat after it (`ui/R14`).
     StopWork,
+    /// Vypnout Linux (`sandbox/R11`).
+    StopLinux,
     Quit,
 }
 
 impl MenuCommand {
-    pub const ALL: [MenuCommand; 3] = [MenuCommand::Open, MenuCommand::StopWork, MenuCommand::Quit];
+    pub const ALL: [MenuCommand; 4] = [
+        MenuCommand::Open,
+        MenuCommand::StopWork,
+        MenuCommand::StopLinux,
+        MenuCommand::Quit,
+    ];
 
     pub fn id(self) -> &'static str {
         match self {
             MenuCommand::Open => "open",
             MenuCommand::StopWork => "stop-work",
+            MenuCommand::StopLinux => "stop-linux",
             MenuCommand::Quit => "quit",
         }
     }
@@ -68,6 +149,7 @@ impl MenuCommand {
             MenuCommand::Open => tr("tray-open"),
             MenuCommand::StopWork if work_stopped() => tr("tray-resume"),
             MenuCommand::StopWork => tr("tray-stop-work"),
+            MenuCommand::StopLinux => tr("tray-stop-linux"),
             MenuCommand::Quit => tr("tray-quit"),
         }
     }
@@ -78,9 +160,9 @@ impl MenuCommand {
     pub fn icon_png(self) -> Option<&'static [u8]> {
         match self {
             MenuCommand::StopWork if work_stopped() => {
-                Some(include_bytes!("../assets/tray/menu-resume.png"))
+                Some(include_bytes!("../assets/media/tray/menu-resume.png"))
             }
-            MenuCommand::StopWork => Some(include_bytes!("../assets/tray/menu-stop.png")),
+            MenuCommand::StopWork => Some(include_bytes!("../assets/media/tray/menu-stop.png")),
             _ => None,
         }
     }
@@ -93,17 +175,21 @@ impl MenuCommand {
 #[cfg(feature = "tray")]
 fn icon_bytes(state: TrayState) -> &'static [u8] {
     match state {
-        TrayState::Normal => include_bytes!("../assets/tray/normal.png"),
-        TrayState::Attention => include_bytes!("../assets/tray/attention.png"),
-        TrayState::Stopped => include_bytes!("../assets/tray/stopped.png"),
-        TrayState::Error => include_bytes!("../assets/tray/error.png"),
+        TrayState::Normal => include_bytes!("../assets/media/tray/normal.png"),
+        TrayState::Attention => include_bytes!("../assets/media/tray/attention.png"),
+        TrayState::Stopped => include_bytes!("../assets/media/tray/stopped.png"),
+        TrayState::Error => include_bytes!("../assets/media/tray/error.png"),
     }
 }
 
 /// The icon of the state as RGBA pixels, width and height.
 #[cfg(feature = "tray")]
 pub fn rgba(state: TrayState) -> Result<(Vec<u8>, u32, u32), String> {
-    decode(icon_bytes(state))
+    let (mut rgba, width, height) = decode(icon_bytes(state))?;
+    if info().connected > 0 {
+        draw_connected(&mut rgba, width, height);
+    }
+    Ok((rgba, width, height))
 }
 
 /// A PNG as RGBA pixels, width and height.
@@ -132,8 +218,70 @@ pub fn rgba_to_argb(rgba: &[u8]) -> Vec<u8> {
 }
 
 #[cfg(all(core_process, windows))]
+pub mod sender {
+    //! Who the notifications on Windows come from: without the registration
+    //! they need somebody else's identity, e.g. Windows PowerShell.
+
+    use std::io::{self, ErrorKind};
+    use std::sync::OnceLock;
+
+    use tauri_winrt_notification::Toast;
+    use winreg::RegKey;
+    use winreg::enums::HKEY_CURRENT_USER;
+
+    use crate::i18n::tr_args;
+    use crate::paths::{self, Kind};
+
+    const IDS_KEY: &str = r"Software\Classes\AppUserModelId";
+    const ICON_FILE: &str = "notification-icon.png";
+
+    fn own_id() -> String {
+        format!("cz.naseapka.{}", crate::APP_NAME)
+    }
+
+    /// Registers the app once per process; PowerShell when that fails.
+    pub fn id() -> &'static str {
+        static ID: OnceLock<String> = OnceLock::new();
+        ID.get_or_init(|| match register() {
+            Ok(()) => own_id(),
+            Err(e) => {
+                eprintln!("cannot register the sender of notifications: {e}");
+                Toast::POWERSHELL_APP_ID.to_owned()
+            }
+        })
+    }
+
+    fn register() -> Result<(), String> {
+        let icon = paths::ensure(Kind::LocalData)
+            .map_err(|e| e.to_string())?
+            .join(ICON_FILE);
+        std::fs::write(&icon, include_bytes!("../assets/media/app.png"))
+            .map_err(|e| e.to_string())?;
+        let write = || -> io::Result<()> {
+            let (key, _) = RegKey::predef(HKEY_CURRENT_USER)
+                .create_subkey(format!(r"{IDS_KEY}\{}", own_id()))?;
+            key.set_value("DisplayName", &crate::DISPLAY_NAME)?;
+            key.set_value("IconUri", &icon.as_os_str())
+        };
+        write().map_err(|e| e.to_string())
+    }
+
+    /// Removes the registration; a missing one is not an error.
+    pub fn unregister() -> Result<(), String> {
+        let key = format!(r"{IDS_KEY}\{}", own_id());
+        match RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(key) {
+            Err(e) if e.kind() != ErrorKind::NotFound => Err(tr_args(
+                "notifications-cleanup-failed",
+                &[("reason", e.to_string().into())],
+            )),
+            _ => Ok(()),
+        }
+    }
+}
+
+#[cfg(all(core_process, any(windows, target_os = "macos")))]
 pub mod system {
-    //! Windows side: tray icon, menu and toast notifications.
+    //! Windows and macOS side: tray icon, menu and notifications.
 
     use std::cell::RefCell;
     use std::sync::Arc;
@@ -143,12 +291,11 @@ pub mod system {
         Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
     };
 
-    use super::{MenuCommand, TrayState};
+    use super::{MenuCommand, MenuLine, TrayState};
 
     // TrayIcon is not Send: it lives on the thread of the core's event loop.
     thread_local! {
         static ICON: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
-        static ITEMS: RefCell<Vec<IconMenuItem>> = const { RefCell::new(Vec::new()) };
     }
 
     fn menu_icon(command: MenuCommand) -> Option<tray_icon::menu::Icon> {
@@ -161,35 +308,49 @@ pub mod system {
         Icon::from_rgba(rgba, width, height).map_err(|e| e.to_string())
     }
 
+    fn menu() -> Result<Menu, String> {
+        let menu = Menu::new();
+        for line in super::menu(super::info()) {
+            let item = match line {
+                MenuLine::Text(text) => IconMenuItem::with_id("text", text, false, None, None),
+                MenuLine::Command(command) => IconMenuItem::with_id(
+                    command.id(),
+                    command.label(),
+                    true,
+                    menu_icon(command),
+                    None,
+                ),
+            };
+            menu.append(&item).map_err(|e| e.to_string())?;
+        }
+        Ok(menu)
+    }
+
     /// Creates the icon and menu. Call from the event loop thread.
     pub fn start(
         state: TrayState,
         on_command: impl Fn(MenuCommand) + Send + Sync + 'static,
     ) -> Result<(), String> {
-        let menu = Menu::new();
-        let items = MenuCommand::ALL.map(|command| {
-            IconMenuItem::with_id(
-                command.id(),
-                command.label(),
-                true,
-                menu_icon(command),
-                None,
-            )
-        });
-        for item in &items {
-            menu.append(item).map_err(|e| e.to_string())?;
+        let on_command = Arc::new(on_command);
+        #[cfg(target_os = "macos")]
+        {
+            let reopened = on_command.clone();
+            crate::macos::on_reopen(move || reopened(MenuCommand::Open));
+            if let Err(e) = crate::macos::start_notifications() {
+                eprintln!("the core runs without notifications: {e}");
+            }
         }
+
         let tray = TrayIconBuilder::new()
-            .with_menu(Box::new(menu))
-            .with_menu_on_left_click(false)
-            .with_tooltip(state.tooltip())
+            .with_menu(Box::new(menu()?))
+            // On macOS a click opens the menu.
+            .with_menu_on_left_click(cfg!(target_os = "macos"))
+            .with_tooltip(super::tooltip(state, super::info()))
             .with_icon(icon(state)?)
             .build()
             .map_err(|e| e.to_string())?;
         ICON.with_borrow_mut(|slot| *slot = Some(tray));
-        ITEMS.with_borrow_mut(|slot| *slot = items.into());
 
-        let on_command = Arc::new(on_command);
         let on_click = on_command.clone();
         TrayIconEvent::set_event_handler(Some(move |event| {
             if let TrayIconEvent::Click {
@@ -197,6 +358,7 @@ pub mod system {
                 button_state: MouseButtonState::Up,
                 ..
             } = event
+                && cfg!(windows)
             {
                 on_click(MenuCommand::Open);
             }
@@ -212,40 +374,38 @@ pub mod system {
     /// Changes icon and tooltip by app state. Call from the event loop
     /// thread; other threads use `background::system::CoreHandle`.
     pub fn set_state(state: TrayState) -> Result<(), String> {
-        ITEMS.with_borrow(|items| {
-            for (item, command) in items.iter().zip(MenuCommand::ALL) {
-                item.set_text(command.label());
-                item.set_icon(menu_icon(command));
-            }
-        });
         let icon = icon(state)?;
         ICON.with_borrow(|slot| {
             let tray = slot.as_ref().ok_or("the icon is not running")?;
             tray.set_icon(Some(icon)).map_err(|e| e.to_string())?;
-            tray.set_tooltip(Some(state.tooltip()))
+            tray.set_tooltip(Some(super::tooltip(state, super::info())))
                 .map_err(|e| e.to_string())
         })
     }
 
     /// Shows the menu and tooltip in the current language.
     pub fn refresh(state: TrayState) -> Result<(), String> {
-        ITEMS.with_borrow(|items| {
-            for (item, command) in items.iter().zip(MenuCommand::ALL) {
-                item.set_text(command.label());
-                item.set_icon(menu_icon(command));
+        let menu = menu()?;
+        ICON.with_borrow(|slot| {
+            if let Some(tray) = slot {
+                tray.set_menu(Some(Box::new(menu)));
             }
         });
         set_state(state)
     }
 
+    #[cfg(target_os = "macos")]
+    pub use crate::macos::notify;
+
     /// System notification; `on_click` runs when the user clicks it.
+    #[cfg(windows)]
     pub fn notify(
         title: &str,
         text: &str,
         on_click: impl Fn() + Send + 'static,
     ) -> Result<(), String> {
         use tauri_winrt_notification::Toast;
-        Toast::new(Toast::POWERSHELL_APP_ID)
+        Toast::new(super::sender::id())
             .title(title)
             .text1(text)
             .on_activated(move |_| {
@@ -268,7 +428,7 @@ pub mod system {
 
     use ksni::blocking::{Handle, TrayMethods};
 
-    use super::{MenuCommand, TrayState};
+    use super::{MenuCommand, MenuLine, TrayState};
 
     type OnCommand = Arc<dyn Fn(MenuCommand) + Send + Sync>;
 
@@ -303,6 +463,7 @@ pub mod system {
         fn tool_tip(&self) -> ksni::ToolTip {
             ksni::ToolTip {
                 title: self.state.tooltip(),
+                description: super::connected_text(super::info()).unwrap_or_default(),
                 ..Default::default()
             }
         }
@@ -313,16 +474,22 @@ pub mod system {
 
         // Labels are read every time the menu opens: always the current language.
         fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
-            MenuCommand::ALL
+            super::menu(super::info())
                 .into_iter()
-                .map(|command| {
-                    ksni::menu::StandardItem {
+                .map(|line| match line {
+                    MenuLine::Text(text) => ksni::menu::StandardItem {
+                        label: text.replace('_', "__"),
+                        enabled: false,
+                        ..Default::default()
+                    }
+                    .into(),
+                    MenuLine::Command(command) => ksni::menu::StandardItem {
                         label: command.label().replace('_', "__"),
                         icon_data: command.icon_png().map(<[u8]>::to_vec).unwrap_or_default(),
                         activate: Box::new(move |tray: &mut Self| (tray.on_command)(command)),
                         ..Default::default()
                     }
-                    .into()
+                    .into(),
                 })
                 .collect()
         }
@@ -407,6 +574,38 @@ mod tests {
         assert_eq!(MenuCommand::from_id("nope"), None);
     }
 
+    /// U-35, spec ui.md §Ikona.
+    #[test]
+    fn menu_shows_connected_agents_and_linux_only_when_it_runs() {
+        let quiet = MenuInfo::default();
+        assert_eq!(tooltip(TrayState::Normal, quiet), crate::DISPLAY_NAME);
+        assert!(!menu(quiet).contains(&MenuLine::Command(MenuCommand::StopLinux)));
+        assert!(matches!(
+            menu(quiet)[0],
+            MenuLine::Command(MenuCommand::Open)
+        ));
+        let busy = MenuInfo {
+            connected: 3,
+            linux: true,
+            ..quiet
+        };
+        assert!(matches!(&menu(busy)[0], MenuLine::Text(t) if t.contains('3')));
+        assert!(menu(busy).contains(&MenuLine::Command(MenuCommand::StopLinux)));
+        assert!(tooltip(TrayState::Error, busy).contains('3'));
+    }
+
+    #[cfg(feature = "tray")]
+    #[test]
+    fn connected_mark_is_at_the_bottom_left() {
+        let mut rgba = vec![0; 32 * 32 * 4];
+        draw_connected(&mut rgba, 32, 32);
+        let alpha = |x: usize, y: usize| rgba[(y * 32 + x) * 4 + 3];
+        assert_eq!(alpha(7, 24), 0xff);
+        for (x, y) in [(7, 4), (24, 4), (24, 24)] {
+            assert_eq!(alpha(x, y), 0, "{x} {y}");
+        }
+    }
+
     #[test]
     fn error_tooltip_differs() {
         assert_ne!(TrayState::Normal.tooltip(), TrayState::Error.tooltip());
@@ -423,12 +622,12 @@ mod tests {
     #[test]
     fn shipped_icons_are_png() {
         for bytes in [
-            include_bytes!("../assets/tray/normal.png").as_slice(),
-            include_bytes!("../assets/tray/error.png").as_slice(),
-            include_bytes!("../assets/tray/attention.png").as_slice(),
-            include_bytes!("../assets/tray/stopped.png").as_slice(),
-            include_bytes!("../assets/tray/menu-stop.png").as_slice(),
-            include_bytes!("../assets/tray/menu-resume.png").as_slice(),
+            include_bytes!("../assets/media/tray/normal.png").as_slice(),
+            include_bytes!("../assets/media/tray/error.png").as_slice(),
+            include_bytes!("../assets/media/tray/attention.png").as_slice(),
+            include_bytes!("../assets/media/tray/stopped.png").as_slice(),
+            include_bytes!("../assets/media/tray/menu-stop.png").as_slice(),
+            include_bytes!("../assets/media/tray/menu-resume.png").as_slice(),
         ] {
             assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
         }

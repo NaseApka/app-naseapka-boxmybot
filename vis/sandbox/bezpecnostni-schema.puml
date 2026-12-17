@@ -15,7 +15,7 @@ skinparam RectangleFontSize 13
 rectangle "Počítač uživatele (každý podporovaný systém)" as WIN #EAF3FB {
   actor "Uživatel" as U
   rectangle "Agent\n(Claude, Codex)" as AG #FFFFFF
-  rectangle "MCP Buddy\n(appka, jediný prostředník)" as BUDDY #FFE8A8
+  rectangle "BoxMyBot\n(appka, jediný prostředník)" as APP #FFE8A8
   rectangle "Úložiště hesel systému\n(Správce pověření, Klíčenka,\nklíčenka GNOME)" as CRED #FFFFFF
   folder "Složka projektu\n(v kořenovém adresáři)" as PROJ #FFFFFF
   artifact "Ostatní soubory v počítači" as OTHER #FFFFFF
@@ -41,38 +41,38 @@ rectangle "Internet" as NET #ECEFF1 {
 }
 
 ' --- povolené toky (zelená) ---
-U -[#2E7D32,bold]-> BUDDY : 1 · vybere složku,\npovoluje trojice doména, protokol, port;\nvkládá tajemství
-AG -[#2E7D32,bold]-> BUDDY : 2 · požadavek s projektem;\njen z tohoto počítače a účtu uživatele,\nne po síti; výsledek zpět stejnou cestou
-BUDDY -[#2E7D32,bold]-> LINUX : 3 · spustí Linux při prvním požadavku;\npředá příkaz a tajemství projektu;\nvýstup zpět, tajemství v něm zamaskovaná
-LINUX -[#2E7D32,bold]-> BUDDY : 4 · čtení a zápis\nsouborů projektu
-BUDDY -[#2E7D32,bold]-> PROJ : 5 · jen uvnitř složky;\nsoubory, podle kterých programy\nsamy spouštějí příkazy, jen ke čtení
-LINUX -[#2E7D32,bold]-> BUDDY : 6 · žádost o internet\na přenos zálohy (git)
-BUDDY -[#2E7D32,bold]-> ALLOW : 7 · jen povolené trojice;\nkontroluje i začátek spojení
-BUDDY -[#2E7D32,bold]-> GH : 8 · odeslání kontroluje Buddy mimo Linux;\nodmítne smazání větve či značky\na přepsání historie;\npřihlášení doplní Buddy, Linux ho nevidí
-BUDDY -[#2E7D32,bold]-> CRED : 9 · tajemství a přihlášení
-BUDDY -[#2E7D32,bold]-> U : 10 · dotaz na doménu, protokol a port s důvodem\n(jen na žádost agenta,\npovolit smí jen uživatel)
-BROW -[#2E7D32,bold]-> BUDDY : 11 · zpřístupněná stránka,\njen z tohoto počítače
-BUDDY -[#2E7D32,bold]-> SRV : 11 · předání na server\nprojektu
-BUDDY -[#2E7D32,bold]-> BI : 12 · otevře stránku projektu;\nsnímek uloží do dočasných\nsouborů projektu
-BUDDY -[#2E7D32,bold]-> REMSRV : 13 · přenos souborů mimo Linux;\nheslo nebo klíč z úložiště hesel,\nagent je nedostane; jen složka téhož projektu
-BUDDY -[#2E7D32,bold]-> BACKUP : 14 · záloha nastavení a zašifrovaných hesel;\nagent k ní nemá přístup
+U -[#2E7D32,bold]-> APP : 1 · vybere složku,\npovoluje trojice doména, protokol, port;\nvkládá tajemství
+AG -[#2E7D32,bold]-> APP : 2 · požadavek s projektem;\njen z tohoto počítače a účtu uživatele,\nne po síti; výsledek zpět stejnou cestou
+APP -[#2E7D32,bold]-> LINUX : 3 · spustí Linux při prvním požadavku;\npředá příkaz a tajemství projektu;\nvýstup zpět, tajemství v něm zamaskovaná
+LINUX -[#2E7D32,bold]-> APP : 4 · čtení a zápis\nsouborů projektu
+APP -[#2E7D32,bold]-> PROJ : 5 · jen uvnitř složky;\nsoubory, podle kterých programy\nsamy spouštějí příkazy, jen ke čtení
+LINUX -[#2E7D32,bold]-> APP : 6 · žádost o internet\na přenos zálohy (git)
+APP -[#2E7D32,bold]-> ALLOW : 7 · jen povolené trojice;\nkontroluje i začátek spojení
+APP -[#2E7D32,bold]-> GH : 8 · odeslání kontroluje BoxMyBot mimo Linux;\nodmítne smazání větve či značky\na přepsání historie;\npřihlášení doplní BoxMyBot, Linux ho nevidí
+APP -[#2E7D32,bold]-> CRED : 9 · tajemství a přihlášení
+APP -[#2E7D32,bold]-> U : 10 · dotaz na doménu, protokol a port s důvodem\n(jen na žádost agenta,\npovolit smí jen uživatel)
+BROW -[#2E7D32,bold]-> APP : 11 · zpřístupněná stránka,\njen z tohoto počítače
+APP -[#2E7D32,bold]-> SRV : 11 · předání na server\nprojektu
+APP -[#2E7D32,bold]-> BI : 12 · otevře stránku projektu;\nsnímek uloží do dočasných\nsouborů projektu
+APP -[#2E7D32,bold]-> REMSRV : 13 · přenos souborů mimo Linux;\nheslo nebo klíč z úložiště hesel,\nagent je nedostane; jen složka téhož projektu
+APP -[#2E7D32,bold]-> BACKUP : 14 · záloha nastavení a zašifrovaných hesel;\nagent k ní nemá přístup
 
 ' --- zakázané cesty (červená, přerušovaně) ---
 LINUX -[#C62828,dashed]-> OTHER : nejde:\nostatní soubory v počítači
 LINUX -[#C62828,dashed]-> NET : nejde:\ninternet přímo
-BUDDY -[#C62828,dashed]-> OTHD : nejde:\nostatní domény, jiný protokol\nnebo port
-BUDDY -[#C62828,dashed]-> LAN : nejde:\nmístní síť a počítač uživatele,\nani přes povolenou doménu
+APP -[#C62828,dashed]-> OTHD : nejde:\nostatní domény, jiný protokol\nnebo port
+APP -[#C62828,dashed]-> LAN : nejde:\nmístní síť a počítač uživatele,\nani přes povolenou doménu
 LINUX -[#C62828,dashed]-> BACKUP : nejde:\nservisní repozitář,\nagent k němu nemá přístup
 
-' --- mimo dosah Buddyho (oranžová, přerušovaně) ---
-AG -[#EF6C00,dashed]-> OTHER : mimo dosah Buddyho:\nBuddy neohlídá, omezuje\njen nastavení z návodu (mcp/R20)
-AG -[#EF6C00,dashed]-> OWN : mimo dosah Buddyho:\nBuddy neohlídá, omezuje\njen nastavení z návodu (mcp/R20)
+' --- mimo dosah BoxMyBot (oranžová, přerušovaně) ---
+AG -[#EF6C00,dashed]-> OTHER : mimo dosah BoxMyBot:\nnastavuje se přímo\nv agentovi (mcp/R20)
+AG -[#EF6C00,dashed]-> OWN : mimo dosah BoxMyBot:\nnastavuje se přímo\nv agentovi (mcp/R20)
 
 legend right
   **Legenda**
   Směr šipky = kdo komunikaci zahajuje
-  <color:#2E7D32>**zelená**</color> = povoleno a hlídá Buddy
-  <color:#EF6C00>**oranžová**</color> = mimo dosah Buddyho
+  <color:#2E7D32>**zelená**</color> = povoleno a hlídá BoxMyBot
+  <color:#EF6C00>**oranžová**</color> = mimo dosah BoxMyBot
   <color:#C62828>**červená**</color> = nejde
 endlegend
 @enduml

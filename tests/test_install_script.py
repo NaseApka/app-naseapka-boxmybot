@@ -27,6 +27,7 @@ SETTINGS = {
     "min_cpus": "",
     "windows_min_build": "",
     "linux_min_os": "",
+    "linux_verified_os": "",
     "first_run_switches": "separate-account",
 }
 # Stand-in for the app: records how the script called it.
@@ -159,6 +160,18 @@ class InstallScriptTest(unittest.TestCase):
         self.assertIn("nix 99", result.stderr)
         self.assertIn("--force", result.stderr)
         self.assertEqual(self.install("--force").returncode, 0)
+
+    def test_unverified_linux_gets_only_a_warning(self):
+        os_release = platform.freedesktop_os_release()
+        here = f"{os_release['ID']} {os_release.get('VERSION_ID', '0')}"
+        for verified, warned in (("nix 99", True), (here, False)):
+            with self.subTest(verified):
+                self.publish(FAKE_APP, {**SETTINGS, "linux_verified_os": verified})
+                result = self.install()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual("Upozornění" in result.stderr, warned, result.stderr)
+                if warned:
+                    self.assertIn(f"nix 99 (tady je {here})", result.stderr)
 
 
 if __name__ == "__main__":

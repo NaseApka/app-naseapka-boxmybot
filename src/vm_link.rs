@@ -291,7 +291,7 @@ impl Link {
 /// other side to skip what we repeated while it was not listening.
 async fn greet(stream: &mut (impl AsyncRead + AsyncWrite + Unpin)) -> std::io::Result<()> {
     let nonce = format!("{:016x}", random_u64()?);
-    let line = format!("BUDDY {nonce}\n");
+    let line = format!("BOXMYBOT {nonce}\n");
     loop {
         // A line break first ends whatever the port has left unread.
         stream.write_all(format!("\n{line}").as_bytes()).await?;

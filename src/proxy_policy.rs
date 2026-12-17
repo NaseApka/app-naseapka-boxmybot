@@ -37,7 +37,7 @@ pub fn blocked_response(
     response(
         "403 Forbidden",
         &format!(
-            "MCP Buddy blocked access to {domain} (port {port}, protocol {protocol}): {}.{ask}",
+            "BoxMyBot blocked access to {domain} (port {port}, protocol {protocol}): {}.{ask}",
             reason.text()
         ),
     )
@@ -828,7 +828,7 @@ mod tests {
         let blocked = blocked_response("evil.org", 80, Some(Protocol::Http), Reason::NotAllowed);
         assert!(blocked.starts_with("HTTP/1.1 403 "));
         assert!(blocked.contains(
-            "MCP Buddy blocked access to evil.org (port 80, protocol http): the domain is not allowed. \
+            "BoxMyBot blocked access to evil.org (port 80, protocol http): the domain is not allowed. \
              Use the request_domain tool to ask for it."
         ));
         let local = blocked_response("nas.cz", 80, Some(Protocol::Http), Reason::LocalNetwork);

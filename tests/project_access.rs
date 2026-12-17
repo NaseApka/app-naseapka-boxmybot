@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use naseapka_mcp_buddy::project_fs::{FsError, ProjectFs, WriteMode};
+use boxmybot::project_fs::{FsError, ProjectFs, WriteMode};
 
 struct World {
     _temp: tempfile::TempDir,
@@ -413,7 +413,7 @@ fn collect(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
 
 #[test]
 fn concurrent_edits_are_serialized() {
-    use naseapka_mcp_buddy::file_tools::{ToolError, edit_file};
+    use boxmybot::file_tools::{ToolError, edit_file};
     let w = world();
     w.fs.write("count", b"0").unwrap();
     std::thread::scope(|s| {

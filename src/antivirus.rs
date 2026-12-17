@@ -47,6 +47,10 @@ pub struct Blocked {
     pub folder: String,
     /// SHA-256 of the file by `release.json` of this version, if known.
     pub sha256: Option<String>,
+    /// The whole `vm` folder is missing, or there is no antivirus to blame
+    /// (outside Windows): the installation is incomplete (U-25).
+    #[serde(default)]
+    pub incomplete: bool,
 }
 
 /// Why Linux did not start, when it looks like an antivirus: a file of
@@ -54,22 +58,26 @@ pub struct Blocked {
 /// start the emulator. `vm` is the `vm` folder of the installation.
 pub fn diagnose(vm: &Path, error: &str) -> Option<Blocked> {
     let folder = vm.parent().unwrap_or(vm);
-    let blocked = |file: &str, reason: String| Blocked {
+    let no_folder = !vm.is_dir();
+    let blocked = |file: &str, reason: String, incomplete: bool| Blocked {
         component: format!("vm/{file}"),
         reason,
         antivirus: String::new(),
         folder: folder.display().to_string(),
         sha256: None,
+        incomplete,
     };
     for file in linux_files() {
         if let Err(e) = std::fs::File::open(vm.join(file)) {
-            return Some(blocked(file, e.to_string()));
+            let missing = e.kind() == std::io::ErrorKind::NotFound;
+            let incomplete = no_folder || (missing && !cfg!(windows));
+            return Some(blocked(file, e.to_string(), incomplete));
         }
     }
     REFUSED_ERRORS
         .iter()
         .any(|code| error.contains(code))
-        .then(|| blocked(linux_files()[0], error.to_owned()))
+        .then(|| blocked(linux_files()[0], error.to_owned(), false))
 }
 
 /// Text the user gives an AI: how to check the file and allow just the
@@ -159,6 +167,10 @@ mod tests {
         let blocked = diagnose(&vm, "whatever").unwrap();
         assert_eq!(blocked.component, format!("vm/{}", linux_files()[0]));
         assert_eq!(blocked.folder, dir.path().display().to_string());
+        // One file was most likely taken by an antivirus, all of them not.
+        assert_eq!(blocked.incomplete, !cfg!(windows));
+        std::fs::remove_dir_all(&vm).unwrap();
+        assert!(diagnose(&vm, "whatever").unwrap().incomplete);
     }
 
     #[test]
@@ -176,8 +188,9 @@ mod tests {
             component: "vm/kernel".into(),
             reason: "not found".into(),
             antivirus: "Microsoft Defender".into(),
-            folder: r"C:\Apps\MCP Buddy".into(),
+            folder: r"C:\Apps\BoxMyBot".into(),
             sha256: Some("ab12".into()),
+            incomplete: false,
         };
         let page = release_page("https://github.com/o/r/releases/latest/download", "1.2.0");
         assert_eq!(page, "https://github.com/o/r/releases/tag/v1.2.0");
@@ -187,7 +200,7 @@ mod tests {
             "Microsoft Defender",
             "ab12",
             &page,
-            r"C:\Apps\MCP Buddy",
+            r"C:\Apps\BoxMyBot",
         ] {
             assert!(text.contains(part), "{part} in {text}");
         }

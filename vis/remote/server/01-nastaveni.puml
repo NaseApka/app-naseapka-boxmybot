@@ -8,7 +8,7 @@
   Protokol | { (X) SFTP | ( ) FTPS }
   Server | "sftp.example.com"
   Port | "22"
-  Uživatel | "mcp-buddy"
+  Uživatel | "boxmybot"
   Přihlášení | { (X) Heslo | ( ) Klíč }
   Heslo | "••••••••"
   Složka na serveru | "/data/fotky"
@@ -22,10 +22,10 @@
   Název | "Fotky"
   Protokol | { (X) SFTP | ( ) FTPS }
   Server | "sftp.example.com" | Port | "22"
-  Uživatel | "mcp-buddy"
+  Uživatel | "boxmybot"
   Přihlášení | { ( ) Heslo | (X) Klíč }
   Klíč | [ Vytvořit klíč ]
-  Veřejná část | "ssh-ed25519 AAAAC3Nz…mcp-buddy" | [ Zkopírovat ]
+  Veřejná část | "ssh-ed25519 AAAAC3Nz…boxmybot" | [ Zkopírovat ]
   <color:#757575>Veřejnou část vložte na server k účtu uživatele.</color>
   <color:#757575>Soukromý klíč zůstává v úložišti hesel appky.</color>
   Složka na serveru | "/data/fotky"
@@ -36,7 +36,7 @@
   Název | "Fotky"
   Protokol | { (X) SFTP | ( ) FTPS }
   Server | "sftp.example.com" | Port | "22"
-  Uživatel | "mcp-buddy"
+  Uživatel | "boxmybot"
   Přihlášení | { (X) Heslo | ( ) Klíč }
   Heslo | "                    "
   Složka na serveru | "/data/fotky"

@@ -78,5 +78,5 @@ Body 1 až 3 prošly 11. 12. 2026 ve Windows 10.0.26300 a smí se na nich stavě
 3. **Ověřeno.** `sshfs -o passive` proti SFTP v jádře: čtení, zápis, chráněné soubory, uložení verze gitem, `uv venv`, instalace balíčku Pythonu. Na 5 000 souborech: zápis 178 s (asi 36 ms na soubor), `git add` 187 s, `git status` 15 s, výpis 6 s. Zápis mnoha malých souborů je známý limit: patří do `doc/operations.md` a agent má pravidlo, jak se mu vyhnout (`features/mcp/interface.md`).
 4. Paměť celé appky: 50 MB v klidu, 700 MB s Linuxem, 1 GB se snímkem (`platform/R8`), poslední dvě i s otevřeným oknem; doba startu na počítači se 4 jádry. Zatím změřeno jen QEMU, nejvýš 523 MB, a opakovaný start za 8 s; první start jednou trval přes 30 s.
 5. Dotyk nadřazené složky u Vite, `sparse-checkout` s chráněnými soubory (`features/github/backup.md`); Vite v `~/project` s balíčky v `~/node_modules`.
-6. Vynucené nastavení agentů a propojení (`features/mcp/connection.md` §Ověření).
+6. Propojení agentů a text do pokynů projektu (`features/mcp/connection.md` §Ověření).
 7. Defender ve výchozím nastavení (`platform/R9`), i jeho vliv na první start.

@@ -28,6 +28,8 @@ pub enum Resolve {
     Attach { folder: PathBuf, to: PathBuf },
     /// The folder is gone for good: delete the data in the app and in Linux.
     Deleted { folder: PathBuf },
+    /// The user put the folder back: only compare the folders again.
+    Recheck { folder: PathBuf },
 }
 
 /// Remembers the folders of the root between comparisons.
@@ -85,6 +87,7 @@ pub fn resolve(projects_path: &Path, state_path: &Path, choice: &Resolve) -> Res
     let mut projects = ProjectsFile::open(projects_path.to_owned());
     let mut state = State::load(state_path)?;
     match choice {
+        Resolve::Recheck { .. } => Ok(()),
         Resolve::Attach { folder, to } => {
             store::attach(&mut projects, &mut state, state_path, folder, to)
         }
@@ -96,7 +99,16 @@ pub fn resolve(projects_path: &Path, state_path: &Path, choice: &Resolve) -> Res
             {
                 return Err(crate::i18n::tr("project-attach-changed"));
             }
-            store::delete_data(&mut projects, &mut state, state_path, folder).map(drop)
+            let servers = projects.get(folder).remote_servers;
+            let deleted = store::delete_data(&mut projects, &mut state, state_path, folder)?;
+            // Secrets and passwords of servers go with the data (`projects/R8`, `projects/R17`).
+            match (deleted, crate::project_secrets::ProjectSecrets::open()) {
+                (Some(id), Some(secrets)) => {
+                    crate::remote_service::delete_all(&secrets, &servers, &id);
+                    secrets.delete_all(&id)
+                }
+                _ => Ok(()),
+            }
         }
     }
 }

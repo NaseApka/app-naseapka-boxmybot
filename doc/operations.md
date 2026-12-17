@@ -1,12 +1,13 @@
-# MCP Buddy — provoz
+# BoxMyBot — provoz
 
 Desktopová appka pro Windows. Běží na počítači uživatele, ne na serveru.
-Linuxový balíček slouží jen vývoji a testům.
+Balíček pro Linux je určený pro Ubuntu 26.04 LTS a na skutečném počítači se teprve zkouší.
 
 Appka je ve vývoji. Zatím umí vybrat složku pro projekty, ukázat jejich seznam,
 běžet na pozadí s ikonou a připojenému agentovi dovolí pracovat se soubory
-a spouštět příkazy v Linuxu. Návod k propojení s agentem, přístup Linuxu
-k internetu ani záloha na GitHub v ní ještě nejsou. Tenhle dokument popisuje současný stav.
+a spouštět příkazy v Linuxu, zálohovat projekty a nastavení na GitHub.
+Návod k propojení s agentem a záloha hesel v ní ještě nejsou. Tenhle dokument
+popisuje současný stav.
 
 ## Instalace
 
@@ -14,20 +15,30 @@ Appka potřebuje Windows 10 (sestavení 17763 a novější) nebo 11, procesor
 x86-64 se 4 jádry a 8 GB paměti. Instalátor vyjmenuje, co počítač nesplňuje,
 a nechá na uživateli, zda pokračovat.
 
-- Instalátor `naseapka-mcp-buddy-<verze>-x86_64-windows-setup.exe` nainstaluje
+- Instalátor `boxmybot-<verze>-x86_64-windows-setup.exe` nainstaluje
   appku pro aktuálního uživatele bez práv správce do
-  `%LOCALAPPDATA%\Programs\naseapka-mcp-buddy\`.
-- Archiv `naseapka-mcp-buddy-<verze>-x86_64-windows.zip` stačí rozbalit
-  a spustit `naseapka-mcp-buddy.exe`.
+  `%LOCALAPPDATA%\Programs\boxmybot\`.
+- Archiv `boxmybot-<verze>-x86_64-windows.zip` stačí rozbalit
+  a spustit `boxmybot.exe`.
 
-Programy nejsou digitálně podepsané, postup při varování Windows je
-v `README.md`. Verzi ukáže okno „O aplikaci“.
+Balíčky pro žádný systém nejsou digitálně podepsané, systém proto může
+varovat nebo appku zablokovat; postup je v `README.md`. Verzi ukáže okno „O aplikaci“.
 
 ## Běh na pozadí
 
 Appka běží jako ikona v oznamovací oblasti. Zavřením okna neskončí, ukončí ji
 položka „Ukončit“ v nabídce ikony. Při prvním startu po instalaci si zapne
 spouštění po přihlášení; uživatel ho vypne v okně Nastavení.
+
+Na macOS (verze zatím nevychází, na Macu neověřeno) je ikona v horní liště;
+kliknutí otevře menu, okno otevře položka „Otevřít“. V Docku je appka jen
+s otevřeným oknem a Cmd+Q zavře jen okno. Spouštění po přihlášení je soubor
+v `~/Library/LaunchAgents/`; zákaz v Nastavení systému appka nevidí. Spojka
+`boxmybot-connect` leží v `boxmybot.app/Contents/MacOS/`.
+Aktualizace stáhne `.dmg`, ověří podpis nové appky, vymění ji a spustí; když
+výměna nebo spuštění selže, vrátí předchozí verzi. Pád nové verze až po
+spuštění nepozná. Spuštěná z `.dmg` nebo dočasné cesty appka ukáže hlášku
+a skončí.
 
 ## Linux
 
@@ -38,8 +49,40 @@ Windows (AppContainer): nemá síť a kromě svých souborů nic nepřečte. Nej
 izolace vytvořit, Linux se nespustí. Z projektů vidí jen ty, ve kterých agent
 pracuje, a soubory mu podává appka.
 
+Na Ubuntu je QEMU složené z balíčků Alpine a běží v izolaci systému (Landlock
+a seccomp): čte jen své soubory, nevytvoří síťové spojení a skončí s appkou.
+Potřebuje jádro 6.7 nebo novější. Bez přístupu k `/dev/kvm` běží pomaleji
+a okno to jednou oznámí; přístup appka sama nenastavuje. Chybu izolace najdete
+v důvodu, proč se Linux nespustil („the emulator cannot be isolated“).
+
+Uživatel ho vypne i ručně tlačítkem Vypnout Linux v hlavním okně nebo
+v nabídce ikony; běží-li příkazy na pozadí, okno se nejdřív zeptá. Paměť
+Linuxu (512 MB až 4 GB, nejvýš polovina paměti počítače) se volí v Nastavení
+a platí od jeho dalšího startu.
+
 Když se Linux nespustí, agent dostane důvod a další příkaz to zkusí znovu.
 Spadne-li, rozpracované příkazy skončí chybou a spustí ho zase další příkaz.
+
+## Obnova zámků balíčků
+
+Linux pro příkazy a QEMU se skládají z balíčků Alpine a MSYS2 v přesných
+verzích zapsaných v `package/*.lock`. Repozitáře starší verze časem smažou;
+sestavení pak skončí chybou, která balíčky vyjmenuje, a jinou verzi nevezme.
+Hotových vydání se to netýká.
+
+Před každým vydáním, aby neslo i bezpečnostní opravy balíčků:
+
+1. `make update-locks` (asi 3 minuty, potřebuje `gpg` a Python 3.14): zjistí aktuální
+   verze, ověří podpisy a vypíše změny. Když něco selže, zámky zůstanou původní.
+2. `make prebuilt` sestaví obraz Linuxu a QEMU pro Windows.
+3. `sh scripts/test_vm.sh <složka>` a `BOXMYBOT_VM=<složka> cargo test --test linux`
+   vyzkouší emulátor i jeho izolaci. Změnilo-li se QEMU pro Windows, vyzkoušejte
+   ve Windows i `--test`.
+4. `make check dist` a změněné zámky uložte do repozitáře.
+
+Balíčky MSYS2 smí být podepsané jen klíči správců z `package/vm/msys2-packagers.asc`.
+Přibude-li nový správce, příkaz skončí chybou podpisu; klíč doplňte až po
+porovnání otisku s https://github.com/msys2/MSYS2-keyring.
 
 ## Nová verze
 
@@ -51,18 +94,20 @@ verzi: běžící appku ukončí a vymění, nastavení a data nechá být.
 Odinstaluje se v nastavení Windows mezi nainstalovanými aplikacemi. Nastavení
 a data zůstanou, pokud uživatel nezaškrtne „Smazat i moje data a nastavení“.
 Spouštění po
-přihlášení se zruší vždy. Složka s projekty se nemaže nikdy.
+přihlášení se zruší vždy. Složka s projekty se nemaže nikdy. Propojení
+v Claude a Codexu si uživatel odebere sám, postup je na poslední stránce
+odinstalace.
 
 ## Kde má appka svoje
 
 | Co | Kde ve Windows |
 |---|---|
-| `settings.yaml`: složka pro projekty, vzhled a další volby | `%APPDATA%\naseapka\naseapka-mcp-buddy\config\` |
-| `state.yaml`: vnitřní stav appky na tomto počítači; u povolených projektů jen otisk SHA-256 tokenu agenta, ne token | `%LOCALAPPDATA%\naseapka\naseapka-mcp-buddy\data\` |
-| `crash.log`: záznam pádu appky (chyba a místo v kódu) pro diagnostiku; smí se smazat | `%LOCALAPPDATA%\naseapka\naseapka-mcp-buddy\data\` |
-| `linux\data.qcow2`: disk Linuxu s domovy projektů, roste podle potřeby až do 32 GB; po vypnutí Linuxu se zmenší, pokud by to uvolnilo víc než 1 GB (`qemu-img` v AppContaineru emulátoru, do nového souboru a výměna) | `%LOCALAPPDATA%\naseapka\naseapka-mcp-buddy\data\` |
-| `linux\sizes.json`: poslední zjištěné velikosti domovů a disku Linuxu pro okno; smí se smazat | `%LOCALAPPDATA%\naseapka\naseapka-mcp-buddy\data\` |
-| pomocné soubory běžící appky, jdou kdykoli vytvořit znovu | `%LOCALAPPDATA%\naseapka\naseapka-mcp-buddy\cache\` |
+| `settings.yaml`: složka pro projekty, vzhled a další volby | `%APPDATA%\naseapka\boxmybot\config\` |
+| `state.yaml`: vnitřní stav appky na tomto počítači; u povolených projektů jen otisk SHA-256 tokenu agenta, ne token | `%LOCALAPPDATA%\naseapka\boxmybot\data\` |
+| `crash.log`: záznam pádu appky (chyba a místo v kódu) pro diagnostiku; smí se smazat | `%LOCALAPPDATA%\naseapka\boxmybot\data\` |
+| `linux\data.qcow2`: disk Linuxu s domovy projektů, roste podle potřeby až do 32 GB; po vypnutí Linuxu se zmenší, pokud by to uvolnilo víc než 1 GB (`qemu-img` v AppContaineru emulátoru, do nového souboru a výměna) | `%LOCALAPPDATA%\naseapka\boxmybot\data\` |
+| `linux\sizes.json`: poslední zjištěné velikosti domovů a disku Linuxu pro okno; smí se smazat | `%LOCALAPPDATA%\naseapka\boxmybot\data\` |
+| pomocné soubory běžící appky, jdou kdykoli vytvořit znovu | `%LOCALAPPDATA%\naseapka\boxmybot\cache\` |
 | spouštění po přihlášení | registr, `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
 
 Soubory projektů jsou jen ve složce, kterou uživatel vybral. Appka si do ní
@@ -71,16 +116,84 @@ agenta. Kromě disku Linuxu mají soubory appky řádově kilobajty.
 
 ## Přístupové údaje
 
-Appka zatím žádné nepotřebuje a žádné neukládá.
+Appka sama žádné nepotřebuje. Pro zálohu na GitHub si uživatel v okně
+připojí svůj účet GitHub. Přihlašuje se v prohlížeči kódem (OAuth aplikace
+NašíApky, v appce je jen její veřejné `client_id`) a token appka uloží do
+Správce pověření Windows (na Linuxu klíčenka přes Secret Service) jako `boxmybot/github/token`. Odpojení
+nebo odinstalace token smaže. Tajemství projektů, která zadá uživatel
+v detailu projektu, ukládá jen do Správce pověření Windows (položky s předponou
+`boxmybot/`). Odinstalace je smaže. Do souborů appky, protokolu ani
+složek projektů se hodnoty nezapisují.
 
 ## Co appka volá ven
 
-Nic. Odkaz na web NašíApky v okně „O aplikaci“ otevře až uživatel ve svém
+- Kontrola nové verze na GitHubu (vypíná se v Nastavení).
+- Se zapnutou zálohou API GitHubu (`api.github.com`) a git na `github.com`.
+  Spojení otevírá jen appka s tokenem připojeného účtu: zakládá soukromé
+  repozitáře, odesílá a stahuje zálohy projektů a zapisuje zálohu nastavení.
+  Git v Linuxu mluví jen s appkou, token v Linuxu nikdy není.
+- Příkazy agenta v Linuxu jen na povolené adresy (výchozí: balíčky pro Python
+  a Alpine Linux, `install_package` z oficiálního repozitáře Alpine).
+- Vzdálené servery projektů (SFTP, FTPS), které nastavil a potvrdil uživatel;
+  spojení otevírá appka přímo z počítače. Nahrává složku projektu, nebo
+  vydanou verzi, kterou přečte gitem v Linuxu. Hesla a klíče jsou ve Správci
+  pověření.
+- Kontrola „Zkontrolovat, že vše funguje“ otevře spojení na `pypi.org` přímo
+  z appky a z Linuxu a zkusí spojení na `example.com`, které appka musí
+  zablokovat.
+
+Odkaz na web NašíApky v okně „O aplikaci“ otevře až uživatel ve svém
 prohlížeči.
+
+## Kontrola, že vše funguje
+
+Tlačítko v hlavním okně, nebo z příkazové řádky:
+
+```
+boxmybot.exe --test
+```
+
+Kroky se vypisují průběžně, na konci je text pro AI, pokud něco selhalo.
+Návratový kód je 0, když vše prošlo, jinak 1. Neběží-li appka, `--test` ji po
+dobu kontroly spustí. Kontrola pracuje ve zkušebním projektu mimo složku
+s projekty (`diagnostics-project` v místních datech appky), který agenti
+nevidí a který se po kontrole, případně při dalším startu, smaže.
 
 ## Zálohy
 
-Appka sama nic nezálohuje. Zálohovat má smysl složku s projekty a případně
+Projekty se zapnutou zálohou jsou v soukromých repozitářích na GitHubu
+uživatele s celou historií. Stavy do nich odesílá agent běžným `git push`,
+přepsat nebo smazat historii na GitHubu nejde. Bez zálohy zůstává projekt jen
+ve složce na počítači.
+
+Záloha nastavení (zapíná se v Nastavení nebo po připojení GitHubu) ukládá do
+soukromého repozitáře `boxmybot-settings` nastavení, seznam projektů, výjimky
+sítě, vzdálené servery, jména tajemství a přidané šablony. Hesla a hodnoty
+tajemství jdou do zálohy jen se zapnutou zálohou hesel, zašifrované v souboru
+`secrets.age` (formát age). Klíč vznikne z obnovovacího kódu, který zná jen
+uživatel; appka si pamatuje jen odvozený klíč ve Správci pověření. Appka zálohu aktualizuje do 30 s po
+změně. Při chybě to zkusí znovu po 1, 5 a pak každých 30 minut.
+
+Ruční rozšifrování `secrets.age` bez appky: identita age je
+scrypt(kód, sůl; N = 2^18, r = 8, p = 1, 32 bajtů) zapsaná jako
+`AGE-SECRET-KEY-1…` (bech32). Kód se zadává jako 25 znaků velkými písmeny bez
+pomlček, sůl je `kdf_salt` (base64) v `boxmybot-backup.json`. Například
+v Pythonu s balíčkem `bech32`:
+
+```
+import base64, hashlib, bech32
+key = hashlib.scrypt(b"KOD25ZNAKU...", salt=base64.b64decode("<kdf_salt>"),
+                     n=2**18, r=8, p=1, dklen=32, maxmem=2**30)
+print(bech32.bech32_encode("age-secret-key-", bech32.convertbits(key, 8, 5)).upper())
+```
+
+Výstup uložte do souboru a spusťte `age -d -i identita.txt secrets.age`.
+
+Na novém počítači stačí připojit GitHub a v okně Záloha na GitHub zvolit
+Obnovit ze zálohy. Projekty se zálohou se stáhnou, povolené adresy a servery
+platí až po potvrzení v detailu projektu a hesla se zadávají znovu.
+
+Bez zálohy nastavení má smysl zálohovat složku s projekty a případně
 `settings.yaml`. Nastavení se obnoví tak, že se appka ukončí a soubor se vrátí
 na původní místo. Bez něj appka jen znovu nabídne výběr složky. `state.yaml`
 patří k jednomu počítači a na jiný se nepřenáší, stejně jako disk Linuxu.
@@ -92,6 +205,10 @@ Poškozený `settings.yaml` appka nepřepíše, nespustí se s ním a řekne to
 v okénku s chybou. Pomůže soubor opravit, nebo smazat a složku vybrat znovu.
 
 ## Známé limity
+
+- Upozornění na neodeslané změny projektu vychází z času změny souborů, ne
+  z gitu.
+- Zip šablony odebrané ze seznamu zůstává v repozitáři zálohy nastavení.
 
 - Appka nerozlišuje programy téhož uživatele Windows: připojit se a pracovat
   s projekty smí každý program, který přihlášený uživatel spustí. Po síti ani

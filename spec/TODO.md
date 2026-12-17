@@ -1,26 +1,18 @@
-# TODO – specifikace MCP Buddy
+# TODO – specifikace BoxMyBot
 
-## Stav (13. 12. 2026)
-- **Hotové:** všechny doručené generace a zprávy jsou zapracované a generace potvrzené, naposledy `req-ade5a15f` (GPL-3.0-or-later, veřejný repozitář), `architecture-b5594ab5`, `app_template-b2308091` (v24) a `app_template-819c361f`, `app_template-6c84843a` (v25, vydání přes GitHub Releases), `app_template-ba62324c` (v26, klíče vydání). Požadavek na šablonu 916bd17515e2 je splněný (v nástroji už není mezi otevřenými).
-- **Rozpracované:** nic.
-- **Otevřený dotaz na člověka:** paměť ve spec `min_memory_mb` 7000, šablona pro 8 GB radí asi 7500; ponechat, nebo změnit (`features/app/distribution.md`).
-- **Další krok:** zpracovat další doručenou generaci nebo zprávu; výsledky prototypu od implementátora nebo novou verzi šablony pro Mac.
+## Otevřené
+- Paměť `min_memory_mb` 7000, šablona pro 8 GB radí asi 7500; zatím platí 7000 (`features/app/distribution.md`).
 
 ## Zásada zadavatele
 Připojení složky i ostatní části skládat z hotového; co by bylo hodně složité, neřešit a předat editorovi požadavků.
 
-## Čeká na editora požadavků
-Dotčené části spec řeší pracovně, rozhodnutí patří zadavateli.
-Nic. (Rozpor GPL u `platform/R6` a `constraints/R5` zanikl přechodem appky na GPL v `req-ade5a15f`.)
-
-## Čeká na šablonu
-Šablona: Mac (ikona s během na pozadí, MCP server se spojkou, aktualizace) má v plánu ve svém `TODO.md`.
-
 ## Čeká na člověka z NašíApky
-Před prvním vydáním zveřejnit repozitář appky a zapnout v něm neměnná vydání (šablona v25 §Cesty vydání, `platform/R14`) a nastavit tajemství `RELEASE_SIGNING_KEY` v prostředí `release` repozitáře (šablona v26).
+Před prvním vydáním ověřit, že repozitář na GitHubu nemá v názvu dřívější jméno (`constraints/R7`), zveřejnit ho a zapnout v něm neměnná vydání (šablona v25 §Cesty vydání, `platform/R14`) a nastavit tajemství `RELEASE_SIGNING_KEY` v prostředí `release` repozitáře (šablona v26).
 OAuth aplikace na GitHubu s device flow (`client_id`), než se začne záloha.
 Fyzický Mac s procesorem Apple na zkoušky.
 
 ## Po prototypu
-Přesné klíče nastavení Claude a Codexu ověřit v dokumentaci; z kontejneru se ji nepodařilo otevřít, znění stojí na výsledcích vyhledávání a na `req/TODO.md`.
-Doplnit výsledky bodů z `runtime.md` §Co ověřit a `features/mcp/connection.md` §Ověření a `macos.md` §Co ověřit.
+Při prvním vydání ověřit cestu šablony v40, kterou zatím žádné vydání neprošlo: `gh attestation verify` u každého balíčku a koncept zveřejněný ručně (`features/app/distribution.md` §Otisky a kontrola u Microsoftu).
+Propojení agentů: Claude v záložce Code i Codex jsou ve Windows vyzkoušené. Zbývá text do pokynů projektu (`mcp/R23`), přetažení `.mcpb`, volání nástroje v chatu i v záložce Code, studený start jádra u Codexu a totéž na Macu a Ubuntu (`features/mcp/connection.md` §Ověření).
+Ověřit, že MSYS2 `clangarm64` má balíček QEMU pro Windows na ARM (`features/app/distribution.md` §QEMU pro Windows); chybí-li, vrátit se k volbě zdroje.
+Doplnit výsledky bodů z `runtime.md` §Co ověřit a `features/mcp/connection.md` §Ověření a `macos.md` §Co ověřit (včetně ikony, spojky a aktualizace ze šablony v34–v36).

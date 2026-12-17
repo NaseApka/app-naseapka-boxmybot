@@ -1,15 +1,210 @@
+- type: změna
+  title: Licence na úvodní obrazovce
+  text: Úvodní obrazovka má dvě volby a tlačítko Pokračovat. Řekne, že pokračováním souhlasíte s licencí a že appka je bez záruky, a celou licenci ukáže i bez internetu.
+- type: vylepšení
+  title: Rychlejší ukončení
+  text: Ukončit trvá po práci s Linuxem obvykle pod sekundu místo pěti.
+- type: oprava
+  title: Pravdivý přehled o práci agentů
+  text: Karta projektu ukáže každého agenta jen jednou. Když se agent odpojí nebo mu přístup odeberete, hned přestane tvrdit, že pracuje.
+- type: vylepšení
+  title: Zastavit práci ukončí i přenosy
+  text: Tlačítko přeruší i právě běžící příkaz, přenos na vzdálený server a odesílání na GitHub. Okno pak ukáže, co přerušilo a kolik se stihlo přenést.
+- type: novinka
+  title: Nahrání vybrané verze na server
+  text: Agent umí na vzdálený server nahrát vydanou verzi projektu, i starší, aniž by změnil soubory ve složce projektu.
+- type: vylepšení
+  title: Upozornění před smazáním projektu
+  text: Dialog smazání upozorní, když poslední změny zálohovaného projektu ještě nejsou na GitHubu.
+- type: vylepšení
+  title: Paměť pro Linux podle počítače
+  text: Nastavení nabízí nejvýš polovinu paměti počítače, aby zbylo dost i pro ostatní programy.
+- type: oprava
+  title: Datum změn a verzí
+  text: Změny a verze založené kolem půlnoci mají datum podle vašeho počítače.
+- type: oprava
+  title: Zavřená kontrola nic nenechá běžet
+  text: Zavřením okna Zkontrolovat, že vše funguje, se ukončí vše, co kontrola spustila. Ukončit se pak neptá na příkazy agenta, které neběží.
+- type: vylepšení
+  title: Jasnější texty
+  text: Upozornění řekne, že agent chce založit nový projekt, a návody ukazují jen postup pro váš systém.
+- type: vylepšení
+  title: Srozumitelnější odinstalace ve Windows
+  text: U volby smazat data je napsané, co se smaže a že složky projektů zůstanou. Postup k odebrání propojení je jen jednou, na poslední stránce.
+- type: vylepšení
+  title: Srozumitelnější odinstalace na Ubuntu
+  text: Dialog odinstalace ukáže, co se smaže a kolik místa to zabírá, upozorní na běžící příkazy agenta a řekne, co v počítači zůstane. Když se něco smazat nepodaří, třeba hesla v zamčené klíčence, okno řekne co a jak to dokončit.
+- type: změna
+  title: Appka se jmenuje BoxMyBot
+  text: Nové jméno je v appce, v instalaci i v propojení s agenty. Zkušební verzi pod dřívějším jménem odinstalujte a propojení v Claude a Codexu odeberte a nastavte znovu; její data se nepřevádějí.
+- type: novinka
+  title: Příkazy a hesla na Ubuntu
+  text: Balíček pro Ubuntu obsahuje Linux pro příkazy agenta i vestavěný prohlížeč, nic dalšího se neinstaluje. Hesla a tajemství se ukládají do klíčenky systému. Na skutečném počítači s Ubuntu se verze ještě zkouší.
+- type: vylepšení
+  title: Jednodušší propojení s Claude a Codexem
+  text: Návod už neobsahuje omezení agentů, zůstalo jen propojení. BoxMyBot hlídá to, co agent dělá přes něj; co smí jinak, nastavujete přímo v agentovi. Nastavení, které jste si z dřívější verze do agentů vložili, appka nemění.
+- type: novinka
+  title: Text do pokynů projektu
+  text: Detail projektu nabízí krátký text pro pokyny projektu v Claude nebo ChatGPT. Napoví agentovi, ať v novém chatu pracuje přes BoxMyBot. Je nepovinný.
+- type: vylepšení
+  title: Appka se po instalaci sama otevře
+  text: Po dokončení instalace i po instalaci přes starší verzi se BoxMyBot spustí, takže propojení s agenty funguje hned.
+- type: vylepšení
+  title: Rychlejší instalace
+  text: Ruční instalace ve Windows je několikrát rychlejší, při zkoušce trvala 70 sekund místo více než čtyř minut.
+- type: oprava
+  title: Návod k propojení zůstane na místě
+  text: Po kliknutí na Uložit rozšíření návod neodskočí a chyba se ukáže přímo pod tlačítkem, kterého se týká.
+- type: oprava
+  title: Upozornění pod jménem BoxMyBot
+  text: Upozornění ve Windows mají jméno a ikonu BoxMyBot místo Windows PowerShell.
+- type: oprava
+  title: Pravdivý stav Linuxu u projektu
+  text: Když Linux běží jen kvůli jinému projektu, okno už netvrdí, že je vypnutý.
+- type: oprava
+  title: Ukončit se nejdřív zeptá
+  text: Když na pozadí běží příkaz agenta, například webový server, BoxMyBot se před ukončením zeptá. Platí to v okně i v nabídce ikony.
+- type: vylepšení
+  title: Připojení agenti u ikony
+  text: Ikona má při připojeném agentovi zelenou značku a její popisek i nabídka ukazují, kolik agentů je připojených. Vypnout Linux je v nabídce jen tehdy, když Linux běží.
+- type: vylepšení
+  title: Přehlednější povolené projekty
+  text: Každý agent má u projektu jeden řádek s počtem povolení místo řádku za každou konverzaci. Chat a záložka Code v Claude Desktop jsou jeden agent Claude. Odebrat mu vezme přístup k projektu ve všech konverzacích najednou.
+- type: vylepšení
+  title: Srozumitelnější rady při chybách
+  text: Kontrola rozliší, že nefunguje vestavěný prohlížeč, a ne webový server. Na Ubuntu detail projektu poradí, co dělat, když hesla nejde uložit do klíčenky.
+- type: oprava
+  title: Příkaz náročný na paměť nezastaví Linux
+  text: Když příkaz agenta spotřebuje všechnu paměť, ukončí se hned. Dřív mohl Linux na dlouho přestat odpovídat a příkaz překročit svůj časový limit.
+- type: vylepšení
+  title: Čitelnější texty
+  text: Vedlejší texty, odkazy a upozornění mají ve světlém i tmavém režimu výraznější barvy.
+- type: vylepšení
+  title: Výběr složky hned reaguje
+  text: Tlačítko pro výběr složky nebo souboru ukáže Otevírám…, než se otevře okno systému. Při prvním spuštění se jde vrátit k výchozí složce.
+- type: oprava
+  title: Složka projektu nezůstane zamčená
+  text: Po odebrání přístupu nebo při mazání projektu appka jeho složku uvolní, takže ji jde hned přesunout nebo smazat. Zároveň se ukončí i otevřená spojení na jeho web.
+- type: oprava
+  title: Appka se občas ukončila hned po startu
+  text: Na vytíženém počítači nebo ve virtuálním počítači se appka někdy zavřela při prvním připojení k internetu. Už se to nestane.
+- type: vylepšení
+  title: Rychlejší změny a verze
+  text: Založení, uložení a přijetí změny i vydání verze čekají na Linux výrazně kratší dobu. Po zapnutí gitu se v detailu projektu hned ukáže stav bez chybové hlášky.
+- type: oprava
+  title: Srozumitelné jméno agenta v žádostech
+  text: Žádost o přístup k projektu i seznam povolených projektů ukazují Claude nebo ChatGPT/Codex místo technického názvu.
+- type: oprava
+  title: Snímek stránky nehlásí cizí adresu
+  text: Když si agent otevře vaši stránku ve vestavěném prohlížeči, nehlásí se už jako zablokovaná adresa Googlu, o kterou stránka nežádala.
+- type: oprava
+  title: Tlačítka v dialozích už neposkakují
+  text: Delší dialog, například návod k propojení agenta, má hned po otevření konečnou velikost a tlačítka se pod myší neposunou.
+- type: oprava
+  title: Kontrola po sobě uklidí
+  text: Po tlačítku Zkontrolovat, že vše funguje nezůstane v počítači ani v Linuxu zkušební projekt.
+- type: novinka
+  title: Návod k propojení s Claude a Codexem
+  text: Tlačítko Propojit agenta otevře návod krok za krokem. Uloží rozšíření pro Claude, vysvětlí jeho instalaci a připraví hotový text nastavení, zachová v něm vaše dosavadní volby a ukáže, jestli se agent připojil.
+- type: vylepšení
+  title: Více místa v hlavním okně
+  text: Tlačítko Zastavit práci je ve stejném řádku jako ostatní tlačítka nahoře, první vlevo. Obsahu okna tak zůstane víc místa.
+- type: oprava
+  title: Kontrola běžného prohlížeče počká na vás
+  text: Krok kontroly s běžným prohlížečem čeká, až kliknete na Otevřít zkušební stránku, a od kliknutí dá stránce 30 sekund.
+- type: novinka
+  title: Agent vidí webovou stránku
+  text: Agent si stránku, kterou v projektu vytváří, otevře ve vestavěném prohlížeči bez okna. Udělá snímek pro počítač i pro mobil a zjistí chyby na stránce. Prohlížeč dosáhne jen na servery projektu a povolené adresy a po každém použití se úplně zavře.
+- type: vylepšení
+  title: Úpravy obrázků a srozumitelnější chyby v Linuxu
+  text: Agent umí bez doinstalování převádět, zmenšovat a otáčet obrázky (i z iPhonu ve formátu HEIC). Když příkazu dojde paměť, agent se to dozví i s radou přidat Linuxu paměť v Nastavení. Linux po uspání počítače srovná čas a jeho odkládací soubor je šifrovaný a po vypnutí zmizí.
+- type: novinka
+  title: Změny a verze v detailu projektu
+  text: Detail projektu ukazuje rozdělanou a odložené změny a verze. Změnu tu přijmete, odložíte nebo zahodíte, vydáte verzi a vrátíte soubory k dřívějšímu stavu, aniž byste o něco přišli.
+- type: novinka
+  title: Záloha nastavení a obnova na novém počítači
+  text: V Nastavení zapnete zálohu nastavení, seznamu projektů, povolených adres a serverů do soukromého repozitáře na GitHubu. Hesla a tajemství se zálohují zašifrovaná obnovovacím kódem, který si vytisknete nebo pošlete e-mailem. Na novém počítači stačí připojit GitHub, zvolit Obnovit ze zálohy a zadat kód.
+- type: novinka
+  title: Stažení projektů z GitHubu
+  text: V okně Záloha na GitHub vyberete repozitáře a appka je stáhne jako projekty s celou historií a zapnutou zálohou. Existující složky nemění.
+- type: novinka
+  title: Ochrana před nebezpečnými soubory z GitHubu
+  text: Soubory, podle kterých programy na počítači samy spouštějí příkazy (například nastavení editoru), appka ze stažených změn do složky nezapíše. V detailu projektu si je prohlédnete a přidáte, jen když s nimi souhlasíte.
+- type: novinka
+  title: Záloha projektů na GitHub
+  text: V detailu projektu zapnete zálohu do soukromého repozitáře na vašem GitHubu, o zapnutí může požádat i agent. Agent pak ukládá a odesílá stavy jako obvykle, přepsat nebo smazat historii na GitHubu ale nemůže; detail ukazuje čas poslední zálohy a upozorní na neodeslané změny.
+- type: novinka
+  title: Připojení účtu GitHub
+  text: Tlačítkem Záloha na GitHub připojíte svůj účet GitHub. Přihlásíte se v prohlížeči zadáním krátkého kódu, heslo appka nevidí. Účet jde kdykoli odpojit.
+- type: oprava
+  title: Stopa po pádu
+  text: Když appka spadne kvůli chybě v přibalené knihovně, zapíše do crash.log údaje, podle kterých jde chybu najít.
+- type: vylepšení
+  title: Spustit znovu po pádu
+  text: Když appka na pozadí přestane běžet, okno nabídne tlačítko Spustit znovu a poradí, co dělat dál.
+- type: vylepšení
+  title: Bezpečnější mazání
+  text: Tlačítka, která něco nevratně smažou, mají červený text a obrys a stojí vlevo, oddělená od ostatních. Potvrzení má jen akci a Zrušit; Esc nebo klik mimo nic nesmaže.
+- type: vylepšení
+  title: Jasnější varování o chybějící složce
+  text: Varování o zmizelé složce projektu má jen tlačítka, každé hned provede svou akci; Zrušit nebo Esc rozhodnutí odloží. Tlačítka se v úzkém dialogu zalomí do více řad, takže jsou vždy vidět celá. Vrátím složku na místo hned ověří, zda je složka zpět, a dlouhé názvy se zalamují.
+- type: vylepšení
+  title: Kontrola funkčnosti hned po kliknutí
+  text: Zkontrolovat, že vše funguje spustí kontrolu rovnou. Od začátku jsou vidět všechny kroky se stavem a počítadlem „Krok 3 z 9“ a tlačítka jsou v jedné řadě vždy vidět dole. Když se některý krok nepodařilo ověřit, výsledek to řekne místo „Vše funguje“.
+- type: vylepšení
+  title: Srozumitelnější formulář vzdáleného serveru
+  text: Chyby se ukazují česky u příslušných polí a všechny najednou. Vytvořit klíč je hned u volby Klíč a otisk serveru stačí potvrdit při prvním připojení; ruční vložení je skryté jako pokročilá možnost. Uložený server jde vyzkoušet přímo z formuláře.
+- type: vylepšení
+  title: Lepší ovládání klávesnicí
+  text: Projekt vybraný klávesou Tab je zvýrazněný celým rámečkem. Po otevření detailu je fokus na Zpět na projekty a Esc nebo Alt+← vrátí na přehled. Delší obsah okna má vždy viditelný posuvník.
+- type: vylepšení
+  title: Odinstalace připomene odpojit agenty
+  text: Na konci odinstalace se ukáže, jak odebrat propojení v Claude a Codexu. Se smazáním dat zmizí i prázdné složky naseapka.
+- type: vylepšení
+  title: Pohodlnější tajemství
+  text: Smazání tajemství se nejdřív zeptá. Uložené nebo mazané tajemství je v seznamu vidět hned, Enter v poli Hodnota ukládá a chybná hláška zmizí, jakmile pole opravíte. Titulek okna v tmavém vzhledu je tmavý a seznamy adres u sad mají čitelné písmo.
+- type: vylepšení
+  title: Linux pod kontrolou
+  text: Hlavní okno ukazuje, zda Linux běží, a Linux jde vypnout tlačítkem nebo z nabídky ikony; běží-li na pozadí příkazy, appka se nejdřív zeptá. Paměť pro Linux nastavíte v Nastavení.
+- type: vylepšení
+  title: Vidíte, kdo na projektu pracuje
+  text: V seznamu projektů i v detailu je vidět, který agent na projektu právě pracuje nebo kdy naposledy, zda běží Linux a kolik příkazů běží na pozadí. Okno ukazuje i počet připojených agentů.
+- type: novinka
+  title: Úvodní volba účtu
+  text: Po instalaci se BoxMyBot nejdřív zeptá, zda ho chcete používat v tomto účtu, nebo v samostatném účtu počítače, a s tím druhým vám pomůže přes AI asistenta. Do volby se žádný agent nepřipojí.
+- type: novinka
+  title: Smazání projektu a obnova prostředí
+  text: V detailu projektu můžete po potvrzení obnovit prostředí v Linuxu, když se agentovi rozbilo, nebo projekt smazat. Složka jde do koše systému, odkud ji vrátíte.
+- type: novinka
+  title: Šablony projektů
+  text: Šablonu (soubor zip od autora kurzu nebo kolegy) přidáte v okně a založíte z ní nový projekt se soubory, gitem a úvodním promptem pro agenta. Licenci šablony potvrzujete vy a nastavení ze šablony platí až po vašem potvrzení.
+- type: novinka
+  title: Soubory na vzdáleném serveru
+  text: V detailu projektu nastavíte server SFTP nebo FTPS a co na něm agent smí. Agent pak soubory vypíše, stáhne, nahraje nebo srovná celou složku; heslo nikdy nedostane a cizí soubory na serveru nesmaže.
+- type: novinka
+  title: Změny a verze projektu
+  text: Agent umí rozdělanou práci uložit jako změnu, odložit ji, vrátit se k ní, přijmout nebo zahodit a vrátit projekt k dřívějšímu stavu, aniž by se něco ztratilo. Verzi vydá jen na váš pokyn. V detailu projektu bez gitu ho zapnete tlačítkem Zapnout git.
+- type: novinka
+  title: Kontrola, že vše funguje
+  text: Tlačítko Zkontrolovat, že vše funguje projde Linux, soubory, internet, povolené adresy, prohlížeč i propojení agenta a u každé chyby řekne, co udělat. Když něco selže, zkopírujete text pro AI bez vašich jmen a dat.
+- type: novinka
+  title: Agent zjistí prostředí projektu a doinstaluje programy
+  text: Agent si sám zjistí, jaké má v projektu cesty, verze Pythonu, povolené adresy a jména tajemství. Chybějící program pro Linux (například ImageMagick) si doinstaluje z oficiálního zdroje a po aktualizaci appky se nainstaluje znovu.
+- type: novinka
+  title: Tajemství projektu
+  text: V detailu projektu si uložíte heslo nebo klíč ke službě. Příkazy agenta ho dostanou jako proměnnou prostředí, agent ve výstupu vidí místo hodnoty jen hvězdičky a hodnota zůstává ve Správci pověření Windows.
 - type: vylepšení
   title: Přehlednější okno
   text: Tlačítka mají rámeček a jsou dobře poznat, projekty a části detailu projektu jsou v oddělených kartách. Nastavení, O aplikaci a varování se otevírají uprostřed okna a zbytek okna mezitím ztmavne; zavřete je tlačítkem Zavřít nebo klávesou Esc. Okno je větší a žádosti agentů s tlačítky Povolit a Zamítnout jsou vždy nahoře.
 - type: vylepšení
   title: Přejmenovaná složka projektu se neztratí
-  text: Když složka projektu zmizí, MCP Buddy do minuty otevře varování a přejmenovanou složku rovnou nabídne. Projekt si s ní ponechá nastavení, prostředí v Linuxu i povolení agentů. Smazaný projekt jde potvrdit a appka po něm uklidí.
+  text: Když složka projektu zmizí, BoxMyBot do minuty otevře varování a přejmenovanou složku rovnou nabídne. Projekt si s ní ponechá nastavení, prostředí v Linuxu i povolení agentů. Smazaný projekt jde potvrdit a appka po něm uklidí.
 - type: vylepšení
   title: Méně zabraného místa na disku
   text: Místo, které agent v Linuxu uvolní, se vrací počítači nejpozději po vypnutí Linuxu. Okno ukazuje, kolik místa Linux zabírá, a detail projektu velikost jeho domova. Dočasné soubory agenta jsou jen v paměti a zmizí s vypnutím Linuxu.
 - type: vylepšení
   title: Pomoc, když appku zablokuje antivirus
-  text: Když systém nepustí část MCP Buddy, okno to řekne a nabídne Zkopírovat text pro AI. Asistent vás s ním provede ověřením, že soubor je opravdu náš, a povolením jen složky MCP Buddy, bez vypínání antiviru.
+  text: Když systém nepustí část BoxMyBot, okno to řekne a nabídne Zkopírovat text pro AI. Asistent vás s ním provede ověřením, že soubor je opravdu náš, a povolením jen složky BoxMyBot, bez vypínání antiviru.
 - type: novinka
   title: Zastavit práci
   text: Červené tlačítko Zastavit práci v okně a v nabídce ikony okamžitě ukončí všechno, co agenti dělají, a vypne Linux. Okno ukáže, co se přerušilo. Agenti pak nic nespustí, ani po restartu, dokud nestisknete Pokračovat. V nabídce ikony má Zastavit práci červený čtvereček.
@@ -18,13 +213,13 @@
   text: Agent na začátku práce požádá o projekt a vy ho v okně povolíte, nebo zamítnete. Ostatní projekty nevidí, jen jejich názvy. Povolení najdete v okně v oddílu Povolené projekty a můžete ho kdykoli odebrat; po týdnu bez práce vyprší samo. Povolení konkrétního projektu vidíte i v jeho detailu. Projekt bez gitu tam navíc upozorní, že jeho soubory nejsou chráněné.
 - type: vylepšení
   title: Nové logo
-  text: MCP Buddy má nové logo s robotem. Uvidíte ho v liště, v nabídce Start i v instalátoru. Když agent čeká na vaše rozhodnutí, ikona v liště dostane přesýpací hodiny.
+  text: Logem appky je krabice, ze které kouká robot. Uvidíte ho v liště, v nabídce Start, v instalátoru i u rozšíření pro Claude. Když agent čeká na vaše rozhodnutí, ikona v liště dostane přesýpací hodiny.
 - type: novinka
   title: Detail projektu
   text: Kliknutím na projekt v okně uvidíte jeho povolené adresy, sady GitHub a npm a zpřístupněné weby. Adresy přidáte nebo odeberete, web otevřete nebo vypnete. V pokročilém režimu (Nastavení) navíc protokoly, porty a zablokovaná spojení, která jde zaškrtnutím povolit.
 - type: novinka
   title: Internet jen na povolené adresy
-  text: Příkazy v Linuxu se dostanou na internet, ale jen na adresy, které jste povolili; balíčky pro Python fungují hned. Když agent potřebuje další adresu, požádá o ni a vy ji v okně MCP Buddy povolíte, nebo zamítnete.
+  text: Příkazy v Linuxu se dostanou na internet, ale jen na adresy, které jste povolili; balíčky pro Python fungují hned. Když agent potřebuje další adresu, požádá o ni a vy ji v okně BoxMyBot povolíte, nebo zamítnete.
 - type: novinka
   title: Web z Linuxu ve vašem prohlížeči
   text: Agent zpřístupní web, který spustil v Linuxu, na adrese http://localhost s číslem, které projekt má natrvalo. Otevřete ho v prohlížeči nebo ho agent ukáže v náhledu; z jiných zařízení v síti vidět není.
@@ -33,7 +228,7 @@
   text: Appka si sama zjistí, že vyšla nová verze, a nabídne ji. Stačí potvrdit, nastavení a projekty zůstanou. Kontrolu jde vypnout v Nastavení.
 - type: vylepšení
   title: Ikona vždy po ruce
-  text: Ve Windows 11 je ikona MCP Buddy po instalaci vidět přímo v liště vedle hodin, ne schovaná pod šipkou. Když ji schováte, appka to nechá být.
+  text: Ve Windows 11 je ikona BoxMyBot po instalaci vidět přímo v liště vedle hodin, ne schovaná pod šipkou. Když ji schováte, appka to nechá být.
 - type: novinka
   title: Příkazy v odděleném Linuxu
   text: Agent spouští příkazy v malém odděleném Linuxu, který je součástí appky. Najde v něm Python, git a další běžné nástroje. Linux se spustí s prvním příkazem, agent počká, až naběhne, a vidí jen projekty, ve kterých pracuje.
@@ -45,7 +240,7 @@
   text: Okno appky se ve Windows otevře i na počítači, kde chybí ovladač grafické karty.
 - type: vylepšení
   title: Vlastní ikona appky
-  text: MCP Buddy má vlastní ikonu. Uvidíte ji v okně, vedle hodin, u programu i v instalátoru.
+  text: BoxMyBot má vlastní ikonu. Uvidíte ji v okně, vedle hodin, u programu i v instalátoru.
 - type: novinka
   title: Přehled připojených agentů
   text: Hlavní okno ukazuje, kteří agenti se k appce připojili a kdy to bylo naposledy.

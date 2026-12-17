@@ -2,7 +2,7 @@
 
 Na Macu má appka stejné funkce i bezpečnostní pravidla jako ve Windows (`platform/R1`). Ostatní soubory specifikace platí pro oba systémy; kde popisují prostředek Windows, platí na Macu náhrada odsud. „Emulátor“ v nich na Macu znamená virtuální počítač (`sandbox/R1`).
 
-Instalační skript a odinstalaci tlačítkem v Nastavení dává šablona (v24). Ikonu s během na pozadí, MCP server se spojkou a aktualizaci zatím nemá (`TODO.md`). Do té doby jde stavět a zkoušet část společnou oběma systémům a prototyp níže. Vlastní náhrada schopností šablony nevzniká.
+Instalační skript a odinstalaci tlačítkem v Nastavení dává šablona (v24), ikonu s během na pozadí (v34), MCP server se spojkou (v35) a aktualizaci (v36). Na Macu je šablona zatím neověřila; zkoušky dělá člověk spolu s prototypem níže. Vlastní náhrada schopností šablony nevzniká.
 
 ## Náhrady
 
@@ -13,9 +13,9 @@ Instalační skript a odinstalaci tlačítkem v Nastavení dává šablona (v24)
 | pojmenovaná roura s právy uživatele | místní spojení ze šablony přístupné jen přihlášenému uživateli, ne síťový port (`mcp/R5`) |
 | Správce pověření | Klíčenka (`mcp/R18`, `projects/R9`); stejná předpona názvů i limity hodnot |
 | koš Windows | koš macOS (`projects/R8`) |
-| oznamovací oblast | horní lišta (`ui/R6`); ikony stavů čitelné na světlé i tmavé liště |
+| oznamovací oblast | horní lišta (`ui/R6`); ikony stavů čitelné na světlé i tmavé liště. Kliknutí na ikonu otevře menu, okno otevírá položka Otevřít. Jádro nemá ikonu v Docku (`LSUIElement` v `installer/Info.plist`), okno ji má, dokud je otevřené; Cmd+Q zavře jen okno (šablona v34) |
 | `src/win32/` | `src/macos/` podle šablony §Volání systému s `unsafe` |
-| `%USERPROFILE%` | `~`; nastavení agentů `~/.claude/settings.json` a `~/.codex/config.toml` |
+| `%USERPROFILE%` | `~`; nastavení Codexu `~/.codex/config.toml` |
 | kontrola Defenderem | ochrana systému ve výchozím nastavení (`platform/R9`) |
 
 Nastavení, data i místní data leží na Macu v jednom adresáři; názvy souborů v `entities.md` se proto nesmějí opakovat.
@@ -36,13 +36,14 @@ Platí `features/projects/files.md` s těmito rozdíly:
 - **Porovnání názvů** (`projects/R13`, `projects/R16`) nerozlišuje velikost písmen, i když je svazek rozlišuje, ani různý zápis téhož znaku v Unicode (složený a rozložený). Název, který by se s chráněným shodoval až po vypuštění neviditelných znaků, se odmítne také.
 - Odmítne se cesta s částí `..namedfork` (jiný přístup k témuž souboru). Pravidlo o názvech neplatných ve Windows, krátkých názvech 8.3 a junction se na Macu nepoužije.
 - **Práva:** nový soubor není na Macu spustitelný a přepsání zachová jeho dosavadní práva. Linux dál ukazuje 755 a `chmod` nic nezmění, takže agent z vlastního souboru neudělá program spustitelný dvojklikem.
-- **Souhlas systému:** kořenový adresář na ploše, v Dokumentech, ve Stažených, na iCloudu nebo na vnějším disku vyvolá dotaz macOS. Okno na něj předem upozorní. Odmítnutí je chyba kořenového adresáře s návodem, kde přístup povolit. Výchozí `~/MCP Buddy` dotaz nevyvolá.
+- **Souhlas systému:** kořenový adresář na ploše, v Dokumentech, ve Stažených, na iCloudu nebo na vnějším disku vyvolá dotaz macOS. Okno na něj předem upozorní. Odmítnutí je chyba kořenového adresáře s návodem, kde přístup povolit. Výchozí `~/BoxMyBot` dotaz nevyvolá.
 
 ## Okno a chování
 
-- Kořenový adresář předvyplněný `~/MCP Buddy`; pravidla pro nevhodné složky jsou stejná (celý disk, `/Users`, domovská složka, `~/Library`).
-- Spouštění po přihlášení zapne jádro jednou při prvním startu, stejně jako ve Windows (`ui/R8`). Vypne-li ho uživatel v nastavení systému, appka to respektuje a ukáže.
-- O povolení upozornění požádá appka až s prvním upozorněním. Bez něj zůstává změna ikony a okno.
+- Kořenový adresář předvyplněný `~/BoxMyBot`; pravidla pro nevhodné složky jsou stejná (celý disk, `/Users`, domovská složka, `~/Library`).
+- Spouštění po přihlášení zapne jádro jednou při prvním startu, stejně jako ve Windows (`ui/R8`); je to soubor v `~/Library/LaunchAgents/` ze šablony (v34) a přepínač v nastavení appky ho zakládá a maže. Zákaz v Nastavení systému appka nevidí a přepínač ho neukáže (známý limit šablony, do `limitations.md`).
+- O povolení upozornění požádá appka při prvním startu jádra (šablona v34). Bez povolení zůstává změna ikony a okno.
+- Otevření už běžící appky z Finderu nebo Launchpadu otevře okno nebo mu dá fokus (šablona v34).
 - Program, který drží stálý port (`network/R1`), se zjišťuje jen mezi procesy téhož uživatele, jinak se název vynechá.
 - Povolená adresa v místní síti (`features/network/domains.md`) vyvolá jednou dotaz macOS na přístup k místní síti. Zpřístupněné servery ho ani dotaz firewallu nevyvolají (`network/R13`).
 - V textech okna je systém, na kterém appka běží: místo „ve Windows“ „na Macu“, místo názvů Windows názvy z tabulky výš.
@@ -50,20 +51,20 @@ Platí `features/projects/files.md` s těmito rozdíly:
 ## Balíček a instalace (`platform/R2`, `platform/R3`, `platform/R6`)
 
 - Balíček ze šablony pro `aarch64`, v `Makefile` `MACOS := 1` a `MACOS_MIN := 15.0`. Obsahuje spojku (v `Makefile` `EXTRA_BINS_MACOS`), obraz Linuxu a licence v `Resources/` a Chromium pro `aarch64` v `Helpers/`, jen s oprávněními, bez kterých se podepsané nespustí. QEMU v něm není, takže se neuvádí ani v `THIRD_PARTY.md`.
-- Podpis je jen místní (ad hoc), bez účtu Applu a bez notarizace, včetně všech přibalených programů (`platform/R3`). Spustitelné soubory jsou kryté podpisem a nikdy se nemění na místě.
-- **Instalace příkazem** (`features/app/distribution.md` §Instalace příkazem) rozbalí `MCP Buddy.app` do `~/Applications` (složku případně založí), bez hesla správce, a appku spustí. Soubor stažený `curl` nemá karanténní značku, takže se dotaz systému na appku z internetu neočekává (`platform/R7`).
-- Appka se spouští jen ze složky Aplikace, systémové, nebo v domově uživatele. Spuštěná odjinud (`.dmg`, Stažené soubory, dočasná cesta macOS) řekne, ať ji uživatel nainstaluje příkazem, a skončí. Spouštění po přihlášení by jinak ukazovalo na místo, které zmizí.
+- Podpis je jen místní (ad hoc), bez účtu Applu a bez notarizace, včetně všech přibalených programů (`platform/R3`, `non-goals/R3`); balíček má potvrzení původu od GitHubu (`features/app/distribution.md` §Podpis a potvrzení původu). Spustitelné soubory jsou kryté podpisem a nikdy se nemění na místě.
+- **Instalace příkazem** (`features/app/distribution.md` §Instalace příkazem) rozbalí `boxmybot.app` do `~/Applications` (složku případně založí), bez hesla správce, a appku spustí. Soubor stažený `curl` nemá karanténní značku, takže se dotaz systému na appku z internetu neočekává (`platform/R7`).
+- Appka se spouští jen ze složky Aplikace, systémové, nebo v domově uživatele. Spuštěná z `.dmg`, z dočasné cesty macOS nebo z vnějšího disku ukáže hlášku a skončí (šablona v36); text hlášky appka mění na výzvu nainstalovat ji příkazem z návodu. Spouštění po přihlášení by jinak ukazovalo na místo, které zmizí.
 - **Požadavky na počítač** (`platform/R11`): skript ověří procesor Apple, macOS 15, paměť, procesory a dostupnost virtualizace dřív, než appku stáhne. Při spuštění appka ověří dostupnost virtualizace znovu; bez ní Linux nespustí a řekne proč.
-- **Nová verze**, dokud šablona neumí aktualizaci na Macu: znovu spustit instalační příkaz, který appku ukončí a vymění. Data a propojení zůstanou (`platform/R5`).
+- **Nová verze** (`platform/R4`, `platform/R5`): aktualizace ze šablony (v36) stáhne `.dmg`, ověří ho, zkontroluje podpis nové appky, vymění ji a spustí; když výměna nebo spuštění selže, vrátí předchozí verzi a okno ukáže chybu. Pád nové verze až po spuštění se nepozná (známý limit šablony, do `limitations.md`). Data a propojení zůstanou. Znovu spuštěný instalační příkaz appku také vymění.
 - Návod ke stažení má pro Mac vlastní část: otevření Terminálu, instalační příkaz, jak zjistit procesor a verzi macOS (`platform/R11`), postup pro případ, že macOS appku přesto zablokuje (`platform/R7`), odinstalace.
 
 ## Propojení s agentem
 
-Platí `features/mcp/connection.md`. `.mcpb` připravený na Macu obsahuje spojku pro Mac. Kopie spojky pro Codex leží v adresáři dat appky, mimo `.app`. Jestli bezpečné nastavení agentů platí na Macu stejně, ověří prototyp (`mcp/R20`).
+Platí `features/mcp/connection.md`. Spojka je v `boxmybot.app/Contents/MacOS/` a podepisuje se s appkou (šablona v35). `.mcpb` připravený na Macu obsahuje spojku pro Mac. Kopie spojky pro Codex leží v adresáři dat appky, mimo `.app`.
 
 ## Odinstalace (`platform/R13`)
 
-Tlačítko Odinstalovat MCP Buddy v Nastavení, jen na Macu. Dialog vyjmenuje totéž co odinstalátor ve Windows, upozorní na běžící příkazy a má nezaškrtnutou volbu smazat i data s jejich velikostí. Po potvrzení:
+Tlačítko Odinstalovat BoxMyBot v Nastavení, jen na Macu. Dialog vyjmenuje totéž co odinstalátor ve Windows, upozorní na běžící příkazy a má nezaškrtnutou volbu smazat i data s jejich velikostí. Po potvrzení:
 
 1. skončí MCP, Chromium a Linux;
 2. provede se tentýž úklid jako ve Windows (`features/app/distribution.md` §Odinstalace): Klíčenka, kopie spojky, spouštění po přihlášení, s volbou i data a cache;
@@ -83,8 +84,9 @@ Na celém fyzickém Macu s procesorem Apple, ne ve virtuálním; dělá to člov
 2. Soubory přes `sshfs` a SFTP jádra: stejné testy a rychlost jako ve Windows, chráněné cesty i s rozloženým Unicode.
 3. Obraz pro `aarch64`: všechny balíčky, `uv` a jeho verze Pythonu.
 4. Paměť (`platform/R8`) včetně systémového procesu virtualizace; vracení místa na disku; čas po uspání.
-5. Přibalené Chromium se svým sandboxem v appce s místním podpisem; po aktualizaci se macOS znovu neptá na přístup ke Klíčence ani na oprávnění.
-6. Propojení a vynucené nastavení Claude a Codexu (`mcp/R3`, `mcp/R20`).
+5. Přibalené Chromium se svým sandboxem v appce s místním podpisem; aktualizace z `~/Applications` proběhne bez dotazu systému a macOS se po ní znovu neptá na přístup ke Klíčence ani na oprávnění. Ptá-li se, nahlásit editorovi specifikace.
+8. Ikona, menu, upozornění a spouštění po přihlášení ze šablony (v34) i s přibaleným jádrem appky; spojka ze šablony (v35) s Claude a Codexem.
+6. Propojení Claude a Codexu a text do pokynů projektu (`mcp/R3`, `mcp/R23`).
 7. Po pádu jádra nezůstane běžet Linux ani Chromium.
 
 ## Akceptační kritéria

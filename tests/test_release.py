@@ -170,6 +170,18 @@ class ReleaseTest(unittest.TestCase):
             with self.assertRaises(release.ReleaseError, msg=(channel, address)):
                 release.check_channel(channel, address, "NaseApka/app")
 
+    def test_publish(self):
+        for value in ("auto", "manual"):
+            self.assertEqual(release.check_publish(value), value)
+        for value in ("", "Manual", "draft"):
+            with self.assertRaises(release.ReleaseError, msg=value):
+                release.check_publish(value)
+
+    def test_a_human_publishes_the_release(self):
+        # Spec distribution.md §Otisky a kontrola u Microsoftu.
+        self.assertEqual(release.main(["publish"]), 0)
+        self.assertEqual(release.cargo_value("package.metadata.release", "publish"), "manual")
+
     def test_install_scripts_get_the_values_of_the_app(self):
         settings = dict.fromkeys(release.INSTALL_SETTINGS, "")
         settings["first_run_switches"] = "separate-account"
@@ -188,7 +200,7 @@ class ReleaseTest(unittest.TestCase):
         sh = (out / "install.sh").read_text()
         self.assertIn("SWITCHES='separate-account'", sh)
         self.assertEqual(sh.count("-----BEGIN PUBLIC KEY-----"), 2)
-        for bad in ({"min_cpus": "four"}, {"linux_min_os": "Ubuntu"}, {"first_run_switches": "--x"}):
+        for bad in ({"min_cpus": "four"}, {"linux_min_os": "Ubuntu"}, {"linux_verified_os": "Ubuntu"}, {"first_run_switches": "--x"}):
             with self.assertRaises(release.ReleaseError):
                 release.write_scripts(out, "app", "https://x", [PUBLIC], {**settings, **bad})
 

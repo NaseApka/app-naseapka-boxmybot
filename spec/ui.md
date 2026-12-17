@@ -6,29 +6,31 @@ Texty jsou česky, rodově neutrální, srozumitelné netechnikovi. Překlady, v
 
 | Stav | Kdy | Popisek |
 |---|---|---|
-| `normal` | jinak | MCP Buddy |
-| `error` | trvá chyba, kterou má uživatel řešit | MCP Buddy – něco nefunguje |
-| `stopped` | uživatel zastavil práci (`ui/R14`) | MCP Buddy – práce zastavena |
-| `attention` | čeká žádost na uživatele: projekt (`mcp/R6`), adresa (`network/R12`), zapnutí zálohy (`github/R10`), vzdálený server (`remote/R2`), nastavení ze šablony (`templates/R6`) | MCP Buddy – čeká na vás žádost |
+| `normal` | jinak | BoxMyBot |
+| `error` | trvá chyba, kterou má uživatel řešit | BoxMyBot – něco nefunguje |
+| `stopped` | uživatel zastavil práci (`ui/R14`) | BoxMyBot – práce zastavena |
+| `attention` | čeká žádost na uživatele: projekt (`mcp/R6`), adresa (`network/R12`), zapnutí zálohy (`github/R10`), vzdálený server (`remote/R2`), nastavení ze šablony (`templates/R6`) | BoxMyBot – čeká na vás žádost |
 
 Ve Windows jádro po instalaci jednou nastaví, aby byla ikona vidět přímo v liště (ve Windows 11 `IsPromoted` u záznamu appky v `HKCU\Control Panel\NotifyIconSettings`, který systém založí po prvním zobrazení ikony), a poznamená si to do `tray_promoted` (`entities.md`). Potom nastavení nemění, takže ikonu schovanou uživatelem nechá schovanou. Nejde-li to (záznam chybí, Windows 10), zůstane ikona mezi skrytými bez hlášky. Na Macu horní lišta, na Ubuntu `ubuntu.md` §Ikona.
 
 Je-li připojený aspoň jeden agent (otevřené spojení spojky, `ui/R13`), ikona má ve všech stavech značku připojení a popisek i menu ukazují „Připojení agenti: N“. `attention` má přednost před `stopped` a ta před `error`. Menu: Otevřít; **Zastavit práci** (červeně), po zastavení **Pokračovat** (`ui/R14`); Vypnout Linux (jen když běží nebo startuje; běžící příkazy na pozadí vyžadují potvrzení, `sandbox/R11`); Ukončit (běžící příkazy na pozadí také vyžadují potvrzení). Průběh ukončení je v `runtime.md` §Ukončení.
 
-Systémové upozornění přijde při nové žádosti, při nové verzi (`platform/R4`) a při nové chybě. Kliknutí otevře okno, kde jsou žádosti, chyby i nová verze nahoře. Stejná událost se neupozorňuje opakovaně.
+Systémové upozornění přijde při nové žádosti, při nové verzi (`platform/R4`) a při nové chybě. Kliknutí otevře okno, kde jsou žádosti, chyby i nová verze nahoře. Stejná událost se neupozorňuje opakovaně. Ve Windows přichází pod jménem „BoxMyBot“ a ikonou appky (registrace odesílatele ze šablony v39, `DisplayName` je „BoxMyBot“, ne id appky).
 
 ## Úvodní obrazovka (`ui/R11`)
 
-Po instalaci se okno otevře úvodní obrazovkou, dřív než cokoli jiného. Text: kdo chce mít svá data od agenta co nejlépe oddělená, může appku používat v samostatném účtu počítače; vysvětlí proč. Dvě tlačítka, žádné předvolené ani zavření bez volby:
+Po instalaci se okno otevře úvodní obrazovkou, dřív než cokoli jiného. Text: kdo chce mít svá data od agenta co nejlépe oddělená, může appku používat v samostatném účtu počítače; vysvětlí proč. Dvě volby jako přepínače, žádná předvolená, a pod nimi tlačítko **Pokračovat**, neaktivní, dokud uživatel jednu nevybere. Co se stane po stisku Pokračovat:
 
 - **Souhlasím, pokračovat v tomto účtu** – volba se uloží (`account_choice: this_account`) a následuje první spuštění.
-- **Chci samostatný účet** – ukáže text pro AI s tlačítkem Zkopírovat. Text žádá AI, aby uživatele provedla v jeho systému založením účtu bez práv správce, přepnutím do něj a instalací appky příkazem s přepínačem `--separate-account` (`features/app/distribution.md` §Instalace příkazem); obsahuje název systému a jeho verzi a celý instalační příkaz. Pod textem tlačítko Odebrat MCP Buddy z tohoto účtu, které spustí odinstalaci (`platform/R13`), a Zpět.
+- **Chci samostatný účet** – ukáže text pro AI s tlačítkem Zkopírovat. Text žádá AI, aby uživatele provedla v jeho systému založením účtu bez práv správce, přepnutím do něj a instalací appky příkazem s přepínačem `--separate-account` (`features/app/distribution.md` §Instalace příkazem); obsahuje název systému a jeho verzi a celý instalační příkaz. Pod textem tlačítko Odebrat BoxMyBot z tohoto účtu, které spustí odinstalaci (`platform/R13`), a Zpět.
 
-Dokud volba není uložená, jádro nepřijme spojení spojky (agent dostane chybu „MCP Buddy is waiting for the user to finish setup in its window.“), nespustí Linux a nezaloží ani nezpřístupní žádnou složku; ikona je ve stavu `attention`. Zavře-li uživatel okno, obrazovka se ukáže při dalším otevření. První spuštění s `--separate-account` uloží `account_choice: separate` a obrazovku přeskočí. Volba platí i po aktualizaci (`platform/R5`); nová instalace bez zachovaných dat se ptá znovu.
+U tlačítka Pokračovat je před volbou i při obou volbách trvale viditelný text: „Pokračováním souhlasíte s licencí appky. Appka se poskytuje tak, jak je, bez záruky.“ Vedle něj odkaz **Zobrazit licenci** otevře v okně posuvný dialog s úplným zněním souboru `LICENSE` přibaleného k appce (`constraints/R2`), beze změny a bez překladu, i bez internetu; zavření dialogu vrátí na obrazovku se zachovanou volbou. Znění se čte z balíčku, v kódu ani v překladech se neopakuje. Samostatné zaškrtávací pole pro licenci obrazovka nemá a souhlas se zvlášť neukládá. Nejde-li soubor přečíst, dialog ukáže chybu podle §Chyby.
+
+Dokud volba není uložená, jádro nepřijme spojení spojky (agent dostane chybu „BoxMyBot is waiting for the user to finish setup in its window.“), nespustí Linux a nezaloží ani nezpřístupní žádnou složku; ikona je ve stavu `attention`. Zavře-li uživatel okno, obrazovka se ukáže při dalším otevření. První spuštění s `--separate-account` uloží `account_choice: separate` a obrazovku přeskočí. Volba platí i po aktualizaci (`platform/R5`); nová instalace bez zachovaných dat se ptá znovu.
 
 ## První spuštění (`ui/R7`)
 
-1. Kořenový adresář: předvyplněno `%USERPROFILE%\MCP Buddy`, na Macu a Ubuntu `~/MCP Buddy`; tlačítka Použít a Vybrat jinou složku. Složka se založí až potvrzením. Má-li vybraná složka podsložky, appka je před potvrzením vyjmenuje jako budoucí projekty přístupné agentovi.
+1. Kořenový adresář: předvyplněno `%USERPROFILE%\BoxMyBot`, na Macu a Ubuntu `~/BoxMyBot`; tlačítka Použít a Vybrat jinou složku. Složka se založí až potvrzením. Má-li vybraná složka podsložky, appka je před potvrzením vyjmenuje jako budoucí projekty přístupné agentovi.
 2. Propojení s agentem (`features/mcp/connection.md`); jde přeskočit.
 
 Appka odmítne adresář, který obsahuje data nebo instalaci appky nebo v nich leží (typicky celý disk, `C:\Users`, domovská složka), protože by agent získal přístup k nastavení appky (`projects/R15`), a síťovou cestu, kde nefunguje koš ani sledování změn (`projects/R8`, `projects/R12`). Řekne proč.
@@ -46,16 +48,17 @@ Shora: tlačítko Zastavit práci (§Zastavit práci); čekající žádosti (pr
 - **Zpřístupněné servery:** adresy s Otevřít a Vypnout, u dočasné adresy důvod (`features/network/published-servers.md`).
 - **Tajemství:** seznam jmen, přidat, nahradit, smazat. Trvale viditelný text: „Agent může tato tajemství získat, protože je dostávají jeho příkazy. Ukládejte jen údaje s omezeným oprávněním, které jde snadno zneplatnit.“ (`projects/R11`)
 - **Záloha:** zapnout, vypnout, stav, zpráva pro agenta, vynechané soubory (`features/github/backup.md`).
-- **Povolení agentů:** povolení projektu s Odebrat (`mcp/R22`).
-- **Bez gitu:** projekt bez gitu má trvale viditelné upozornění: „Soubory tohoto projektu nejsou chráněné. Co agent přepíše nebo smaže, nejde v MCP Buddy vrátit. Do projektu dávejte kopie, ne jediné originály, a zapněte ukládání verzí.“ s tlačítkem Zapnout git (`projects/R18`, `github/R12`).
+- **Povolení agentů:** povolení projektu, jeden řádek na agenta, s Odebrat (`mcp/R22`, `features/mcp/project-access.md`).
+- **Text do pokynů projektu:** nepovinný text s názvem projektu a tlačítkem Zkopírovat (`mcp/R23`, `features/mcp/connection.md` §Text do pokynů projektu).
+- **Bez gitu:** projekt bez gitu má trvale viditelné upozornění: „Soubory tohoto projektu nejsou chráněné. Co agent přepíše nebo smaže, nejde v BoxMyBot vrátit. Do projektu dávejte kopie, ne jediné originály, a zapněte ukládání verzí.“ s tlačítkem Zapnout git (`projects/R18`, `github/R12`).
 - **Obnovit prostředí** a **Smazat projekt** (`features/projects/projects.md`).
 
 ## Stav práce na projektu (`ui/R13`)
 
 V řádku projektu v hlavním okně i v záhlaví detailu projektu je trvale vidět:
 
-- **Agent:** „Pracuje Claude“ (název podle `clientInfo` spojení, `features/mcp/connection.md` §Přehled agentů; neznámý klient pod svým názvem) a „naposledy před …“; bez požadavku od spuštění jádra „Agent nepracuje“. Agent pracuje s projektem, dokud je jeho spojení otevřené a poslední požadavek na projekt je mladší než 5 minut; pak už jen „naposledy před …“. Více agentů na jednom projektu se vypíše všechny.
-- **Linux:** „Linux běží“, když Linux běží a uživatel projektu je v něm založený a přihlášený; „Linux se spouští“ ve stavu `starting`; jinak „Linux je vypnutý, spustí se s dalším požadavkem agenta“ (`sandbox/R9`).
+- **Agent:** „Pracuje Claude“ (název podle `clientInfo` spojení, `features/mcp/connection.md` §Přehled agentů; neznámý klient pod svým názvem) a „naposledy před …“; bez požadavku od spuštění jádra „Agent nepracuje“. Agent pracuje s projektem, dokud je jeho spojení otevřené a poslední požadavek na projekt je mladší než 5 minut; pak už jen „naposledy před …“. Po odebrání přístupu (`mcp/R22`, `features/mcp/project-access.md`) agent na projektu nepracuje, i když je jeho spojení otevřené; okno hned ukáže „naposledy před …“. Pracuje zase až od prvního požadavku s novým povolením; volání odmítnuté kvůli neplatnému tokenu se jako požadavek na projekt nepočítá. Více agentů na jednom projektu se vypíše všechny, agent se stejným názvem pro uživatele (např. Claude v chatu i v záložce Code) jednou: pracuje, když pracuje aspoň jedno jeho spojení, a „naposledy“ je čas nejnovějšího požadavku.
+- **Linux:** „Linux běží“, když Linux běží a uživatel projektu je v něm založený a přihlášený; „Linux běží, tento projekt ho zatím nepoužívá“, když Linux běží, ale uživatel projektu v něm založený a přihlášený není; „Linux se spouští“ ve stavu `starting`; „Linux je vypnutý, spustí se s dalším požadavkem agenta“, jen když Linux neběží (`stopped`, `stopping`, `failed`; `sandbox/R9`). Stav Linuxu u projektu nikdy neodporuje stavu Linuxu jinde v okně.
 - **Příkazy na pozadí:** počet běžících (`mcp/R15`), jen když je nenulový.
 
 Údaje drží jádro v paměti (`ProjectActivity`, `entities.md`), neukládají se; po restartu jádra začínají prázdné. Jádro posílá změnu oknu hned, ne pravidelným dotazováním, takže se okno změní do 2 sekund od požadavku. Indikace je v obou režimech stejná (`ui/R12`).
@@ -64,17 +67,22 @@ V řádku projektu v hlavním okně i v záhlaví detailu projektu je trvale vid
 
 Červené tlačítko „Zastavit práci“ je vždy nahoře v hlavním okně (i nad úvodem, nad žádostmi a v detailu projektu, bez ohledu na režim okna) a v menu ikony. Stisk bez potvrzení:
 
-1. jádro přepne do stavu `stopped` (uloží ho v `state.yaml`, takže trvá i po restartu appky) a od té chvíle každé volání nástroje kromě `list_projects` odmítne výsledkem s chybou `user_stopped`: „The user stopped all work in MCP Buddy. Do not retry; wait until the user resumes.“ Čekající žádosti agenta zamítne;
+1. jádro přepne do stavu `stopped` (uloží ho v `state.yaml`, takže trvá i po restartu appky) a od té chvíle každé volání nástroje kromě `list_projects` odmítne výsledkem s chybou `user_stopped`: „The user stopped all work in BoxMyBot. Do not retry; wait until the user resumes.“ Čekající žádosti agenta zamítne;
 2. souběžně ukončí všechny příkazy včetně příkazů na pozadí, vestavěný prohlížeč, přenosy na vzdálené servery a odesílání na GitHub (git v Linuxu i zápisy jádra přes API) a vypne Linux jako `runtime.md` §Ukončení, nejpozději po 4 s násilně. Zpřístupněné servery tím přestanou běžet;
 3. okno ukáže, co bylo přerušeno: příkazy (projekt, začátek textu příkazu, jak dlouho běžel), přenosy a odesílání (projekt, cíl, kolik se stihlo), u přerušeného přenosu upozornění, že cíl může být neúplný.
 
 Linux se ve stavu `stopped` nespustí ani akcí uživatele. Tlačítko **Pokračovat** stav zruší; povolení projektů (`mcp/R22`) zůstávají a nic se samo neobnoví, další volání agenta Linux spustí jako obvykle.
 
-## Dialogy a vzhled (šablona v27, v28)
+## Dialogy a vzhled (šablona v27, v28, v31, v39)
 
 Potvrzení (smazání, obnova prostředí, odebrání povolení, výjimky), varování o chybějící složce (`projects/R17`), Nastavení, O aplikaci a rozšířený detail žádostí jsou modální dialogy uvnitř hlavního okna podle šablony §Dialogy (`app::dialog`), ne samostatná okna. Potřebuje-li dialog ukázat jádro při zavřeném okně, otevře hlavní okno a dialog v něm. Žádosti agentů (projekt, adresa, záloha, vzdálený server) dialogem nejsou: zůstávají jako položky nahoře v hlavním okně, aby jich mohlo čekat víc najednou a dialog neblokoval tlačítko Zastavit práci.
 
-Hlavní okno (`ui/R15`) se otevírá 900 × 640 (`WINDOW_SIZE`) a nejde zmenšit pod 800 × 600 (`MIN_WINDOW_SIZE`, víc než minimum šablony 480 × 360). Je-li pracovní plocha obrazovky menší, okno se otevře maximalizované a minimum se sníží na její velikost, nejméně však na minimum šablony. Tlačítko Zastavit práci a čekající žádosti jsou v pevné horní části nad posouvaným obsahem; ostatní obsah (seznam projektů, detail) se posouvá. Řádek žádosti se v šířce 800 bodů zalomí tak, aby text i tlačítka Povolit a Zamítnout byly celé vidět. Ovládací prvky mají společný vzhled ze `style.rs` (šablona §Vzhled ovládacích prvků); řádky projektů, žádosti a karty v detailu projektu jsou seskupené do `egui::Frame::group`. Červené tlačítko Zastavit práci (§Zastavit práci) je jediná vlastní barva tlačítka a je definovaná ve `style.rs` pro světlý i tmavý režim.
+Hlavní okno (`ui/R15`) se otevírá 900 × 640 (`WINDOW_SIZE`) a nejde zmenšit pod 800 × 600 (`MIN_WINDOW_SIZE`, víc než minimum šablony 480 × 360). Je-li pracovní plocha obrazovky menší, okno se otevře maximalizované a minimum se sníží na její velikost, nejméně však na minimum šablony. Tlačítko Zastavit práci a čekající žádosti jsou v pevné horní části nad posouvaným obsahem; ostatní obsah (seznam projektů, detail) se posouvá; každá posuvná oblast vzniká přes `app::scroll_area` šablony, aby po kliknutí neodskočila. Řádek žádosti se v šířce 800 bodů zalomí tak, aby text i tlačítka Povolit a Zamítnout byly celé vidět. Ovládací prvky mají společný vzhled ze `style.rs` (šablona §Vzhled ovládacích prvků); řádky projektů, žádosti a karty v detailu projektu jsou seskupené do `egui::Frame::group`. Vlastní barvy tlačítek dávají jen dvě věci, obě ze `style.rs` pro světlý i tmavý režim:
+
+- **Zastavit práci** (§Zastavit práci): plně červené tlačítko s bílým textem; žádné jiné tlačítko plnou červenou nemá.
+- **Nevratné akce** (Smazat, Smazat projekt, Smazat data, Obnovit prostředí, Složku jsem smazal(a) – smazat data): styl nevratné akce šablony (§Vzhled ovládacích prvků, `style::danger_button`), umístění a mezeru dává šablona §Dialogy.
+
+Potvrzení (smazání, obnova prostředí, odebrání povolení, výjimky) a varování o chybějící složce jsou potvrzovací dialogy šablony (`app::confirm_dialog`): akce a Zrušit, bez Zavřít; Esc a kliknutí mimo znamenají Zrušit a Enter nic nespustí. Nastavení, O aplikaci a detail žádostí jsou informační dialogy (`app::dialog`) se Zavřít.
 
 ## Režim okna (`ui/R12`)
 
@@ -87,7 +95,7 @@ Okno má začátečnický a pokročilý režim, výchozí je začátečnický. P
 
 ## Nastavení
 
-Na Macu a Ubuntu přibývá Odinstalovat MCP Buddy (`macos.md` §Odinstalace, `ubuntu.md`). Přibývá i přepínač režimu okna a oddíl Záloha nastavení se stavem, kódem (vytvořit, nový kód, „kód mohl uniknout“) a vypnutím (`features/backup/settings.md`).
+Na Macu a Ubuntu přibývá Odinstalovat BoxMyBot (`macos.md` §Odinstalace, `ubuntu.md`). Přibývá i přepínač režimu okna a oddíl Záloha nastavení se stavem, kódem (vytvořit, nový kód, „kód mohl uniknout“) a vypnutím (`features/backup/settings.md`).
 
 K volbám šablony přibývá paměť pro Linux s vysvětlením, že se projeví po příštím spuštění Linuxu (`platform/R8`).
 
@@ -104,7 +112,6 @@ Kde uživatel rozhoduje o něčem, co appka dál nehlídá, řekne mu to okno je
 | povolení jiného TCP | appka obsah spojení nepozná (`network/R15`) |
 | sada služby, kam může kdokoli nahrávat obsah | agent odtud může stáhnout cokoli, co tam kdokoli nahrál (`network/R18`) |
 | Otevřít stránku v běžném prohlížeči | stránku vytvořil agent a povolené domény se na ni nevztahují |
-| přeskočení bezpečného nastavení agenta | agent umí číst soubory a spouštět příkazy i mimo appku |
 | přidání vynechaného souboru | soubor může na počítači sám spouštět příkazy |
 
 Tajemství mají vlastní text výše. Hranici odpovědnosti uvádí i návod k propojení.
@@ -121,10 +128,11 @@ Každá chyba říká, co nefunguje, co to znamená a co udělat; technický det
 4. Vypnuté spouštění po přihlášení zůstane vypnuté i po aktualizaci (`ui/R8`, `platform/R5`).
 5. Výběr složky s podsložkami je před potvrzením ukáže (`ui/R7`); výběr domovské složky je odmítnut s vysvětlením (`projects/R15`).
 6. Nedostupný kořenový adresář ukáže chybu s radou a Linux se kvůli kontrole nespustí (`ui/R4`).
-7. Před volbou na úvodní obrazovce agent nedostane žádný nástroj a nevznikne žádná složka; po instalaci s `--separate-account` se obrazovka neukáže; volba přežije aktualizaci (`ui/R11`).
+7. Před volbou na úvodní obrazovce agent nedostane žádný nástroj a nevznikne žádná složka; po instalaci s `--separate-account` se obrazovka neukáže; volba přežije aktualizaci. Bez volby je Pokračovat neaktivní; text o licenci a záruce je vidět při obou volbách a Zobrazit licenci ukáže bez internetu přesné znění přibaleného `LICENSE` a nezmění volbu (`ui/R11`).
 8. Přepnutí režimu a zpět nezmění žádné nastavení ani data; žádost agenta vypadá v obou režimech stejně (`ui/R12`).
 9. Ve Windows 11 je ikona po instalaci vidět v liště; když ji uživatel schová a appka se restartuje, zůstane schovaná (`ui/R6`).
-10. Do 2 sekund po prvním požadavku agenta na projekt ukáže řádek projektu i detail jméno agenta a stav Linuxu „se spouští“ nebo „běží“; ikona má značku připojení, dokud je spojka připojená; v obou režimech okna vypadá indikace stejně (`ui/R13`).
+10. Do 2 sekund po prvním požadavku agenta na projekt ukáže řádek projektu i detail jméno agenta a stav Linuxu „se spouští“ nebo „běží“; ikona má značku připojení, dokud je spojka připojená; v obou režimech okna vypadá indikace stejně. Běží-li Linux jen kvůli jinému projektu, řádek i detail ukazují „Linux běží, tento projekt ho zatím nepoužívá“, ne že je vypnutý. Po Odebrat okno u agenta s otevřeným spojením hned přestane ukazovat „Pracuje“ a ukáže „naposledy před …“, volání se starým tokenem to nezmění a první požadavek s novým povolením ano; dvě spojení agenta se stejným názvem jsou jeden údaj (`ui/R13`, `mcp/R22`).
 11. Do 5 sekund po stisku Zastavit práci (v okně i v menu ikony) neběží žádný příkaz, přenos ani Linux; volání agenta vrací `user_stopped` i po restartu appky, dokud uživatel nestiskne Pokračovat; povolení projektů zůstanou (`ui/R14`).
 12. Detail projektu bez gitu ukazuje upozornění na nechráněné soubory (`projects/R18`).
 13. V okně 800 × 600 test najde celé viditelné tlačítko Zastavit práci i obě tlačítka žádosti o projekt s dlouhým názvem; okno nejde zmenšit pod 800 × 600 (`ui/R15`).
+14. Potvrzovací dialog smazání má jen tlačítka akce a Zrušit; Esc i klik mimo dialog nic nesmažou; nevratné tlačítko má styl nevratné akce šablony a jen Zastavit práci je plně červené ve světlém i tmavém režimu (`ui/R14`, `projects/R17`).

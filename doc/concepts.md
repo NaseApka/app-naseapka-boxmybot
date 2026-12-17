@@ -1,13 +1,13 @@
-# MCP Buddy — pojmy a souvislosti
+# BoxMyBot — pojmy a souvislosti
 
 Tenhle dokument vysvětluje, **co appka dělá a jakými pojmy o tom mluvíme**.
 Není to návod k obsluze: rozhraní se časem mění, pojmy ne.
 
 ## K čemu appka je
 
-MCP Buddy dovolí agentovi (např. Claude nebo ChatGPT/Codex) pracovat se
+BoxMyBot dovolí agentovi (např. Claude nebo ChatGPT/Codex) pracovat se
 soubory v jedné složce počítače a spouštět příkazy v odděleném Linuxu.
-Agentovi stačí povolit jen MCP Buddy; přístup k celému počítači nepotřebuje.
+Agentovi stačí povolit jen BoxMyBot; přístup k celému počítači nepotřebuje.
 
 ## Pojmy
 
@@ -31,7 +31,14 @@ Agentovi stačí povolit jen MCP Buddy; přístup k celému počítači nepotře
   se smí jen programy, které na tomto počítači spustil přihlášený uživatel.
 - **Zpřístupněný server** — webový server spuštěný v Linuxu, který jde otevřít
   v prohlížeči na tomto počítači.
-- **Záloha projektu** — vazba projektu na soukromý repozitář na GitHubu.
+- **Záloha projektu** — vazba projektu na soukromý repozitář na GitHubu. Agent
+  do něj odesílá uložené stavy a verze. Smazat nebo přepsat historii nemůže.
+  Zálohu vypne jen uživatel a znovu ji zapne také jen on.
+- **Vynechaný soubor** — chráněný soubor, který přišel z GitHubu a appka ho do
+  složky nezapsala. Uživatel si ho v detailu projektu prohlédne a přidá sám.
+- **Záloha nastavení** — soukromý repozitář s nastavením appky a seznamem
+  projektů. Může v něm být víc záloh, například pro každý počítač jedna.
+  Každý počítač zálohuje do jedné z nich.
 - **Chráněný soubor** — soubor, podle kterého programy ve Windows samy
   spouštějí příkazy (nastavení agentů a editorů, konfigurace gitu). Agent ho
   smí jen číst.

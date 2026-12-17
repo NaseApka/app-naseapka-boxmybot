@@ -1,5 +1,6 @@
-//! Credential store of Windows (spec entities.md): the only place for
-//! tokens and secrets. Every item has a common prefix, so uninstalling finds
+//! Credential store of the system (spec entities.md): Credential Manager in
+//! Windows, the keyring of the desktop on Linux (spec ubuntu.md §Náhrady).
+//! The only place for tokens and secrets. Every item has a common prefix, so uninstalling finds
 //! all of them without the app's own files.
 
 use std::sync::Arc;
@@ -14,72 +15,113 @@ pub trait Vault: Send + Sync {
 }
 
 pub fn open() -> Result<Arc<dyn Vault>, String> {
-    #[cfg(windows)]
-    return Ok(Arc::new(system::CredentialManager::open()?));
-    #[cfg(not(windows))]
-    Err("the credential store is available only on Windows".to_owned())
+    #[cfg(any(windows, target_os = "linux"))]
+    return Ok(Arc::new(system::Credentials::open()?));
+    #[cfg(not(any(windows, target_os = "linux")))]
+    Err("no credential store for this system yet".to_owned())
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod system {
     use std::collections::HashMap;
 
     use keyring_core::{Entry, Error, api::CredentialStoreApi};
+    #[cfg(windows)]
     use windows_native_keyring_store::Store;
+    #[cfg(target_os = "linux")]
+    use zbus_secret_service_keyring_store::Store;
 
-    const PREFIX: &str = "naseapka-mcp-buddy/";
+    const PREFIX: &str = "boxmybot/";
 
-    pub struct CredentialManager(std::sync::Arc<Store>);
+    /// What the store says, in words of the user where he can help.
+    fn explain(e: Error) -> String {
+        #[cfg(target_os = "linux")]
+        if matches!(e, Error::PlatformFailure(_) | Error::NoStorageAccess(_)) {
+            return crate::i18n::tr_args("vault-keyring", &[("reason", e.to_string().into())]);
+        }
+        e.to_string()
+    }
 
-    impl CredentialManager {
+    /// Runs the call with the store. The library for the keyring blocks on
+    /// its own runtime, which panics on a thread of another one, also when
+    /// the store is dropped there: the store lives only on its own thread.
+    fn with_store<T: Send>(
+        call: impl FnOnce(&Store) -> Result<T, Error> + Send,
+    ) -> Result<T, Error> {
+        let run = || call(&*Store::new()?);
+        #[cfg(target_os = "linux")]
+        return std::thread::scope(|scope| {
+            scope
+                .spawn(run)
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+        });
+        #[cfg(windows)]
+        run()
+    }
+
+    pub struct Credentials;
+
+    impl Credentials {
         pub fn open() -> Result<Self, String> {
-            Store::new().map(Self).map_err(|e| e.to_string())
+            with_store(|_| Ok(Self)).map_err(explain)
         }
 
-        fn entry(&self, name: &str) -> Result<Entry, String> {
+        fn entry(store: &Store, name: &str) -> Result<Entry, Error> {
             let target = format!("{PREFIX}{name}");
             // Local: the items belong to this computer, not to a roaming profile.
-            let modifiers = HashMap::from([("target", target.as_str()), ("persistence", "Local")]);
-            self.0
-                .build("MCP Buddy", name, Some(&modifiers))
-                .map_err(|e| e.to_string())
+            #[cfg(windows)]
+            let (service, modifiers) = (
+                "BoxMyBot",
+                HashMap::from([("target", target.as_str()), ("persistence", "Local")]),
+            );
+            #[cfg(target_os = "linux")]
+            let (service, modifiers) = (PREFIX, HashMap::from([("label", target.as_str())]));
+            store.build(service, name, Some(&modifiers))
+        }
+
+        fn all(store: &Store) -> Result<Vec<Entry>, Error> {
+            #[cfg(windows)]
+            let pattern = format!("^{PREFIX}");
+            #[cfg(windows)]
+            let search = HashMap::from([("pattern", pattern.as_str())]);
+            #[cfg(target_os = "linux")]
+            let search = HashMap::from([("service", PREFIX)]);
+            store.search(&search)
         }
     }
 
-    impl super::Vault for CredentialManager {
+    impl super::Vault for Credentials {
         fn get(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
-            match self.entry(name)?.get_secret() {
+            match with_store(|s| Self::entry(s, name)?.get_secret()) {
                 Ok(value) => Ok(Some(value)),
                 Err(Error::NoEntry) => Ok(None),
-                Err(e) => Err(e.to_string()),
+                Err(e) => Err(explain(e)),
             }
         }
 
         fn set(&self, name: &str, value: &[u8]) -> Result<(), String> {
-            self.entry(name)?
-                .set_secret(value)
-                .map_err(|e| e.to_string())
+            with_store(|s| Self::entry(s, name)?.set_secret(value)).map_err(explain)
         }
 
         fn delete(&self, name: &str) -> Result<(), String> {
-            match self.entry(name)?.delete_credential() {
+            match with_store(|s| Self::entry(s, name)?.delete_credential()) {
                 Ok(()) | Err(Error::NoEntry) => Ok(()),
-                Err(e) => Err(e.to_string()),
+                Err(e) => Err(explain(e)),
             }
         }
 
         fn clear(&self) -> Result<(), String> {
-            let pattern = format!("^{PREFIX}");
-            let found = self
-                .0
-                .search(&HashMap::from([("pattern", pattern.as_str())]));
-            for entry in found.map_err(|e| e.to_string())? {
-                match entry.delete_credential() {
-                    Ok(()) | Err(Error::NoEntry) => {}
-                    Err(e) => return Err(e.to_string()),
+            with_store(|s| {
+                for entry in Self::all(s)? {
+                    match entry.delete_credential() {
+                        Ok(()) | Err(Error::NoEntry) => {}
+                        Err(e) => return Err(e),
+                    }
                 }
-            }
-            Ok(())
+                Ok(())
+            })
+            .map_err(explain)
         }
     }
 }
@@ -108,5 +150,32 @@ impl Vault for Memory {
     fn clear(&self) -> Result<(), String> {
         self.0.lock().unwrap().clear();
         Ok(())
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    /// Needs a running keyring, which the test container does not have:
+    /// `BOXMYBOT_KEYRING=1 dbus-run-session …` (doc/development.md).
+    #[tokio::test]
+    async fn keyring_keeps_replaces_and_clears() {
+        if std::env::var_os("BOXMYBOT_KEYRING").is_none() {
+            return;
+        }
+        let vault = open().unwrap();
+        vault.clear().unwrap();
+        assert_eq!(vault.get("a").unwrap(), None);
+        vault.set("a", b"one").unwrap();
+        vault.set("a", &[0, 255, 10]).unwrap();
+        vault.set("b", b"two").unwrap();
+        assert_eq!(vault.get("a").unwrap(), Some(vec![0, 255, 10]));
+        vault.delete("a").unwrap();
+        vault.delete("a").unwrap();
+        assert_eq!(vault.get("a").unwrap(), None);
+        assert_eq!(open().unwrap().get("b").unwrap(), Some(b"two".to_vec()));
+        vault.clear().unwrap();
+        assert_eq!(vault.get("b").unwrap(), None);
     }
 }

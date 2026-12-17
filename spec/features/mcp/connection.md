@@ -34,15 +34,26 @@ Oba záznamy Claude okno ukáže jako jeden řádek s posledním časem. Ostatn�
 Appka nikdy nezapisuje do nastavení agentů (`mcp/R2`); smí je přečíst, aby připravila úplný text. Návod pro každého agenta:
 
 **Claude Desktop (chat a záložka Code)**
-1. Uložit a otevřít `mcp-buddy.mcpb` (vytvoří se při kliknutí do Stažených souborů), v Claude potvrdit instalaci.
-2. Bezpečné nastavení: Zkopírovat, Otevřít soubor `%USERPROFILE%\.claude\settings.json`, nahradit celý obsah, uložit. Text zachovává dosavadní nastavení a přidává zákaz nástrojů `Bash` a `PowerShell` v `permissions.deny` a volby `blockReadsOutsideWorkingDirectories` a `blockWritesOutsideWorkingDirectories`. Návod uvádí nejnižší verzi Claude, která volby zná.
+
+Tlačítko „Uložit rozšíření“ uloží `boxmybot.mcpb` do Stažených souborů a ukáže ho označený ve správci souborů. Appka soubor neotevírá: Claude ve Windows příponu `.mcpb` neregistruje a systém by nabídl jiný program. Návod pod tlačítkem vede krok za krokem, s názvy přesně podle Claude: vlevo dole jméno účtu → Settings → Desktop app → Extensions → Advanced settings → Install extension → vybrat `boxmybot.mcpb` ve Stažených souborech → Preview → Install → potvrdit Install. Přetažení souboru na stránku Extensions návod uvede jako druhou možnost, až ho prototyp ověří. Postup je na všech systémech stejný, dokud prototyp na Macu a Ubuntu neukáže rozdíl.
+
+Text do `%USERPROFILE%\.claude\settings.json` appka nenabízí a soubor nečte; propojení dělá výhradně `.mcpb`.
 
 **ChatGPT/Codex**
-1. Jeden text pro `%USERPROFILE%\.codex\config.toml`, stejným postupem: propojení (`mcp_servers`, příkaz spojky, časový limit nástroje 240 s) i bezpečné nastavení (`[features] shell_tool = false`, vlastní profil `default_permissions` se čtením a zápisem jen ve složce projektu). Je-li v souboru `sandbox_mode`, který profil vyřazuje, text ho vynechá.
+
+Text pro `%USERPROFILE%\.codex\config.toml` jen k propojení: Zkopírovat, Otevřít soubor, nahradit celý obsah, uložit. Zachovává dosavadní volby a přidává tabulku `[mcp_servers.<jméno>]`: `command` s cestou ke spojce, `startup_timeout_sec = 30`, protože výchozích 10 s nemusí stačit, když spojka čeká na start jádra, a `tool_timeout_sec = 240`. Volby, které určují, co smí agent vlastní cestou (`sandbox_mode`, `default_permissions`, `[permissions.…]`, `[features]`), text nepřidává, nemění ani nevynechává (`mcp/R20`).
 
 Nejde-li existující soubor přečíst nebo je neplatný, appka nabídne jen vlastní část a řekne to. Text nastavení se neukládá na disk, jen do schránky.
 
-Návod dál srozumitelně říká: agent na začátku chatu požádá o projekt a uživatel mu ho v okně povolí nebo zamítne; povolení jde kdykoli odebrat (`mcp/R6`, `mcp/R22`); agent se může ptát na povolení nástrojů MCP Buddy a má se povolit; bez bezpečného nastavení umí agent číst soubory a spouštět příkazy i mimo appku a to appka nechrání; nastavení platí pro všechny projekty v daném agentovi; neomezuje jiná rozšíření a MCP servery; za následky vlastních rozhodnutí uživatele appka neručí (`constraints/R4`); agenta je potřeba restartovat. Propojit jde jednoho agenta nebo oba; oba pak pracují souběžně, každý přes svou spojku (`mcp/R3`, `mcp/R9`). Claude Code v terminálu nepokrývá.
+Návod dál srozumitelně říká: agent na začátku chatu požádá o projekt a uživatel mu ho v okně povolí nebo zamítne; povolení jde kdykoli odebrat (`mcp/R6`, `mcp/R22`); agent se může ptát na povolení nástrojů BoxMyBot a má se povolit; za následky vlastních rozhodnutí uživatele appka neručí (`constraints/R4`); agenta je potřeba restartovat. O práci mimo appku říká jedinou větu: „BoxMyBot hlídá jen to, co agent dělá přes něj. Co smí jinak, se nastavuje přímo v agentovi.“ Žádné nastavení k tomu nedoporučuje (`mcp/R20`). Propojit jde jednoho agenta nebo oba; oba pak pracují souběžně, každý přes svou spojku (`mcp/R3`, `mcp/R9`). Claude Code v terminálu nepokrývá.
+
+## Text do pokynů projektu (`mcp/R23`)
+
+Detail projektu (`ui.md`) nabízí v obou režimech okna rámeček „Text do pokynů projektu v Claude nebo ChatGPT (nepovinné)“ s textem a tlačítkem Zkopírovat:
+
+> V tomto projektu pracuj přes BoxMyBot, projekt <název projektu>.
+
+Název je aktuální název projektu v appce, tedy ten, který agent předá v `request_project`. Text jde jen do schránky. Appka nezjišťuje, zda ho uživatel použil, nic si k tomu neukládá, nepřipomíná ho a nezobrazuje kvůli němu dotaz ani varování. Text nic nevynucuje a povolení projektu nenahrazuje (`mcp/R6`).
 
 ## Ověření propojení (`mcp/R4`)
 
@@ -52,19 +63,20 @@ Po ohlášení agenta, kterého se návod týká (§Přehled agentů), okno bez 
 
 Prototyp na čisté instalaci obou agentů; do jeho výsledku jsou přesná znění nastavení předpoklad:
 
-- `.mcpb` se spojkou typu `binary` funguje v chatu i v záložce Code;
+- `.mcpb`: instalace přes nastavení Claude a spuštění spojky vyzkoušeny 15. 12. 2026 ve Windows (Claude Desktop 19.9903.1 z Microsoft Store). Zbývá přetažení na stránku Extensions, instalace na Macu a Ubuntu a volání nástroje v chatu i v záložce Code;
 - z jiného účtu Windows ani z AppContaineru emulátoru se k rouře připojit nejde;
-- Claude: zákaz nástrojů a obě volby platí v Claude Desktop i v záložce Code;
-- Codex: přesné klíče profilu a vypnutí příkazů podle aktuální dokumentace; ve Windows se čtení mimo projekt opravdu zakáže i v režimu sandboxu, který nevyžaduje správce;
-- výchozí stav obou agentů bez nastavení. Jsou-li příkazy vypnuté samy, výsledek se předá editorovi požadavků.
+- text do pokynů projektu: agent v novém chatu sám požádá o správný projekt a se soubory a příkazy pracuje přes appku, v Claude (chat i záložka Code) i v ChatGPT/Codexu (`mcp/R23`). Nestačí-li znění, nahlásit editorovi specifikace;
+- Codex: vyzkoušeno 15. 12. 2026 ve Windows (OpenAI.Codex 26.1209.5187): vložený text zachoval dosavadní volby a nástroj BoxMyBot odpověděl. Zbývá zjistit, zda `startup_timeout_sec` stačí při studeném startu jádra, a totéž na Macu a Ubuntu.
 
 ## Akceptační kritéria
 
 1. K rouře se nepřipojí proces z jiného účtu Windows ani z AppContaineru emulátoru a MCP nenaslouchá na žádném síťovém portu (`mcp/R5`).
 2. Balíček `.mcpb` ani text ke zkopírování neobsahuje žádný tajný údaj (`mcp/R18`).
 3. Soubory nastavení agentů appka nezmění (`mcp/R2`); připravený text zachová jejich dosavadní volby.
-4. S doporučeným nastavením agent vlastní cestou nespustí příkaz ani nepřečte soubor mimo složku projektu; ověřuje člověk u obou agentů (`mcp/R20`).
+4. Okno ani připravený text nenabízejí nastavení, které omezuje práci agenta mimo appku; u obou agentů je v návodu jediná věta podle §Návod v okně. V textu pro Codex jsou dosavadní `sandbox_mode`, `default_permissions`, `[permissions.…]` a `[features]` beze změny a chybějící nepřibudou (`mcp/R20`).
 5. Spojka starší verze se po aktualizaci jádra připojí znovu sama a volání projde; nepodporovaná dostane chybu s návodem. Ověřuje test se zprávami starší verze (`platform/R5`).
 6. V přehledu se objeví agent, který pošle `initialize`, i agent, který ho neposílá a uvádí údaje jen v požadavcích; chat a záložka Code jsou jeden řádek „Claude“ (`mcp/R4`).
 8. Claude i Codex propojené zároveň pracují souběžně ve dvou projektech a oba jsou v přehledu agentů (`mcp/R3`, `mcp/R9`).
 7. Aktualizace appky propojení nepřeruší natrvalo a nevyžaduje nové propojení; nejvýš je potřeba restartovat agenta (`platform/R5`).
+9. „Uložit rozšíření“ uloží soubor a ukáže ho označený ve správci souborů, nespustí jeho otevření; podle návodu pod tlačítkem člověk rozšíření v Claude nainstaluje (`mcp/R3`).
+10. Zkopírovaný text do pokynů obsahuje aktuální název projektu; nepoužije-li ho uživatel, appka se nechová jinak a nic nepřipomíná. S textem v pokynech projektu agent v novém chatu sám požádá o správný projekt a pracuje přes appku; ověřuje člověk u obou agentů (`mcp/R23`).

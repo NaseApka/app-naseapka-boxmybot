@@ -14,6 +14,7 @@ MIN_MEMORY_MB='@MIN_MEMORY_MB@'
 MIN_CPUS='@MIN_CPUS@'
 LINUX_DISTRO='@LINUX_DISTRO@'
 LINUX_MIN_VERSION='@LINUX_MIN_VERSION@'
+LINUX_VERIFIED_OS='@LINUX_VERIFIED_OS@'
 MACOS_MIN='@MACOS_MIN@'
 SWITCHES='@SWITCHES@'
 KEYS='@KEYS@'
@@ -62,11 +63,15 @@ case "$(uname -s)" in
         [ "$ARCH" = x86_64 ] || die "procesor $ARCH, pro Linux je jen verze pro x86-64"
         SYSTEM=linux
         SUFFIX=.tar.gz
+        os=$(. /etc/os-release 2>/dev/null && printf '%s %s' "${ID:-?}" "${VERSION_ID:-0}") || os="? 0"
         if [ -n "$LINUX_DISTRO" ]; then
-            os=$(. /etc/os-release 2>/dev/null && printf '%s %s' "${ID:-?}" "${VERSION_ID:-0}") || os="? 0"
             if [ "${os% *}" != "$LINUX_DISTRO" ] || ! at_least "${os#* }" "$LINUX_MIN_VERSION"; then
                 unmet "$LINUX_DISTRO $LINUX_MIN_VERSION nebo novější (tady je $os)"
             fi
+        fi
+        # Not a requirement: only a warning, never a question.
+        if [ -n "$LINUX_VERIFIED_OS" ] && [ "$os" != "$LINUX_VERIFIED_OS" ]; then
+            say "Upozornění: $APP je na Linuxu ověřená jen na $LINUX_VERIFIED_OS (tady je $os). Instalace pokračuje."
         fi
         # The system reports a little less memory than is installed.
         memory=$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)

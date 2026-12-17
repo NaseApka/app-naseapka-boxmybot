@@ -34,6 +34,26 @@ pub trait Backend {
         Vec::new()
     }
     fn decide_domain(&self, _decision: crate::domain_requests::Decision) {}
+    /// Projects whose agent asks for a backup (`github/R10`).
+    fn backup_requests(&self) -> Vec<std::path::PathBuf> {
+        Vec::new()
+    }
+    fn deny_backup(&self, _folder: std::path::PathBuf) {}
+    /// Změny a verze: read the status or carry out `op` (`github/R15`).
+    #[cfg(feature = "mcp")]
+    fn git_view(&self, _folder: std::path::PathBuf, _op: Option<crate::git_changes::Op>) {}
+    /// Záloha nastavení: write now (`backup/R6`).
+    fn settings_backup_now(&self) {}
+    /// The test page of the diagnostics was opened (`ui/R10`).
+    fn diagnostics_page_opened(&self) {}
+    /// Stáhnout projekty (`github/R6`) and its progress.
+    fn download(&self, _repositories: Vec<String>) {}
+    #[cfg(feature = "mcp")]
+    fn downloads(&self) -> Vec<crate::downloads::Progress> {
+        Vec::new()
+    }
+    /// Přidat a withheld file the user saw (`github/R11`).
+    fn add_withheld(&self, _folder: std::path::PathBuf, _path: String, _sha: String) {}
     /// Servers of projects published on this computer.
     fn published(&self) -> Vec<crate::ports::PublishedAddress> {
         Vec::new()
@@ -46,7 +66,57 @@ pub trait Backend {
         Vec::new()
     }
     fn decide_project(&self, _decision: crate::project_requests::Decision) {}
-    fn revoke_grant(&self, _grant_id: String) {}
+    /// Odebrat: all grants of the project for the agent.
+    fn revoke_grants(&self, _project_id: String, _agent: String) {}
+    /// Progress of Zkontrolovat, že vše funguje (`ui/R5`).
+    fn diagnostics(&self) -> crate::diagnostics::Report {
+        crate::diagnostics::Report::default()
+    }
+    fn run_diagnostics(&self) {}
+    /// Ends the running check with everything it started.
+    fn stop_diagnostics(&self) {}
+    fn init_git(&self, _folder: std::path::PathBuf) {}
+    /// Zapnout or Vypnout zálohu (`github/R3`, `github/R9`).
+    fn backup(&self, _folder: std::path::PathBuf, _on: bool, _existing: Option<String>) {}
+    /// Choice of the welcome screen (`ui/R11`).
+    fn account_choice(&self, _choice: crate::store::AccountChoice) {}
+    fn slow_linux_noted(&self) {}
+    fn stop_linux(&self) {}
+    /// A question asked from the icon; taken once.
+    fn take_confirm(&self) -> Option<crate::ipc::Confirm> {
+        None
+    }
+    /// Work on projects (`ui/R13`).
+    #[cfg(feature = "mcp")]
+    fn activity(&self) -> crate::activity::Snapshot {
+        Default::default()
+    }
+    /// Whether the welcome screen is passed; without the core nothing waits.
+    fn setup_finished(&self) -> bool {
+        true
+    }
+    #[cfg(feature = "mcp")]
+    fn change_remote(
+        &self,
+        _folder: std::path::PathBuf,
+        _change: crate::remote_service::RemoteChange,
+    ) {
+    }
+    #[cfg(feature = "mcp")]
+    fn template(&self, _action: crate::templates_ui::TemplateAction) {}
+    #[cfg(feature = "mcp")]
+    fn project_op(&self, _folder: std::path::PathBuf, _delete: bool) {}
+    /// Results of Vyzkoušet připojení by server.
+    #[cfg(feature = "mcp")]
+    fn remote_tests(&self) -> Vec<crate::remote_service::TestResult> {
+        Vec::new()
+    }
+    fn change_secret(
+        &self,
+        _folder: std::path::PathBuf,
+        _change: crate::project_secrets::SecretChange,
+    ) {
+    }
     /// Zastavit práci; without the core nothing runs that could be stopped.
     fn work_stopped(&self) -> bool {
         false
@@ -146,10 +216,19 @@ mod link {
         running: Running,
         requests: Vec<crate::domain_requests::View>,
         project_requests: Vec<crate::project_requests::View>,
+        backup_requests: Vec<std::path::PathBuf>,
+        #[cfg(feature = "mcp")]
+        downloads: Vec<crate::downloads::Progress>,
         published: Vec<crate::ports::PublishedAddress>,
         work_stopped: bool,
         linux_blocked: Option<crate::antivirus::Blocked>,
         missing: Vec<crate::missing::Missing>,
+        diagnostics: crate::diagnostics::Report,
+        #[cfg(feature = "mcp")]
+        remote_tests: Vec<crate::remote_service::TestResult>,
+        #[cfg(feature = "mcp")]
+        activity: crate::activity::Snapshot,
+        confirm: Option<crate::ipc::Confirm>,
     }
 
     /// Window side of the connection.
@@ -169,10 +248,19 @@ mod link {
                 running: Running::Yes,
                 requests: Vec::new(),
                 project_requests: Vec::new(),
+                backup_requests: Vec::new(),
+                #[cfg(feature = "mcp")]
+                downloads: Vec::new(),
                 published: Vec::new(),
                 work_stopped: false,
                 linux_blocked: None,
                 missing: Vec::new(),
+                diagnostics: crate::diagnostics::Report::default(),
+                #[cfg(feature = "mcp")]
+                remote_tests: Vec::new(),
+                #[cfg(feature = "mcp")]
+                activity: Default::default(),
+                confirm: None,
             }));
             let (s, ctx) = (shared.clone(), ctx.clone());
             std::thread::spawn(move || {
@@ -184,9 +272,23 @@ mod link {
                         Ok(Some(Message::Update(status))) => shared.update = status,
                         Ok(Some(Message::DomainRequests(requests))) => shared.requests = requests,
                         Ok(Some(Message::Published(list))) => shared.published = list,
+                        Ok(Some(Message::BackupRequests(list))) => shared.backup_requests = list,
+                        #[cfg(feature = "mcp")]
+                        Ok(Some(Message::Downloads(list))) => shared.downloads = list,
                         Ok(Some(Message::WorkStopped(stopped))) => shared.work_stopped = stopped,
                         Ok(Some(Message::LinuxBlocked(blocked))) => shared.linux_blocked = blocked,
                         Ok(Some(Message::Missing(list))) => shared.missing = list,
+                        Ok(Some(Message::Diagnostics(report))) => shared.diagnostics = report,
+                        Ok(Some(Message::Confirm(confirm))) => shared.confirm = Some(confirm),
+                        #[cfg(feature = "mcp")]
+                        Ok(Some(Message::Activity(snapshot))) => shared.activity = snapshot,
+                        #[cfg(feature = "mcp")]
+                        Ok(Some(Message::RemoteTested(result))) => {
+                            shared
+                                .remote_tests
+                                .retain(|r| r.server_id != result.server_id);
+                            shared.remote_tests.push(result);
+                        }
                         Ok(Some(Message::ProjectRequests(list))) => {
                             shared.project_requests = list;
                         }
@@ -267,6 +369,40 @@ mod link {
             self.send(&Message::DecideDomain(decision));
         }
 
+        fn backup_requests(&self) -> Vec<std::path::PathBuf> {
+            self.shared.lock().unwrap().backup_requests.clone()
+        }
+
+        fn deny_backup(&self, folder: std::path::PathBuf) {
+            self.send(&Message::DenyBackup { folder });
+        }
+
+        fn settings_backup_now(&self) {
+            self.send(&Message::SettingsBackupNow);
+        }
+
+        fn diagnostics_page_opened(&self) {
+            self.send(&Message::DiagnosticsPageOpened);
+        }
+
+        #[cfg(feature = "mcp")]
+        fn git_view(&self, folder: std::path::PathBuf, op: Option<crate::git_changes::Op>) {
+            self.send(&Message::GitView { folder, op });
+        }
+
+        fn download(&self, repositories: Vec<String>) {
+            self.send(&Message::Download(repositories));
+        }
+
+        #[cfg(feature = "mcp")]
+        fn downloads(&self) -> Vec<crate::downloads::Progress> {
+            self.shared.lock().unwrap().downloads.clone()
+        }
+
+        fn add_withheld(&self, folder: std::path::PathBuf, path: String, sha: String) {
+            self.send(&Message::AddWithheld { folder, path, sha });
+        }
+
         fn published(&self) -> Vec<crate::ports::PublishedAddress> {
             self.shared.lock().unwrap().published.clone()
         }
@@ -287,8 +423,16 @@ mod link {
             self.send(&Message::DecideProject(decision));
         }
 
-        fn revoke_grant(&self, grant_id: String) {
-            self.send(&Message::RevokeGrant { grant_id });
+        fn revoke_grants(&self, project_id: String, agent: String) {
+            self.send(&Message::RevokeGrants { project_id, agent });
+        }
+
+        fn change_secret(
+            &self,
+            folder: std::path::PathBuf,
+            change: crate::project_secrets::SecretChange,
+        ) {
+            self.send(&Message::ChangeSecret { folder, change });
         }
 
         fn work_stopped(&self) -> bool {
@@ -301,6 +445,86 @@ mod link {
 
         fn missing(&self) -> Vec<crate::missing::Missing> {
             self.shared.lock().unwrap().missing.clone()
+        }
+
+        fn diagnostics(&self) -> crate::diagnostics::Report {
+            self.shared.lock().unwrap().diagnostics.clone()
+        }
+
+        fn run_diagnostics(&self) {
+            self.send(&Message::RunDiagnostics);
+        }
+
+        fn stop_diagnostics(&self) {
+            self.send(&Message::StopDiagnostics);
+        }
+
+        fn init_git(&self, folder: std::path::PathBuf) {
+            self.send(&Message::InitGit { folder });
+        }
+
+        fn backup(&self, folder: std::path::PathBuf, on: bool, existing: Option<String>) {
+            self.send(&Message::Backup {
+                folder,
+                on,
+                existing,
+            });
+        }
+
+        fn slow_linux_noted(&self) {
+            self.send(&Message::SlowLinuxNoted);
+        }
+
+        fn account_choice(&self, choice: crate::store::AccountChoice) {
+            self.send(&Message::AccountChoice(choice));
+        }
+
+        fn stop_linux(&self) {
+            self.send(&Message::StopLinux);
+        }
+
+        fn take_confirm(&self) -> Option<crate::ipc::Confirm> {
+            self.shared.lock().unwrap().confirm.take()
+        }
+
+        fn setup_finished(&self) -> bool {
+            crate::store::setup_finished()
+        }
+
+        #[cfg(feature = "mcp")]
+        fn activity(&self) -> crate::activity::Snapshot {
+            self.shared.lock().unwrap().activity.clone()
+        }
+
+        #[cfg(feature = "mcp")]
+        fn change_remote(
+            &self,
+            folder: std::path::PathBuf,
+            change: crate::remote_service::RemoteChange,
+        ) {
+            if let crate::remote_service::RemoteChange::Test { server_id } = &change {
+                self.shared
+                    .lock()
+                    .unwrap()
+                    .remote_tests
+                    .retain(|r| &r.server_id != server_id);
+            }
+            self.send(&Message::ChangeRemote { folder, change });
+        }
+
+        #[cfg(feature = "mcp")]
+        fn project_op(&self, folder: std::path::PathBuf, delete: bool) {
+            self.send(&Message::ProjectOp { folder, delete });
+        }
+
+        #[cfg(feature = "mcp")]
+        fn template(&self, action: crate::templates_ui::TemplateAction) {
+            self.send(&Message::Template(action));
+        }
+
+        #[cfg(feature = "mcp")]
+        fn remote_tests(&self) -> Vec<crate::remote_service::TestResult> {
+            self.shared.lock().unwrap().remote_tests.clone()
         }
 
         fn resolve_missing(&self, choice: crate::missing::Resolve) {

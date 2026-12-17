@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::OnceCell;
 
+use crate::folder_watch::{self, Known, Watching};
 use crate::output::{BACKGROUND_LIMIT, BackgroundOutput, BackgroundRead, Masker};
 use crate::project_fs::ProjectFs;
 use crate::sftp;
@@ -27,6 +28,9 @@ const CONTROL_PORT: u8 = 1;
 const PROJECT_LIMIT: Duration = Duration::from_secs(60);
 /// The output of an ended command arrives within this time.
 const CONTROL_LIMIT: Duration = Duration::from_secs(10);
+/// How long a call waits for the end of its command. Ending takes 5 s at
+/// most, longer only when Linux is overloaded; agents give up after 240 s.
+const END_LIMIT: Duration = Duration::from_secs(15);
 /// Kept of each stream of a finished command.
 pub const STREAM_LIMIT: usize = 10_000_000;
 /// After the program ends, its children may still hold the output open.
@@ -72,10 +76,45 @@ struct Shared {
     on_start: std::sync::OnceLock<StartListener>,
     /// Users the app has projects for, and what to do after removing one.
     users: std::sync::OnceLock<Users>,
+    /// Packages the agent installed (`sandbox/R5`), installed again after
+    /// every start: a new image of Linux does not have them.
+    packages: std::sync::OnceLock<Packages>,
+    /// Git of a project: author and the backup (`github/R7`, `github/R8`).
+    git: std::sync::OnceLock<GitSource>,
+    work: crate::running_work::Work,
 }
+
+type GitSource = Box<dyn Fn(&Path) -> GitSetup + Send + Sync>;
+
+/// What `project-git` writes for one project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitSetup {
+    pub name: String,
+    pub email: String,
+    /// `<owner>/<name>` of the enabled backup.
+    pub repository: Option<String>,
+}
+
+impl GitSetup {
+    fn command(&self, user: &str) -> String {
+        let mut command = format!(
+            "/usr/lib/boxmybot/project-git {user} {} {}",
+            quoted(&self.name),
+            quoted(&self.email)
+        );
+        if let Some(repository) = &self.repository {
+            command.push(' ');
+            command.push_str(&quoted(repository));
+        }
+        command
+    }
+}
+
+type Packages = Box<dyn Fn() -> Result<std::collections::BTreeSet<String>, String> + Send + Sync>;
 
 struct Users {
     known: Box<dyn Fn() -> Result<std::collections::BTreeSet<String>, String> + Send + Sync>,
+    pending: Box<dyn Fn() -> Result<std::collections::BTreeSet<String>, String> + Send + Sync>,
     removed: Box<dyn Fn(&str) + Send + Sync>,
 }
 
@@ -118,6 +157,57 @@ async fn measure(shared: &Arc<Shared>, running: &Arc<Running>) {
     }
 }
 
+/// A tool of the image for the agent, from `tools.yaml` written by the build
+/// (`mcp/R16`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Tool {
+    pub command: String,
+    pub package: String,
+    pub version: String,
+    pub description: String,
+}
+
+/// Tools of the image in `image`; empty when the image has no list.
+pub fn tools(image: &Path) -> Vec<Tool> {
+    match crate::store::read_yaml::<Vec<Tool>>(&image.join("tools.yaml")) {
+        Ok(list) => list,
+        Err(e) => {
+            eprintln!("linux: {e}");
+            Vec::new()
+        }
+    }
+}
+
+/// The sentence of `instructions` about the tools (`mcp/R16`).
+pub fn tools_sentence(tools: &[Tool]) -> Option<String> {
+    if tools.is_empty() {
+        return None;
+    }
+    let list: Vec<String> = tools
+        .iter()
+        .map(|t| format!("{} ({})", t.command, t.description.trim_end_matches('.')))
+        .collect();
+    Some(format!(
+        "Linux has these tools: {}. Ask for another Alpine package with install_package.",
+        list.join("; ")
+    ))
+}
+
+/// Sets the clock of Linux to the computer's (features/sandbox/linux.md
+/// §Životní cyklus: time after sleep).
+async fn set_clock(running: &Running) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    if let Err(e) = running.control(&clock_command(now)).await {
+        eprintln!("linux: clock: {e}");
+    }
+}
+
+fn clock_command(seconds: u64) -> String {
+    format!("date -u -s @{seconds} >/dev/null")
+}
+
 /// How often users in Linux are compared with the projects (`projects/R17`).
 const RECONCILE: Duration = Duration::from_secs(60);
 
@@ -138,29 +228,82 @@ impl Linux {
         let _ = self.0.on_start.set(Box::new(listener));
     }
 
+    /// Packages to install after each start (`sandbox/R5`). Set once.
+    pub fn set_packages(
+        &self,
+        installed: impl Fn() -> Result<std::collections::BTreeSet<String>, String>
+        + Send
+        + Sync
+        + 'static,
+    ) {
+        let _ = self.0.packages.set(Box::new(installed));
+    }
+
     /// Lets Linux remove users and homes of projects the app does not know
     /// (`projects/R17`): right after a start and then every minute. `known`
-    /// are users of all projects with data; `removed` is told each removed
-    /// one. Set once.
+    /// are users of all projects with data, `pending` those still waiting for
+    /// the removal; `removed` is told each one that is not there any more.
+    /// Set once.
     pub fn set_users(
         &self,
         known: impl Fn() -> Result<std::collections::BTreeSet<String>, String> + Send + Sync + 'static,
+        pending: impl Fn() -> Result<std::collections::BTreeSet<String>, String> + Send + Sync + 'static,
         removed: impl Fn(&str) + Send + Sync + 'static,
     ) {
         let _ = self.0.users.set(Users {
             known: Box::new(known),
+            pending: Box::new(pending),
             removed: Box::new(removed),
         });
     }
 
+    /// Where the git configuration of a project comes from; written when
+    /// the project connects and by [`Linux::refresh_git`]. Set once.
+    pub fn set_git(&self, source: impl Fn(&Path) -> GitSetup + Send + Sync + 'static) {
+        let _ = self.0.git.set(Box::new(source));
+    }
+
+    /// Writes the git configuration of a connected project again, after
+    /// the account or the backup changed. Nothing when it is not connected:
+    /// connecting writes it.
+    pub async fn refresh_git(&self, folder: &Path) -> Result<(), String> {
+        let running = match &*lock(&self.0.phase) {
+            Phase::Running(running) => running.clone(),
+            _ => return Ok(()),
+        };
+        let slot = match lock(&running.projects).get(folder) {
+            Some(slot) if slot.link.get().is_some() => slot.clone(),
+            _ => return Ok(()),
+        };
+        let Some(source) = self.0.git.get() else {
+            return Ok(());
+        };
+        let wanted = source(folder);
+        running.control(&wanted.command(&slot.user)).await?;
+        *lock(&slot.git) = Some(wanted);
+        Ok(())
+    }
+
+    /// The folder of the emulator and the image.
+    pub fn image(&self) -> &Path {
+        &self.0.config.image
+    }
+
     pub fn new(config: Config) -> Self {
+        // A swap left by a crash (`sandbox/R12`).
+        vm_process::remove_swap(&config.data);
+        // Pushes go through the gate.
+        let work = config.gate.as_ref().map(|g| g.work().clone());
         Self(Arc::new(Shared {
+            work: work.unwrap_or_default(),
             config,
             phase: Mutex::new(Phase::Stopped),
             last_use: Mutex::new(Instant::now()),
             calls: AtomicUsize::new(0),
             on_start: std::sync::OnceLock::new(),
             users: std::sync::OnceLock::new(),
+            packages: std::sync::OnceLock::new(),
+            git: std::sync::OnceLock::new(),
         }))
     }
 
@@ -226,6 +369,21 @@ impl Linux {
         self.0.config.gate.clone()
     }
 
+    /// What agents do now and Zastavit práci interrupts (`ui/R14`).
+    pub fn work(&self) -> &crate::running_work::Work {
+        &self.0.work
+    }
+
+    /// For the window (`ui/R13`).
+    pub fn state(&self) -> crate::activity::LinuxState {
+        use crate::activity::LinuxState;
+        match *lock(&self.0.phase) {
+            Phase::Starting(_) => LinuxState::Starting,
+            Phase::Running(_) => LinuxState::Running,
+            _ => LinuxState::Stopped,
+        }
+    }
+
     pub fn is_on(&self) -> bool {
         matches!(*lock(&self.0.phase), Phase::Starting(_) | Phase::Running(_))
     }
@@ -287,7 +445,13 @@ async fn reconcile(shared: &Arc<Shared>, running: &Arc<Running>) {
     };
     let result = async {
         let known = (users.known)()?;
-        for user in call.project_users().await? {
+        let pending = (users.pending)()?;
+        let present = call.project_users().await?;
+        // Gone in another way, e.g. with a disk that was created again.
+        for user in pending.iter().filter(|u| !present.contains(u)) {
+            (users.removed)(user);
+        }
+        for user in present {
             if !known.contains(&user) {
                 call.remove_user(&user).await?;
                 eprintln!("linux: removed user {user} and its home, no project has it");
@@ -301,17 +465,44 @@ async fn reconcile(shared: &Arc<Shared>, running: &Arc<Running>) {
     }
 }
 
+/// Installs packages of the agent again; one that fails is tried at the
+/// next start (spec linux.md §Systémové balíčky).
+async fn reinstall(shared: &Arc<Shared>, running: &Arc<Running>) {
+    let Some(installed) = shared.packages.get() else {
+        return;
+    };
+    let names = match installed() {
+        Ok(names) => names,
+        Err(e) => return eprintln!("linux: installed packages: {e}"),
+    };
+    for name in names {
+        if check_package(&name).is_err() {
+            continue;
+        }
+        if let Err(e) = running
+            .control(&format!("apk add --no-cache -- {name}"))
+            .await
+        {
+            eprintln!("linux: package {name} not installed again: {e}");
+        }
+    }
+}
+
 /// Turns an idle Linux off and notices one that has ended.
 async fn watch(shared: Arc<Shared>, running: Arc<Running>) {
     let mut compared = Instant::now();
     reconcile(&shared, &running).await;
     let mut measured = Instant::now();
     measure(&shared, &running).await;
+    reinstall(&shared, &running).await;
+    set_clock(&running).await;
     loop {
         tokio::time::sleep(WATCH).await;
         if compared.elapsed() >= RECONCILE {
             compared = Instant::now();
             reconcile(&shared, &running).await;
+            // After the computer slept the clock of Linux lags behind.
+            set_clock(&running).await;
         }
         if measured.elapsed() >= MEASURE {
             measured = Instant::now();
@@ -348,6 +539,8 @@ async fn watch(shared: Arc<Shared>, running: Arc<Running>) {
 /// Gives the space Linux freed back to the computer (spec sandbox/R13).
 /// Meanwhile Linux is `Stopping`: agents hear that it starts.
 async fn compact(config: &Config) {
+    // Linux has ended: its swap goes (`sandbox/R12`).
+    vm_process::remove_swap(&config.data);
     let (folder, data) = (config.image.clone(), config.data.clone());
     let done = tokio::task::spawn_blocking(move || vm_process::compact(&folder, &data)).await;
     match done {
@@ -416,6 +609,19 @@ struct Slot {
     last_use: Mutex<Instant>,
     /// Set when `project-start` ran: whether it made the home now.
     home_made_now: Mutex<Option<bool>>,
+    /// Kills for lack of memory in the project seen so far.
+    oom_kills: Mutex<u64>,
+    /// The git configuration written last; written again when it changes,
+    /// e.g. after connecting GitHub (`github/R8`).
+    git: Mutex<Option<GitSetup>>,
+    /// Dropping it disconnects the folder, which is then not held open.
+    folder: Mutex<Option<Connected>>,
+}
+
+/// The folder of a project in Linux; dropping it lets the folder go.
+struct Connected {
+    _end: tokio::sync::oneshot::Sender<()>,
+    _watching: Option<Watching>,
 }
 
 /// Use of Linux by one call; Linux does not turn itself off meanwhile.
@@ -443,6 +649,17 @@ pub struct Project {
     pub fs: Arc<ProjectFs>,
 }
 
+impl Project {
+    /// The same project for another task.
+    pub fn clone_handle(&self) -> Self {
+        Self {
+            folder: self.folder.clone(),
+            user: self.user.clone(),
+            fs: self.fs.clone(),
+        }
+    }
+}
+
 pub struct Command {
     pub text: String,
     /// Names and values; a value is never a part of the command line.
@@ -465,6 +682,8 @@ pub struct Finished {
     pub exit_code: Option<u32>,
     pub timed_out: bool,
     pub took: Duration,
+    /// Linux killed it for lack of memory (`sandbox/R12`).
+    pub out_of_memory: bool,
 }
 
 struct Background {
@@ -497,13 +716,37 @@ pub struct Listed {
     pub runs_for: Duration,
 }
 
-fn quoted(text: &str) -> String {
+/// `[a-z0-9][a-z0-9+_.-]*`: an Alpine package, no option or address.
+pub fn check_package(name: &str) -> Result<(), String> {
+    let mut chars = name.chars();
+    let first = chars
+        .next()
+        .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
+    let rest = chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "+_.-".contains(c));
+    if first && rest && name.len() <= 100 {
+        Ok(())
+    } else {
+        Err(format!(
+            "\"{name}\" is not a name of an Alpine package: only a-z, 0-9 and + _ . -, starting with a letter or digit; no options or addresses"
+        ))
+    }
+}
+
+/// One word for the shell.
+pub fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
 impl Call {
     async fn control(&self, command: &str) -> Result<String, String> {
         self.running.control(command).await
+    }
+
+    /// Installs an Alpine package for all projects (`sandbox/R5`); the name
+    /// is checked, never an option or an address.
+    pub async fn install_package(&self, name: &str) -> Result<String, String> {
+        check_package(name)?;
+        self.control(&format!("apk add --no-cache -- {name}")).await
     }
 
     /// The slot of the project, with the port of the one unused for longest
@@ -555,21 +798,42 @@ impl Call {
                 link: OnceCell::new(),
                 last_use: Mutex::new(Instant::now()),
                 home_made_now: Mutex::new(None),
+                oom_kills: Mutex::new(0),
+                git: Mutex::new(None),
+                folder: Mutex::new(None),
             });
             projects.insert(project.folder.clone(), slot.clone());
             (old, slot)
         };
         let (old, slot) = old;
         if let Some(old) = old {
-            let stop = format!("/usr/lib/buddy/project-stop {} {}", old.port, old.user);
+            let stop = format!("/usr/lib/boxmybot/project-stop {} {}", old.port, old.user);
             self.control(&stop).await?;
         }
         Ok(slot)
     }
 
-    async fn link<'a>(&self, slot: &'a Slot, project: &Project) -> Result<&'a Link, String> {
+    /// Writes the git configuration of the project when it differs from
+    /// what was written.
+    async fn sync_git(&self, slot: &Slot, project: &Project) -> Result<(), String> {
+        let Some(source) = self.shared.git.get() else {
+            return Ok(());
+        };
+        let wanted = source(&project.folder);
+        if lock(&slot.git).as_ref() == Some(&wanted) {
+            return Ok(());
+        }
+        self.control(&wanted.command(&slot.user)).await?;
+        *lock(&slot.git) = Some(wanted);
+        Ok(())
+    }
+
+    async fn link<'a>(&self, slot: &'a Arc<Slot>, project: &Project) -> Result<&'a Link, String> {
         let open = async {
-            let start = format!("/usr/lib/buddy/project-start {} {}", slot.port, slot.user);
+            let start = format!(
+                "/usr/lib/boxmybot/project-start {} {}",
+                slot.port, slot.user
+            );
             let said = self.control(&start).await?;
             *lock(&slot.home_made_now) = Some(said.lines().any(|l| l == "created"));
             let machine = &self.running.machine;
@@ -577,7 +841,31 @@ impl Call {
                 .connect_forwarding(slot.port, &self.running.keys, &slot.user, PROJECT_LIMIT)
                 .await?;
             let stream = link.stream(MOUNT).await?;
-            tokio::spawn(sftp::serve(stream, project.fs.clone(), Arc::default()));
+            let (end, ended) = tokio::sync::oneshot::channel();
+            let fs = project.fs.clone();
+            let known = Arc::new(Known::new(fs.root()));
+            sftp::serve_until(stream, fs, Arc::default(), Some(ended), known.clone()).await;
+            let touched = Arc::downgrade(slot);
+            let watching = folder_watch::watch(known, move |command| {
+                let slot = touched.upgrade();
+                async move {
+                    let Some(slot) = slot else {
+                        return false;
+                    };
+                    match slot.link.get() {
+                        Some(link) => link.run(&command).await.is_ok(),
+                        // The folder is only being connected.
+                        None => true,
+                    }
+                }
+            })
+            .inspect_err(|e| {
+                eprintln!("linux: {} is not watched: {e}", project.folder.display());
+            });
+            *lock(&slot.folder) = Some(Connected {
+                _end: end,
+                _watching: watching.ok(),
+            });
             if let Some(gate) = &self.shared.config.gate {
                 start_gate(&link, gate.clone(), forwards, project.folder.clone()).await?;
             }
@@ -597,7 +885,7 @@ impl Call {
         if link.is_err() {
             // The next call starts over.
             let mut projects = lock(&self.running.projects);
-            projects.retain(|_, s| !std::ptr::eq(&**s, slot));
+            projects.retain(|_, s| !Arc::ptr_eq(s, slot));
         }
         link
     }
@@ -618,7 +906,7 @@ impl Call {
 
     /// Users of projects in Linux (`projects/R17`).
     pub async fn project_users(&self) -> Result<Vec<String>, String> {
-        let listed = self.control("/usr/lib/buddy/project-users").await?;
+        let listed = self.control("/usr/lib/boxmybot/project-users").await?;
         Ok(listed
             .lines()
             .map(str::to_owned)
@@ -634,9 +922,18 @@ impl Call {
         {
             return Err(format!("{user} is in use"));
         }
-        self.control(&format!("/usr/lib/buddy/project-remove {user}"))
+        self.control(&format!("/usr/lib/boxmybot/project-remove {user}"))
             .await
             .map(drop)
+    }
+
+    /// Folders whose user is logged in now.
+    pub fn logged_in(&self) -> Vec<PathBuf> {
+        lock(&self.running.projects)
+            .iter()
+            .filter(|(_, slot)| slot.link.get().is_some_and(|l| !l.is_closed()))
+            .map(|(folder, _)| folder.clone())
+            .collect()
     }
 
     /// Background commands still running: folder, command and how long.
@@ -654,8 +951,12 @@ impl Call {
         let slot = lock(&self.running.projects).remove(folder);
         lock(&self.running.background).retain(|_, c| c.folder != folder);
         if let Some(slot) = slot {
-            let stop = format!("/usr/lib/buddy/project-stop {} {}", slot.port, slot.user);
-            self.control(&stop).await?;
+            let stop = format!("/usr/lib/boxmybot/project-stop {} {}", slot.port, slot.user);
+            let stopped = self.control(&stop).await;
+            // Only now: files being written by the commands are complete.
+            // A call still running may hold the slot itself.
+            drop(lock(&slot.folder).take());
+            stopped?;
         }
         Ok(())
     }
@@ -673,6 +974,7 @@ impl Call {
     ) -> Result<russh::ChannelStream<russh::client::Msg>, String> {
         let slot = self.slot(project).await?;
         let link = self.link(&slot, project).await?;
+        self.sync_git(&slot, project).await?;
         link.tunnel(port).await.map_err(|e| self.broken(e))
     }
 
@@ -680,6 +982,7 @@ impl Call {
     pub async fn listening(&self, project: &Project, port: u16) -> Result<bool, String> {
         let slot = self.slot(project).await?;
         let link = self.link(&slot, project).await?;
+        self.sync_git(&slot, project).await?;
         let output = link
             .run("cat /proc/net/tcp /proc/net/tcp6 2>/dev/null")
             .await
@@ -703,6 +1006,7 @@ impl Call {
     ) -> Result<Finished, String> {
         let slot = self.slot(project).await?;
         let link = self.link(&slot, project).await?;
+        self.sync_git(&slot, project).await?;
         let id = self.id();
         let started = Instant::now();
         let mut stdout = Capture::new(&command.secrets);
@@ -711,7 +1015,7 @@ impl Call {
             Stream::Out => stdout.push(piece),
             Stream::Err => stderr.push(piece),
         };
-        let line = format!("/usr/lib/buddy/run {id} {}", quoted(&command.text));
+        let line = format!("/usr/lib/boxmybot/run {id} {}", quoted(&command.text));
         let mut timed_out = false;
         let exit_code = {
             let running = link.run_with(&line, &command.secrets, LAST_WORDS, &mut on_output);
@@ -732,13 +1036,33 @@ impl Call {
             }
         };
         let exit_code = exit_code.map_err(|e| self.broken(e))?;
+        // Killed by a signal: was it for lack of memory?
+        let out_of_memory =
+            !timed_out && matches!(exit_code, None | Some(137)) && self.new_oom_kills(&slot).await;
         Ok(Finished {
             stdout: stdout.finish(),
             stderr: stderr.finish(),
             exit_code,
             timed_out,
             took: started.elapsed(),
+            out_of_memory,
         })
+    }
+
+    /// Whether the kernel killed something for lack of memory since the last
+    /// look of this project; the command ended by a signal meanwhile.
+    async fn new_oom_kills(&self, slot: &Slot) -> bool {
+        // The whole of Linux: the memory controller is not delegated to
+        // projects, so their groups do not count kills.
+        let read = "awk '/^oom_kill /{print $2}' /proc/vmstat".to_owned();
+        let Ok(text) = self.control(&read).await else {
+            return false;
+        };
+        let now = text.trim().parse::<u64>().unwrap_or(0);
+        let mut seen = lock(&slot.oom_kills);
+        let new = now > *seen;
+        *seen = now;
+        new
     }
 
     fn broken(&self, reason: String) -> String {
@@ -750,12 +1074,21 @@ impl Call {
     }
 
     /// Ends a command with everything it has started.
+    ///
+    /// An overloaded Linux may need long for it: the call does not wait then
+    /// and the ending goes on by itself.
     async fn end(&self, user: &str, id: &str) -> Result<(), String> {
-        let stop = format!("/usr/lib/buddy/stop {user} {id}");
-        self.control(&stop)
-            .await
-            .map(|_| ())
-            .map_err(|e| self.broken(e))
+        let stop = format!("/usr/lib/boxmybot/stop {user} {id}");
+        let running = self.running.clone();
+        let ending = tokio::spawn(async move { running.control(&stop).await });
+        match tokio::time::timeout(END_LIMIT, ending).await {
+            Ok(Ok(ended)) => ended.map(drop).map_err(|e| self.broken(e)),
+            Ok(Err(e)) => Err(e.to_string()),
+            Err(_) => {
+                eprintln!("linux: command {id} is still being ended, Linux is overloaded");
+                Ok(())
+            }
+        }
     }
 
     /// Saves a whole output where the agent can read it; returns the path.
@@ -767,8 +1100,27 @@ impl Call {
     ) -> Result<String, String> {
         let slot = self.slot(project).await?;
         let link = self.link(&slot, project).await?;
+        self.sync_git(&slot, project).await?;
         let path = format!("~/tmp/output/{name}");
         let command = format!("mkdir -p ~/tmp/output && cat > {path}");
+        link.write(&command, bytes).await?;
+        Ok(path)
+    }
+
+    /// Writes `bytes` to `~/<folder>/<name>` of the project and returns the
+    /// path, e.g. a screenshot (`browser/R2`).
+    pub async fn save_home(
+        &self,
+        project: &Project,
+        folder: &str,
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<String, String> {
+        let slot = self.slot(project).await?;
+        let link = self.link(&slot, project).await?;
+        self.sync_git(&slot, project).await?;
+        let path = format!("~/{folder}/{name}");
+        let command = format!("mkdir -p ~/{folder} && cat > {path}");
         link.write(&command, bytes).await?;
         Ok(path)
     }
@@ -783,6 +1135,7 @@ impl Call {
     ) -> Result<Vec<u8>, String> {
         let slot = self.slot(project).await?;
         let link = self.link(&slot, project).await?;
+        self.sync_git(&slot, project).await?;
         let output = link
             .run(&format!("head -c {limit} -- ~/{}", quoted(path)))
             .await
@@ -798,6 +1151,7 @@ impl Call {
     pub async fn start(&self, project: &Project, command: Command) -> Result<String, String> {
         let slot = self.slot(project).await?;
         self.link(&slot, project).await?;
+        self.sync_git(&slot, project).await?;
         let id = self.id();
         let background = Arc::new(Background {
             folder: project.folder.clone(),
@@ -814,7 +1168,7 @@ impl Call {
             forget_oldest(&mut all, &project.folder);
             all.insert(id.clone(), background.clone());
         }
-        let line = format!("/usr/lib/buddy/run {id} {}", quoted(&command.text));
+        let line = format!("/usr/lib/boxmybot/run {id} {}", quoted(&command.text));
         tokio::spawn(async move {
             // The slot holds the port of the project while the command runs.
             let mut maskers = [masker(&command.secrets), masker(&command.secrets)];
@@ -956,7 +1310,7 @@ async fn start_gate(
             tokio::spawn(gate.clone().handle(folder.clone(), channel.into_stream()));
         }
     });
-    let stream = link.stream("exec /usr/lib/buddy/netgate 2>&1").await?;
+    let stream = link.stream("exec /usr/lib/boxmybot/netgate 2>&1").await?;
     let mut lines = tokio::io::BufReader::new(stream).lines();
     let ready = tokio::time::timeout(PROJECT_LIMIT, lines.next_line()).await;
     match ready {
@@ -1106,5 +1460,25 @@ mod tests {
         assert_eq!(all.len(), FINISHED_KEPT);
         assert!(all.contains_key("running") && all.contains_key("c24"));
         assert!(!all.contains_key("c5"));
+    }
+
+    #[test]
+    fn package_names_without_options_or_addresses() {
+        // sandbox/R5, linux.md criterion 4.
+        for ok in ["imagemagick", "py3-pip", "g++", "lib.x_1"] {
+            assert_eq!(check_package(ok), Ok(()), "{ok}");
+        }
+        for bad in [
+            "",
+            "-X",
+            "--allow-untrusted",
+            "http://evil/x.apk",
+            "a b",
+            "A",
+            "x;rm",
+            "/tmp/x",
+        ] {
+            assert!(check_package(bad).is_err(), "{bad}");
+        }
     }
 }

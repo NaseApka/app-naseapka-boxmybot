@@ -1,14 +1,21 @@
 //! Linux of the app with a real emulator (spec features/sandbox/commands.md
-//! §Akceptační kritéria). Needs `BUDDY_VM`, the folder made by
-//! `package/vm/build.sh` with `qemu/` next to it; without it nothing runs.
+//! §Akceptační kritéria). Needs `BOXMYBOT_VM`, the folder made by
+//! `scripts/test_vm.sh`; without it nothing runs.
 #![cfg(feature = "mcp")]
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use naseapka_mcp_buddy::linux::{Call, Command, Config, Linux, NotReady, Project};
-use naseapka_mcp_buddy::project_fs::ProjectFs;
+use boxmybot::linux::{Call, Command, Config, Linux, NotReady, Project};
+use boxmybot::project_fs::ProjectFs;
+
+/// The folder of `BOXMYBOT_VM`; the built app isolates its emulator.
+fn image() -> Option<PathBuf> {
+    #[cfg(unix)]
+    boxmybot::vm_process::LAUNCHER.get_or_init(|| env!("CARGO_BIN_EXE_boxmybot").into());
+    std::env::var_os("BOXMYBOT_VM").map(PathBuf::from)
+}
 
 fn command(text: &str) -> Command {
     Command {
@@ -53,8 +60,8 @@ async fn run(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn commands_in_projects() {
-    let Some(image) = std::env::var_os("BUDDY_VM").map(PathBuf::from) else {
-        eprintln!("BUDDY_VM is not set, nothing tested");
+    let Some(image) = image() else {
+        eprintln!("BOXMYBOT_VM is not set, nothing tested");
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -188,23 +195,23 @@ async fn commands_in_projects() {
 /// The way of an agent: messages of MCP, a shortened output read from a file.
 #[tokio::test(flavor = "multi_thread")]
 async fn agent_runs_a_command() {
-    use naseapka_mcp_buddy::tools::Tools;
+    use boxmybot::tools::Tools;
     use rmcp::ServiceExt;
     use serde_json::{Value, json};
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-    let Some(image) = std::env::var_os("BUDDY_VM").map(PathBuf::from) else {
+    let Some(image) = image() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("root");
     std::fs::create_dir_all(root.join("Můj web")).unwrap();
     // The user allowed the project (features/mcp/project-access.md).
-    let token = naseapka_mcp_buddy::store::change_state(&dir.path().join("state.yaml"), |s| {
+    let token = boxmybot::store::change_state(&dir.path().join("state.yaml"), |s| {
         s.grant(
             &root.join("Můj web"),
             "test",
-            naseapka_mcp_buddy::project_access::now(),
+            boxmybot::project_access::now(),
         )
     })
     .unwrap();
@@ -253,8 +260,11 @@ async fn agent_runs_a_command() {
             let result = ask(json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
                 "params": {"name": name, "arguments": arguments}}))
             .await;
-            assert_ne!(result["isError"], true, "{result}");
             let first = result["content"][0]["text"].as_str().unwrap().to_owned();
+            if first.starts_with("user_stopped") {
+                return (Value::Null, result);
+            }
+            assert_ne!(result["isError"], true, "{result}");
             if !first.contains("linux_starting") {
                 let about: Value = serde_json::from_str(&first).unwrap_or(Value::Null);
                 return (about, result);
@@ -282,7 +292,27 @@ async fn agent_runs_a_command() {
         tool("read_file", input).await.1["content"][0]["text"],
         "ahoj\n"
     );
+    // Zastavit práci ends a command in the foreground too (`ui/R14`).
+    let work = linux.work().clone();
+    let presses = tokio::spawn(async move {
+        while work.running().is_empty() {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let running = work.running();
+        work.stop_all();
+        (running, Instant::now())
+    });
+    let input = json!({"token": token, "command": "sleep 100"});
+    let (_, result) = tool("run_command", input).await;
+    let (running, pressed) = presses.await.unwrap();
+    assert!(pressed.elapsed() < Duration::from_secs(5));
+    assert_eq!(result["isError"], true, "{result}");
+    assert_eq!(running[0].command, "sleep 100");
+    assert_eq!(running[0].project, "Můj web");
+    let stopping = Instant::now();
     linux.stop(Duration::from_secs(4)).await;
+    eprintln!("stop: {:?}", stopping.elapsed());
     drop(tool);
     server.abort();
 }
@@ -307,9 +337,9 @@ async fn get(port: u16, path: &str) -> Option<String> {
 /// spec features/network/published-servers.md §Akceptační kritéria 2, 6, 7.
 #[tokio::test(flavor = "multi_thread")]
 async fn servers_are_published_on_this_computer() {
-    use naseapka_mcp_buddy::published::Published;
+    use boxmybot::published::Published;
 
-    let Some(image) = std::env::var_os("BUDDY_VM").map(PathBuf::from) else {
+    let Some(image) = image() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -397,10 +427,10 @@ async fn servers_are_published_on_this_computer() {
 /// §Akceptační kritéria 1, 5, 6, 11). Needs access to dl-cdn.alpinelinux.org.
 #[tokio::test(flavor = "multi_thread")]
 async fn projects_reach_only_allowed_addresses() {
-    use naseapka_mcp_buddy::domains::Reason;
-    use naseapka_mcp_buddy::gate::{Gate, World};
+    use boxmybot::domains::Reason;
+    use boxmybot::gate::{Gate, World};
 
-    let Some(image) = std::env::var_os("BUDDY_VM").map(PathBuf::from) else {
+    let Some(image) = image() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -440,7 +470,7 @@ async fn projects_reach_only_allowed_addresses() {
     assert!(begin.elapsed() < Duration::from_secs(3));
     let (out, _, _, _) = run(&call, &web, "curl -s http://example.com/", 60).await;
     assert!(
-        out.contains("MCP Buddy blocked access to example.com (port 80, protocol http)"),
+        out.contains("BoxMyBot blocked access to example.com (port 80, protocol http)"),
         "{out}"
     );
     let (_, _, code, _) = run(&call, &web, "curl -sS https://no-such-name.invalid/", 60).await;
@@ -467,8 +497,8 @@ async fn projects_reach_only_allowed_addresses() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn homes_follow_the_projects() {
-    let Some(image) = std::env::var_os("BUDDY_VM").map(PathBuf::from) else {
-        eprintln!("BUDDY_VM is not set, nothing tested");
+    let Some(image) = image() else {
+        eprintln!("BOXMYBOT_VM is not set, nothing tested");
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -482,6 +512,7 @@ async fn homes_follow_the_projects() {
     let told = removed.clone();
     linux.set_users(
         || Ok(["web".to_owned()].into()),
+        || Ok(["gone".to_owned()].into()),
         move |user| told.lock().unwrap().push(user.to_owned()),
     );
     let call = ready(&linux).await;
@@ -505,8 +536,10 @@ async fn homes_follow_the_projects() {
     // A user the app has no project for goes with its home (projects/R17).
     run(&call, &ghost, "echo data > ~/keep", 60).await;
     call.end_project(&ghost.folder).await.unwrap();
+    removed.lock().unwrap().clear();
     call.compare_users().await;
-    assert_eq!(*removed.lock().unwrap(), ["ghost"]);
+    // "gone" waited for the removal, but is not in Linux any more.
+    assert_eq!(*removed.lock().unwrap(), ["gone", "ghost"]);
     assert_eq!(call.project_users().await.unwrap(), ["web"]);
     let (_, _, code, _) = run(&call, &ghost, "test -e ~/keep", 60).await;
     assert_eq!(code, Some(1));
@@ -519,4 +552,445 @@ async fn homes_follow_the_projects() {
     let (out, _, _, _) = run(&call, &web, "ls ~/tmp; ls ~", 60).await;
     assert_eq!(out, "project\ntmp\n");
     assert_eq!(call.take_home_made(&web.folder), Some(false));
+}
+
+/// Git of a project in Linux: the author and the redirect of the backup are
+/// written by root and the agent cannot change them (spec
+/// features/github/backup.md §Cesta k GitHubu, §Autor; criteria 3, 11).
+#[tokio::test(flavor = "multi_thread")]
+async fn git_of_projects_is_set_by_the_app() {
+    use boxmybot::linux::GitSetup;
+    let Some(image) = image() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("web");
+    std::fs::create_dir(&folder).unwrap();
+    let fs = Arc::new(ProjectFs::open(&folder).unwrap());
+    fs.init_git_with(Some("https://github.com/jan/web.git"))
+        .unwrap();
+    let linux = Linux::new(Config {
+        image,
+        data: dir.path().join("data"),
+        memory_mb: Box::new(|| Ok(512)),
+        gate: None,
+    });
+    let setup = Arc::new(std::sync::Mutex::new(GitSetup {
+        name: "Jan O'Neil".into(),
+        email: "7+jan@users.noreply.github.com".into(),
+        repository: Some("jan/web".into()),
+    }));
+    let current = setup.clone();
+    linux.set_git(move |_| current.lock().unwrap().clone());
+    let call = ready(&linux).await;
+    let project = Project {
+        folder: folder.clone(),
+        user: "p-git".into(),
+        fs,
+    };
+    let (out, err, code, _) = run(
+        &call,
+        &project,
+        "cd ~/project && git config user.name && git config user.email \
+         && git ls-remote --get-url origin && git config core.fileMode",
+        60,
+    )
+    .await;
+    assert_eq!(code, Some(0), "{err}");
+    assert_eq!(
+        out,
+        "Jan O'Neil\n7+jan@users.noreply.github.com\nhttp://git.boxmybot.internal/backup.git\nfalse\n"
+    );
+    let (_, _, code, _) = run(
+        &call,
+        &project,
+        "echo x >> /etc/boxmybot/users/p-git.gitconfig || echo x >> /etc/gitconfig",
+        30,
+    )
+    .await;
+    assert_ne!(code, Some(0), "read-only for the agent");
+    let (out, _, _, _) = run(
+        &call,
+        &project,
+        "cd ~/tmp && git init -q other && cd other && git config user.email",
+        30,
+    )
+    .await;
+    assert_eq!(
+        out, "7+jan@users.noreply.github.com\n",
+        "repositories in the home"
+    );
+    // Turned off: no redirect, the author stays; the next command sees it.
+    setup.lock().unwrap().repository = None;
+    let (out, _, _, _) = run(
+        &call,
+        &project,
+        "cd ~/project && git ls-remote --get-url origin",
+        30,
+    )
+    .await;
+    assert_eq!(out, "https://github.com/jan/web.git\n");
+}
+
+/// The image has every tool of its `tools.yaml`, an encrypted swap, the
+/// clock of the computer, and a command killed for lack of memory says so
+/// (spec features/sandbox/linux.md, mcp/R16, sandbox/R12).
+#[tokio::test(flavor = "multi_thread")]
+async fn image_tools_swap_clock_and_memory() {
+    let Some(image) = image() else {
+        return;
+    };
+    let tools = boxmybot::linux::tools(&image);
+    assert!(
+        tools.iter().any(|t| t.command == "magick"),
+        "tools.yaml of the image: {tools:?}"
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("p");
+    std::fs::create_dir(&folder).unwrap();
+    let linux = Linux::new(Config {
+        image,
+        data: dir.path().join("data"),
+        memory_mb: Box::new(|| Ok(512)),
+        gate: None,
+    });
+    let call = ready(&linux).await;
+    let project = Project {
+        folder: folder.clone(),
+        user: "p-tools".into(),
+        fs: Arc::new(ProjectFs::open(&folder).unwrap()),
+    };
+    for tool in &tools {
+        let (_, err, code, _) =
+            run(&call, &project, &format!("command -v {}", tool.command), 30).await;
+        assert_eq!(code, Some(0), "{}: {err}", tool.command);
+    }
+    // ImageMagick reads and writes the promised formats.
+    let (out, err, code, _) = run(
+        &call,
+        &project,
+        "cd ~/tmp && magick -size 8x8 xc:red a.png && magick a.png -rotate 90 a.jpg \
+         && magick a.jpg -resize 4x4 a.webp && magick identify -format '%m ' a.png a.jpg a.webp \
+         && magick -list format | grep -E '^ *HEIC +HEIC +r'",
+        60,
+    )
+    .await;
+
+    assert_eq!(code, Some(0), "{err}");
+    assert!(out.starts_with("PNG JPEG WEBP "), "{out}");
+    assert!(out.contains("HEIC"), "photos of a phone can be read: {out}");
+    assert!(dir.path().join("data/swap.qcow2").exists());
+    let (out, _, _, _) = run(&call, &project, "cat /proc/swaps", 30).await;
+    assert!(out.contains("/dev/dm-"), "encrypted swap: {out}");
+    let (out, _, _, _) = run(&call, &project, "date +%s", 30).await;
+    let host = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let linux_now: u64 = out.trim().parse().unwrap();
+    assert!(host.abs_diff(linux_now) < 30, "clock {linux_now} vs {host}");
+    // Linux must not stand still when memory runs out.
+    let (out, _, _, _) = run(&call, &project, "cat /sys/kernel/mm/lru_gen/min_ttl_ms", 30).await;
+    assert_eq!(out, "1000\n");
+    // More memory than Linux has, in one piece.
+    let eat = Command {
+        text: "python3 -c $'l = []\nwhile True: l.append(bytearray(64 * 1024 ** 2))'".into(),
+        secrets: Vec::new(),
+    };
+    let done = call
+        .run(
+            &project,
+            &eat,
+            Duration::from_secs(300),
+            std::future::pending(),
+        )
+        .await
+        .unwrap();
+    assert!(done.out_of_memory, "{done:?}");
+    drop(call);
+    linux.stop(Duration::from_secs(20)).await;
+    assert!(!dir.path().join("data/swap.qcow2").exists(), "swap goes");
+}
+
+/// The built-in browser sees a server of the project in Linux and nothing
+/// of other projects (spec features/browser/page.md, criteria 1 and 5).
+#[tokio::test(flavor = "multi_thread")]
+async fn built_in_browser_sees_the_server_of_the_project() {
+    let (Some(image), Some(_)) = (image(), std::env::var_os("BOXMYBOT_CHROMIUM")) else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let linux = Linux::new(Config {
+        image,
+        data: dir.path().join("data"),
+        memory_mb: Box::new(|| Ok(512)),
+        gate: None,
+    });
+    let call = ready(&linux).await;
+    let project = |name: &str| {
+        let folder = dir.path().join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        Project {
+            folder: folder.clone(),
+            user: format!("p-{name}"),
+            fs: Arc::new(ProjectFs::open(&folder).unwrap()),
+        }
+    };
+    let (web, other) = (project("web"), project("other"));
+    std::fs::write(
+        web.folder.join("index.html"),
+        "<title>x</title><script>document.title = 'from script'</script>",
+    )
+    .unwrap();
+    let serve = Command {
+        text: "python3 -m http.server 8000 --bind 127.0.0.1 --directory ~/project".into(),
+        secrets: Vec::new(),
+    };
+    call.start(&web, serve).await.unwrap();
+    while !call.listening(&web, 8000).await.unwrap() {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    let viewport = boxmybot::browser::Viewport::of(None, None, None).unwrap();
+    let (report, shot) =
+        boxmybot::browser::visit_project(&linux, &web, None, 8000, "/", viewport, Some(false))
+            .await
+            .unwrap();
+    assert_eq!(report.title, "from script", "{report:?}");
+    assert!(shot.unwrap().png.len() > 100);
+    // The same port in another project has no server.
+    let (report, _) =
+        boxmybot::browser::visit_project(&linux, &other, None, 8000, "/", viewport, None)
+            .await
+            .unwrap();
+    assert_ne!(report.title, "from script", "{report:?}");
+}
+
+/// Nothing stays of the test project of the diagnostics, its home in Linux
+/// neither (spec features/app/diagnostics.md, criterion 3).
+#[tokio::test(flavor = "multi_thread")]
+async fn diagnostics_leave_no_project_and_no_home() {
+    use boxmybot::diagnostics::{Probe, Step};
+    use boxmybot::{diagnostics_run::Real, published::Published, store::State};
+
+    let Some(image) = image() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let linux = Linux::new(Config {
+        image,
+        data: dir.path().join("data"),
+        memory_mb: Box::new(|| Ok(512)),
+        gate: None,
+    });
+    let call = ready(&linux).await;
+    let state = dir.path().join("state.yaml");
+    let real = Real::new(
+        linux.clone(),
+        Published::new(linux.clone(), state.clone()),
+        state.clone(),
+        dir.path().join("projects.yaml"),
+        dir.path(),
+        Box::new(|_| {}),
+        Duration::from_secs(1),
+    )
+    .unwrap();
+    for step in [Step::Files, Step::Command] {
+        assert!(real.step(step).await.is_ok(), "{step:?}");
+    }
+    // Without Chromium this step fails after its server has started.
+    let web = real.step(Step::WebServer).await;
+    assert!(web.is_ok() || std::env::var_os("BOXMYBOT_CHROMIUM").is_none());
+    assert!(real.folder.exists());
+    assert_eq!(call.project_users().await.unwrap().len(), 1);
+    real.clean_up().await;
+    assert!(!real.folder.exists());
+    // Windows does not delete a folder the core still holds open.
+    let held = || {
+        std::fs::read_dir("/proc/self/fd")
+            .unwrap()
+            .filter_map(|fd| std::fs::read_link(fd.ok()?.path()).ok())
+            .filter(|target| target.to_string_lossy().contains("diagnostics-project"))
+            .count()
+    };
+    let started = Instant::now();
+    while held() > 0 && started.elapsed() < Duration::from_secs(2) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(held(), 0, "the folder is still open");
+    assert_eq!(call.project_users().await.unwrap(), [] as [String; 0]);
+    let state = State::load(&state).unwrap();
+    assert!(state.pending_home_removals.is_empty(), "{state:?}");
+    assert!(state.projects.is_empty(), "{state:?}");
+    drop(call);
+    linux.stop(Duration::from_secs(20)).await;
+}
+
+/// Changes run in Linux with few starts of a command, each takes long
+/// (spec features/github/changes.md).
+#[tokio::test(flavor = "multi_thread")]
+async fn changes_are_read_together() {
+    use boxmybot::{git_changes::Changes, tools::LinuxGit};
+
+    let Some(image) = image() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let linux = Linux::new(Config {
+        image,
+        data: dir.path().join("data"),
+        memory_mb: Box::new(|| Ok(512)),
+        gate: None,
+    });
+    let call = ready(&linux).await;
+    let folder = dir.path().join("web");
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = Project {
+        fs: Arc::new(ProjectFs::open(&folder).unwrap()),
+        user: "web".to_owned(),
+        folder: folder.clone(),
+    };
+    project.fs.init_git().unwrap();
+    let (_, err, code, _) = run(&call, &project, "git --version", 60).await;
+    assert_eq!(code, Some(0), "{err}");
+    let git = LinuxGit {
+        call: &call,
+        project: &project,
+    };
+    let changes = Changes::new(&git, "2026-12-15".into(), "1000".into());
+    let started = Instant::now();
+    changes.start_change("Úprava nadpisu").await.unwrap();
+    let config = std::fs::read_to_string(folder.join(".git/config")).unwrap();
+    assert!(config.contains("description = \"Úprava nadpisu\""));
+    eprintln!("start_change: {:?}", started.elapsed());
+    std::fs::write(folder.join("a b.txt"), "x").unwrap();
+    changes.save_state("Uloženo", None).await.unwrap();
+    changes.accept_change().await.unwrap();
+    changes.create_version().await.unwrap();
+    eprintln!("whole cycle: {:?}", started.elapsed());
+    let one = Instant::now();
+    let overview = changes.overview().await.unwrap();
+    eprintln!("overview: {:?}", one.elapsed());
+    assert_eq!(overview.status.last_version.as_deref(), Some("v1"));
+    assert_eq!(overview.status.unsaved_files, 0);
+    assert_eq!(overview.versions.len(), 1);
+    // The content of a version comes from git as bytes (`remote/R1`).
+    let big: Vec<u8> = (0..9_000_000u32).map(|i| (i * 7 % 251) as u8).collect();
+    std::fs::write(folder.join("big.bin"), &big).unwrap();
+    changes
+        .save_state("Velký", Some("Velký soubor"))
+        .await
+        .unwrap();
+    changes.accept_change().await.unwrap();
+    changes.create_version().await.unwrap();
+    std::fs::write(folder.join("a b.txt"), "y").unwrap();
+    let version = boxmybot::version_files::VersionFiles::load(&git, "v2")
+        .await
+        .unwrap();
+    let names: Vec<String> = version.files.keys().cloned().collect();
+    assert_eq!(names, [".gitignore", "a b.txt", "big.bin"]);
+    let mut read = Vec::new();
+    for batch in version.batches(&names) {
+        read.extend(version.read(&batch).await.unwrap());
+    }
+    assert!(read[1] == b"x" && read[2] == big);
+    // Git has the time zone of the computer.
+    let here = std::process::Command::new("date").arg("+%z").output();
+    let offset = String::from_utf8(here.unwrap().stdout).unwrap();
+    let (shown, ..) = run(&call, &project, "git log -1 --format=%ci", 60).await;
+    assert!(shown.trim().ends_with(offset.trim()), "{shown} {offset}");
+    drop(call);
+    linux.stop(Duration::from_secs(20)).await;
+}
+
+/// Spec ubuntu.md criteria 1 and 4: the emulator is restricted and does not
+/// outlive the process that started it.
+#[cfg(target_os = "linux")]
+#[test]
+fn emulator_is_isolated_and_ends_with_the_app() {
+    use boxmybot::vm_isolation;
+    let Some(image) = image() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let (data, sockets) = (dir.path().join("data"), dir.path().join("sockets"));
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::create_dir_all(&sockets).unwrap();
+    std::fs::copy(image.join("empty-data.qcow2"), data.join("data.qcow2")).unwrap();
+    let launcher = std::path::Path::new(env!("CARGO_BIN_EXE_boxmybot"));
+    let outside = dir.path().join("outside");
+    std::fs::write(&outside, "x").unwrap();
+
+    let start = |args: &[&str]| {
+        let mut command = vm_isolation::command(launcher, &image, &data, &sockets);
+        command.args(args).output().unwrap()
+    };
+    // A missing file of the list stops the start.
+    let out = start(&["--version"]);
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(!out.status.success() && said.contains("host_key"), "{said}");
+    for key in ["host_key", "client_key"] {
+        std::fs::write(data.join(key), "x").unwrap();
+    }
+    let out = start(&["--version"]);
+    assert!(out.status.success(), "{out:?}");
+
+    // What the emulator is asked to do outside is refused.
+    let base = ["-nodefaults", "-display", "none", "-S", "-M", "none"];
+    let drive = format!("file={},format=raw,if=none", outside.display());
+    let local = dir.path().join("service");
+    let _service = std::os::unix::net::UnixListener::bind(&local).unwrap();
+    let client = format!("socket,id=a,path={}", local.display());
+    let elsewhere = format!(
+        "socket,id=a,server=on,wait=off,path={}",
+        dir.path().join("s").display()
+    );
+    for extra in [
+        ["-drive", drive.as_str()],
+        ["-chardev", client.as_str()],
+        ["-chardev", elsewhere.as_str()],
+        [
+            "-chardev",
+            "socket,id=a,host=127.0.0.1,port=0,server=on,wait=off",
+        ],
+        ["-chardev", "udp,id=a,host=127.0.0.1,port=9"],
+    ] {
+        let out = start(&[&base[..], &extra[..]].concat());
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(!out.status.success(), "{extra:?}");
+        // UDP fails already when the address is looked up, without a socket.
+        let refused = [
+            "ermission denied",
+            "not permitted",
+            "address resolution failed",
+        ];
+        assert!(
+            refused.iter().any(|r| said.contains(r)),
+            "{extra:?}: {said}"
+        );
+    }
+
+    // A shell stands for the app: killed, it takes the emulator with it.
+    let script = format!(
+        "\"{}\" {} $$ \"{}\" \"{}\" \"{}\" {} & echo $!; wait",
+        launcher.display(),
+        vm_isolation::SWITCH,
+        image.display(),
+        data.display(),
+        sockets.display(),
+        base.join(" "),
+    );
+    let mut app = std::process::Command::new("sh")
+        .args(["-c", &script])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    let mut output = std::io::BufReader::new(app.stdout.take().unwrap());
+    std::io::BufRead::read_line(&mut output, &mut line).unwrap();
+    let pid: u32 = line.trim().parse().unwrap();
+    std::thread::sleep(Duration::from_secs(2));
+    vm_isolation::is_isolated(pid).unwrap();
+    app.kill().unwrap();
+    app.wait().unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    let state = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+    assert!(state.is_empty() || state.contains(") Z "), "{state}");
 }

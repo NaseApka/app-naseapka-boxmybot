@@ -1,4 +1,4 @@
-//! Documentation for the training, `doc/mcp-buddy/` (spec
+//! Documentation for the training, `doc/boxmybot/` (spec
 //! features/app/documentation.md). Tools are compared in `src/tools.rs`.
 
 use std::collections::BTreeSet;
@@ -14,7 +14,7 @@ const FILES: &[&str] = &[
 ];
 
 fn folder() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("doc/mcp-buddy")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("doc/boxmybot")
 }
 
 fn read(name: &str) -> String {
@@ -51,7 +51,7 @@ fn version_is_the_version_of_the_app() {
     let line = format!("Verze appky: {}", env!("CARGO_PKG_VERSION"));
     assert!(read("README.md").lines().any(|l| l == line), "{line}");
     let installer = read("installation.md");
-    let name = format!("buddy-{}-x86_64", env!("CARGO_PKG_VERSION"));
+    let name = format!("boxmybot-{}-x86_64", env!("CARGO_PKG_VERSION"));
     assert!(installer.contains(&name), "{name}");
 }
 

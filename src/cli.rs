@@ -30,11 +30,16 @@ pub enum Action {
     /// Uninstall from the window on Linux and macOS: stop the app, clean up,
     /// remove the program and, when chosen, the data.
     Uninstall { delete_data: bool },
+    /// Diagnostics in the console (spec features/app/diagnostics.md).
+    Test,
     /// Unknown argument: print the message and exit with an error.
     Error(String),
 }
 
-/// `--background` and `--window` exist only with the icon on Windows
+/// First start after an installation for a separate account (`ui/R11`).
+pub const SEPARATE_ACCOUNT: &str = "--separate-account";
+
+/// `--background` and `--window` exist only with the core process
 /// (SPEC.md §Běh na pozadí s ikonou).
 const HAS_BACKGROUND: bool = cfg!(core_process);
 
@@ -58,6 +63,7 @@ where
             "--background" => action = Action::Background,
             "--window" => action = Action::Window,
             "--quit" => action = Action::Quit,
+            "--test" if HAS_BACKGROUND => action = Action::Test,
             "--register" if cfg!(target_os = "linux") => action = Action::Register,
             "--after-update" => action = Action::AfterUpdate,
             "--uninstall" if cfg!(unix) => action = Action::Uninstall { delete_data: false },
@@ -105,6 +111,19 @@ mod tests {
     #[test]
     fn no_args_runs() {
         assert_eq!(parse(Vec::<String>::new()), Action::Run);
+    }
+
+    #[test]
+    fn test_flag_runs_diagnostics() {
+        let expected = if HAS_BACKGROUND {
+            Action::Test
+        } else {
+            Action::Error(String::new())
+        };
+        match (parse(["--test"]), expected) {
+            (Action::Error(_), Action::Error(_)) => {}
+            (got, expected) => assert_eq!(got, expected),
+        }
     }
 
     #[test]

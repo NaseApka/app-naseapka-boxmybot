@@ -83,8 +83,9 @@ impl ProjectRequests {
     }
 
     fn tell(&self) {
-        let open = self.open();
+        // Read under the lock of the listener: the last call tells the newest.
         if let Some(listener) = &*self.listener.lock().unwrap_or_else(|e| e.into_inner()) {
+            let open = self.open();
             listener(open);
         }
     }
@@ -263,8 +264,8 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         let id = requests.open()[0].id;
-        assert!(requests.decide(id, Some("mbp_x".into())));
-        assert_eq!(waiting.join().unwrap(), Answer::Granted("mbp_x".into()));
+        assert!(requests.decide(id, Some("bmb_x".into())));
+        assert_eq!(waiting.join().unwrap(), Answer::Granted("bmb_x".into()));
         assert!(requests.open().is_empty());
     }
 
@@ -275,10 +276,10 @@ mod tests {
         let Answer::Pending(id) = requests.ask("c", &folder(), false, None, "", wait) else {
             panic!()
         };
-        requests.decide(id, Some("mbp_y".into()));
+        requests.decide(id, Some("bmb_y".into()));
         assert_eq!(
             requests.ask("c", &folder(), false, None, "", wait),
-            Answer::Granted("mbp_y".into())
+            Answer::Granted("bmb_y".into())
         );
     }
 

@@ -37,10 +37,27 @@ pub struct Host {
     handle: Handle,
     start_session: Session,
     stop: watch::Sender<bool>,
+    /// Whether the welcome screen is passed (`ui/R11`).
+    setup_finished: fn() -> bool,
+    /// Open connections of connectors (`ui/R6`, `ui/R13`).
+    connected: std::sync::Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Host {
+    /// Without the welcome screen, for tests of the connection.
+    pub fn without_setup_check(mut self) -> Self {
+        self.setup_finished = || true;
+        self
+    }
+
     pub fn start<S: ServerHandler + Clone>(server: S) -> Result<Self, String> {
+        Self::start_with(move || server.clone())
+    }
+
+    /// `make` gives the server of every new session.
+    pub fn start_with<S: ServerHandler>(
+        make: impl Fn() -> S + Send + Sync + 'static,
+    ) -> Result<Self, String> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -52,9 +69,11 @@ impl Host {
             runtime: Mutex::new(Some(runtime)),
             handle,
             start_session: Box::new(move |stream, stop| {
-                spawner.spawn(session(server.clone(), stream, stop));
+                spawner.spawn(session(make(), stream, stop));
             }),
             stop: watch::Sender::new(false),
+            setup_finished: crate::store::setup_finished,
+            connected: Default::default(),
         })
     }
 
@@ -73,7 +92,12 @@ impl Host {
         if *self.stop.borrow() {
             return;
         }
-        let answer = if SUPPORTED.contains(&protocol) {
+        // Nothing reaches the projects before the welcome screen (`ui/R11`).
+        let answer = if !(self.setup_finished)() {
+            Message::ConnectorRejected {
+                reason: SETUP_PENDING.to_owned(),
+            }
+        } else if SUPPORTED.contains(&protocol) {
             Message::ConnectorAccepted
         } else {
             Message::ConnectorRejected {
@@ -100,9 +124,16 @@ impl Host {
     }
 
     /// The pipe is blocking, the MCP library asynchronous.
+    /// Agents connected now.
+    pub fn connected(&self) -> usize {
+        self.connected.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     fn bridge(&self, sender: Sender, mut receiver: Receiver, stream: DuplexStream) {
         let (from_server, mut to_server) = tokio::io::split(stream);
         let handle = self.handle.clone();
+        let connected = self.connected.clone();
+        connected.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         std::thread::spawn(move || {
             loop {
                 match receiver.receive_line() {
@@ -123,6 +154,7 @@ impl Host {
             }
             // The server must see the end of its input.
             let _ = handle.block_on(to_server.shutdown());
+            connected.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
         });
         let handle = self.handle.clone();
         std::thread::spawn(move || {
@@ -213,6 +245,9 @@ async fn session<S: ServerHandler>(
         eprintln!("mcp: the session failed: {e}");
     }
 }
+
+/// The agent's error before the welcome screen is passed (`ui/R11`).
+pub const SETUP_PENDING: &str = "BoxMyBot is waiting for the user to finish setup in its window.";
 
 #[cfg(test)]
 mod tests {

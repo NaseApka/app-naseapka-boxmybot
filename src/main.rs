@@ -4,13 +4,13 @@
 
 use std::process::ExitCode;
 
+use boxmybot::app::App;
+use boxmybot::backend::Backend;
+use boxmybot::cleanup;
+use boxmybot::cli::{self, Action};
+use boxmybot::i18n::{self, tr_args};
+use boxmybot::settings::{self, Settings};
 use eframe::egui;
-use naseapka_mcp_buddy::app::App;
-use naseapka_mcp_buddy::backend::Backend;
-use naseapka_mcp_buddy::cleanup;
-use naseapka_mcp_buddy::cli::{self, Action};
-use naseapka_mcp_buddy::i18n::{self, tr_args};
-use naseapka_mcp_buddy::settings::{self, Settings};
 
 /// The release binary has no console on Windows, so an error that stops the
 /// app is shown in a dialog (spec ui.md §Chyby).
@@ -18,7 +18,7 @@ fn show_error(message: &str) {
     #[cfg(windows)]
     rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Error)
-        .set_title(naseapka_mcp_buddy::DISPLAY_NAME)
+        .set_title(boxmybot::DISPLAY_NAME)
         .set_description(message)
         .show();
     #[cfg(not(windows))]
@@ -31,36 +31,73 @@ fn log_panics() {
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         default(info);
-        let Ok(dir) = naseapka_mcp_buddy::paths::dir(naseapka_mcp_buddy::paths::Kind::LocalData)
-        else {
-            return;
-        };
         let backtrace = std::backtrace::Backtrace::force_capture();
-        let seconds = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or_default();
-        let line = format!(
-            "{seconds} {} {}: {info}\n{backtrace}\n",
-            naseapka_mcp_buddy::VERSION,
-            std::env::args().skip(1).collect::<Vec<_>>().join(" ")
-        );
-        let _ = std::fs::create_dir_all(&dir);
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(dir.join("crash.log"))
-        {
-            let _ = std::io::Write::write_all(&mut file, line.as_bytes());
-        }
+        write_crash_log(&format!("{info}\n{backtrace}"));
     }));
 }
 
+/// Appends a line to `crash.log` in the local data (`doc/operations.md`).
+fn write_crash_log(text: &str) {
+    let Ok(dir) = boxmybot::paths::dir(boxmybot::paths::Kind::LocalData) else {
+        return;
+    };
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or_default();
+    let line = format!(
+        "{seconds} {} {}: {text}\n",
+        boxmybot::VERSION,
+        std::env::args().skip(1).collect::<Vec<_>>().join(" ")
+    );
+    let _ = std::fs::create_dir_all(&dir);
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("crash.log"))
+    {
+        let _ = std::io::Write::write_all(&mut file, line.as_bytes());
+    }
+}
+
 fn main() -> ExitCode {
+    // Before anything else, also before another thread (spec ubuntu.md
+    // §Spuštění v izolaci).
+    #[cfg(all(target_os = "linux", feature = "vm"))]
+    {
+        use boxmybot::vm_isolation;
+        let mut args = std::env::args_os().skip(1);
+        if args.next().is_some_and(|a| a == vm_isolation::SWITCH) {
+            eprintln!("{}", vm_isolation::enter(args));
+            return ExitCode::FAILURE;
+        }
+    }
     log_panics();
+    #[cfg(all(windows, feature = "vm"))]
+    boxmybot::log_aborts(write_crash_log);
     // Errors before the settings are loaded speak the system language.
     i18n::apply(None);
-    let action = cli::parse(std::env::args().skip(1));
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // The first start after installing for a separate account skips the
+    // welcome screen (`ui/R11`); later starts keep the saved choice.
+    if args.iter().any(|a| a == cli::SEPARATE_ACCOUNT) {
+        let _ = boxmybot::paths::ensure(boxmybot::paths::Kind::LocalData);
+        let saved = boxmybot::store::state_path().and_then(|path| {
+            boxmybot::store::change_state(&path, |s| {
+                s.account_choice
+                    .get_or_insert(boxmybot::store::AccountChoice::Separate);
+                Ok(())
+            })
+        });
+        if let Err(e) = saved {
+            eprintln!("state.yaml: {e}");
+        }
+    }
+    let action = cli::parse(args.iter().filter(|a| *a != cli::SEPARATE_ACCOUNT));
+    #[cfg(target_os = "macos")]
+    if matches!(action, Action::Run | Action::Background) && misplaced() {
+        return ExitCode::FAILURE;
+    }
     // The installer calls the others and reports their errors itself.
     let for_user = matches!(action, Action::Run | Action::Background | Action::Window);
     let result = match action {
@@ -76,6 +113,7 @@ fn main() -> ExitCode {
         Action::Background => background(false),
         Action::Window => window(),
         Action::Quit => quit(),
+        Action::Test => return test(),
         Action::UninstallCleanup {
             delete_data,
             report,
@@ -91,7 +129,7 @@ fn main() -> ExitCode {
         Action::Register => register(),
         Action::AfterUpdate => {
             #[cfg(unix)]
-            naseapka_mcp_buddy::installation::remove_previous();
+            boxmybot::installation::remove_previous();
             run()
         }
         Action::Uninstall { delete_data } => uninstall(delete_data),
@@ -112,13 +150,13 @@ fn main() -> ExitCode {
 /// is promoted a moment later; a failure only goes to the log (`ui/R6`).
 #[cfg(windows)]
 fn promote_tray_icon() {
-    use naseapka_mcp_buddy::tray_promote;
+    use boxmybot::tray_promote;
     std::thread::spawn(|| {
         for wait in [5, 30, 120] {
             std::thread::sleep(std::time::Duration::from_secs(wait));
-            let promoted = naseapka_mcp_buddy::store::state_path().and_then(|path| {
+            let promoted = boxmybot::store::state_path().and_then(|path| {
                 tray_promote::initialize(&path, tray_promote::system::promote)?;
-                Ok(naseapka_mcp_buddy::store::State::load(&path)?.tray_promoted)
+                Ok(boxmybot::store::State::load(&path)?.tray_promoted)
             });
             match promoted {
                 Ok(true) => return,
@@ -129,9 +167,34 @@ fn promote_tray_icon() {
     });
 }
 
+/// Run from the disk image or a temporary place: says so and the app ends
+/// (SPEC.md §Instalace na Linuxu a macOS).
+#[cfg(target_os = "macos")]
+fn misplaced() -> bool {
+    let exe = std::env::current_exe().unwrap_or_default();
+    if !boxmybot::installation::macos_misplaced(&exe) {
+        return false;
+    }
+    let message = i18n::tr("misplaced");
+    eprintln!("{message}");
+    // The texts are arguments, not a part of the script.
+    let shown = std::process::Command::new("osascript")
+        .args(["-e", "on run argv"])
+        .args([
+            "-e",
+            "display alert (item 1 of argv) message (item 2 of argv)",
+        ])
+        .args(["-e", "end run", boxmybot::APP_NAME, &message])
+        .status();
+    if let Err(e) = shown {
+        eprintln!("osascript: {e}");
+    }
+    true
+}
+
 #[cfg(target_os = "linux")]
 fn register() -> Result<(), String> {
-    naseapka_mcp_buddy::desktop::system::register()
+    boxmybot::desktop::system::register()
 }
 
 // `cli::parse` accepts `--register` only on Linux.
@@ -141,18 +204,45 @@ fn register() -> Result<(), String> {
 }
 
 /// Started by the window (SPEC.md §Instalace na Linuxu a macOS): stops the
-/// running app, then removes it. A failure is shown as a notification where
-/// the core can show one, and always printed.
+/// running app, then removes it. What was left is printed and shown in a
+/// window of its own: the one of the app is already closed.
 #[cfg(unix)]
 fn uninstall(delete_data: bool) -> Result<(), String> {
-    quit()?;
-    naseapka_mcp_buddy::installation::uninstall(delete_data).map_err(|reason| {
-        let message = tr_args("uninstall-failed", &[("reason", reason.into())]);
+    use boxmybot::uninstall_report::{self, Report};
+
+    // The settings may be deleted below.
+    if let Ok(settings) = settings::load() {
+        i18n::apply(settings.language.as_deref());
+    }
+    let failed = |reason: String| tr_args("uninstall-failed", &[("reason", reason.into())]);
+    let notified = |message: String| {
         #[cfg(core_process)]
-        let _ =
-            naseapka_mcp_buddy::tray::system::notify(naseapka_mcp_buddy::APP_NAME, &message, || {});
+        let _ = boxmybot::tray::system::notify(boxmybot::APP_NAME, &message, || {});
         message
-    })
+    };
+    quit().map_err(|e| notified(failed(e)))?;
+    let left = boxmybot::installation::uninstall(delete_data).map_err(|e| notified(failed(e)))?;
+    if left.is_empty() {
+        return Ok(());
+    }
+    let text = uninstall_report::text(&left);
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(boxmybot::DISPLAY_NAME)
+            .with_icon(boxmybot::app_icon())
+            .with_inner_size(uninstall_report::WINDOW_SIZE),
+        ..Default::default()
+    };
+    let shown = eframe::run_native(
+        boxmybot::APP_NAME,
+        options,
+        Box::new(|cc| Ok(Box::new(Report::new(&cc.egui_ctx, left)))),
+    );
+    if let Err(e) = shown {
+        eprintln!("cannot show the window: {e}");
+        return Err(notified(text));
+    }
+    Err(text)
 }
 
 // `cli::parse` accepts `--uninstall` only outside Windows.
@@ -170,20 +260,26 @@ fn show_window(
     i18n::apply(settings.language.as_deref());
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title(naseapka_mcp_buddy::DISPLAY_NAME)
+            .with_title(boxmybot::DISPLAY_NAME)
             // Pairs the window with its entry in the app list (Linux).
-            .with_app_id(naseapka_mcp_buddy::desktop::desktop_id())
-            .with_icon(naseapka_mcp_buddy::app_icon())
-            .with_inner_size(naseapka_mcp_buddy::app::WINDOW_SIZE)
+            .with_app_id(boxmybot::desktop::desktop_id())
+            .with_icon(boxmybot::app_icon())
+            .with_inner_size(boxmybot::app::WINDOW_SIZE)
             // Dialogs open inside the window (template SPEC.md §Dialogy);
             // a smaller screen lowers it (`App::fit_screen`).
-            .with_min_inner_size(naseapka_mcp_buddy::app::MIN_WINDOW_SIZE),
+            .with_min_inner_size(boxmybot::app::MIN_WINDOW_SIZE),
         #[cfg(windows)]
         wgpu_options: direct3d(),
+        // The core hides from the Dock (LSUIElement), the window does not.
+        #[cfg(all(core_process, target_os = "macos"))]
+        event_loop_builder: Some(Box::new(|builder| {
+            use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
+            builder.with_activation_policy(ActivationPolicy::Regular);
+        })),
         ..Default::default()
     };
     eframe::run_native(
-        naseapka_mcp_buddy::APP_NAME,
+        boxmybot::APP_NAME,
         options,
         Box::new(|cc| {
             let backend = backend(&cc.egui_ctx, &settings);
@@ -195,7 +291,7 @@ fn show_window(
 
 #[cfg(not(core_process))]
 fn run() -> Result<(), String> {
-    use naseapka_mcp_buddy::backend::Local;
+    use boxmybot::backend::Local;
     show_window(|ctx, settings| Box::new(Local::start(ctx, settings)))
 }
 
@@ -223,10 +319,119 @@ fn quit() -> Result<(), String> {
 
 #[cfg(core_process)]
 fn quit() -> Result<(), String> {
-    use naseapka_mcp_buddy::{ipc, paths};
+    use boxmybot::{ipc, paths};
 
     let dir = paths::dir(paths::Kind::Cache).map_err(|e| e.to_string())?;
     ipc::request_quit(&dir, std::time::Duration::from_secs(10))
+}
+
+#[cfg(not(all(core_process, feature = "mcp")))]
+fn test() -> ExitCode {
+    eprintln!("--test needs the background core");
+    ExitCode::FAILURE
+}
+
+/// A line of `--test`; a closed console (the caller gave up) is no reason to crash.
+#[cfg(all(core_process, feature = "mcp"))]
+fn out(line: &str) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stdout(), "{line}");
+}
+
+/// `--test`: the running core does the work, or one started for the test
+/// (spec features/app/diagnostics.md). Exit code 0 when all passed.
+#[cfg(all(core_process, feature = "mcp"))]
+fn test() -> ExitCode {
+    use boxmybot::diagnostics::{Outcome, console_line};
+    use boxmybot::ipc::{self, Message};
+    use boxmybot::paths;
+    use std::time::{Duration, Instant};
+
+    #[cfg(windows)]
+    boxmybot::attach_parent_console();
+    let advanced =
+        settings::load().is_ok_and(|s| s.ui_mode == boxmybot::settings::UiMode::Advanced);
+    let dir = match paths::ensure(paths::Kind::Cache) {
+        Ok(dir) => dir,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut started = None;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let (sender, mut receiver) = loop {
+        match ipc::connect(&dir) {
+            Ok(connection) => break connection,
+            Err(_) if Instant::now() < deadline => {
+                if started.is_none()
+                    && let Ok(exe) = std::env::current_exe()
+                {
+                    started = std::process::Command::new(exe)
+                        .arg("--background")
+                        .spawn()
+                        .ok();
+                }
+                std::thread::sleep(Duration::from_millis(300));
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    };
+    if let Err(e) = sender.send(&Message::RunDiagnostics) {
+        eprintln!("{e}");
+        return ExitCode::FAILURE;
+    }
+    let mut printed = std::collections::HashSet::new();
+    let mut url_told = false;
+    let ok = loop {
+        let report = match receiver.receive() {
+            Ok(Some(Message::Diagnostics(report))) => report,
+            Ok(Some(_)) => continue,
+            Ok(None) => {
+                eprintln!("the background core ended during the test");
+                break false;
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                break false;
+            }
+        };
+        if let Some(url) = &report.url
+            && !url_told
+        {
+            url_told = true;
+            out(&i18n::tr_args(
+                "diag-test-url",
+                &[("url", url.as_str().into())],
+            ));
+        }
+        for (step, outcome) in &report.results {
+            if *outcome != Outcome::Running
+                && printed.insert(*step)
+                && let Some(line) = console_line(*step, outcome, advanced)
+            {
+                out(&line);
+            }
+        }
+        if let Some(ok) = report.finished {
+            if let Some(text) = &report.ai_text {
+                out(&format!("\n{text}"));
+            }
+            break ok;
+        }
+    };
+    // The core started only for the test ends with it.
+    if started.is_some() {
+        let _ = ipc::request_quit(&dir, Duration::from_secs(10));
+    }
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
 }
 
 /// Becomes the core, or hands over to the one already running (SPEC.md §Běh
@@ -235,7 +440,7 @@ fn quit() -> Result<(), String> {
 fn background(open_window: bool) -> Result<(), String> {
     use std::time::{Duration, Instant};
 
-    use naseapka_mcp_buddy::{autostart, background, ipc, paths, store};
+    use boxmybot::{autostart, background, ipc, paths, store};
 
     let dir = paths::ensure(paths::Kind::Cache).map_err(|e| e.to_string())?;
     // The running core may be just starting or quitting: keep trying both.
@@ -253,6 +458,8 @@ fn background(open_window: bool) -> Result<(), String> {
                 requests,
                 published,
                 project_requests,
+                backup_requests,
+                activity,
             } = start_mcp()?;
             return background::system::run(primary, &settings, open_window, |core| {
                 let initialized = store::state_path()
@@ -263,6 +470,35 @@ fn background(open_window: bool) -> Result<(), String> {
                 }
                 #[cfg(windows)]
                 promote_tray_icon();
+                core.set_onboarding(!store::setup_finished());
+                #[cfg(feature = "mcp")]
+                {
+                    let (linux, host) = (linux.clone(), mcp.clone());
+                    let activity = activity.clone();
+                    core.serve_activity(Box::new(move || {
+                        let logged_in = linux.current().map(|c| c.logged_in()).unwrap_or_default();
+                        let background: Vec<_> = linux
+                            .current()
+                            .map(|c| {
+                                // The test server of the diagnostics is not
+                                // of an agent (U-40).
+                                let test = boxmybot::diagnostics_run::FOLDER;
+                                c.running_commands()
+                                    .into_iter()
+                                    .map(|(f, _, _)| f)
+                                    .filter(|f| !f.ends_with(test))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        boxmybot::activity::snapshot(
+                            activity.agents(),
+                            linux.state(),
+                            &logged_in,
+                            &background,
+                            host.connected(),
+                        )
+                    }));
+                }
                 #[cfg(feature = "mcp")]
                 core.serve_mcp(mcp.clone());
                 #[cfg(feature = "mcp")]
@@ -271,14 +507,56 @@ fn background(open_window: bool) -> Result<(), String> {
                         if let Ok(exe) = std::env::current_exe() {
                             core.serve_linux_blocked(&linux, exe.with_file_name("vm"));
                         }
-                        core.serve_project_access(naseapka_mcp_buddy::access::Access {
+                        core.serve_project_access(boxmybot::access::Access {
                             requests: project_requests,
+                            backup_requests,
                             domain_requests: requests.clone(),
                             published: published.clone(),
                             linux: linux.clone(),
                             runtime: mcp.handle().clone(),
                             state: state.clone(),
+                            activity: activity.clone(),
                         });
+                        if let Ok(data) = boxmybot::paths::dir(boxmybot::paths::Kind::LocalData) {
+                            // A test that did not finish (diagnostics criterion 3).
+                            boxmybot::diagnostics_run::clean_up_files(
+                                &projects,
+                                &state,
+                                &data.join(boxmybot::diagnostics_run::FOLDER),
+                            );
+                        }
+                        {
+                            let (linux, published) = (linux.clone(), published.clone());
+                            let (projects, state) = (projects.clone(), state.clone());
+                            let runtime = mcp.handle().clone();
+                            core.serve_diagnostics(std::sync::Arc::new(move |report, window| {
+                                let data =
+                                    match boxmybot::paths::dir(boxmybot::paths::Kind::LocalData) {
+                                        Ok(data) => data,
+                                        Err(e) => return eprintln!("diagnostics: {e}"),
+                                    };
+                                let real = boxmybot::diagnostics_run::Real::new(
+                                    linux.clone(),
+                                    published.clone(),
+                                    state.clone(),
+                                    projects.clone(),
+                                    &data,
+                                    Box::new(|_| {}),
+                                    // The window waits for the click, then 30 s
+                                    // (`ui/R10`); `--test` says it waits 60 s.
+                                    Duration::from_secs(if window { 600 } else { 60 }),
+                                );
+                                match real {
+                                    Ok(real) => {
+                                        runtime.spawn(boxmybot::diagnostics_run::run_all(
+                                            real, report,
+                                        ));
+                                    }
+                                    Err(e) => eprintln!("diagnostics: {e}"),
+                                }
+                            }));
+                        }
+                        core.serve_settings_backup(state.clone());
                         core.serve_missing(
                             || settings::load().ok().and_then(|s| s.root_dir),
                             projects.clone(),
@@ -293,8 +571,14 @@ fn background(open_window: bool) -> Result<(), String> {
                     {
                         // The homes are on its disk: first let it save them.
                         // The whole quitting may take 5 seconds.
+                        let started = Instant::now();
                         mcp.handle().block_on(linux.stop(Duration::from_secs(4)));
+                        let linux_off = started.elapsed();
                         mcp.stop();
+                        eprintln!(
+                            "quit: Linux off in {linux_off:.1?}, sessions closed in {:.1?}",
+                            started.elapsed() - linux_off
+                        );
                     }
                 })
             });
@@ -318,44 +602,64 @@ fn background(open_window: bool) -> Result<(), String> {
 /// What the MCP server consists of, for the core.
 #[cfg(all(core_process, feature = "mcp"))]
 struct McpParts {
-    host: std::sync::Arc<naseapka_mcp_buddy::mcp::Host>,
-    linux: naseapka_mcp_buddy::linux::Linux,
-    requests: std::sync::Arc<naseapka_mcp_buddy::domain_requests::DomainRequests>,
-    published: naseapka_mcp_buddy::published::Published,
-    project_requests: std::sync::Arc<naseapka_mcp_buddy::project_requests::ProjectRequests>,
+    host: std::sync::Arc<boxmybot::mcp::Host>,
+    linux: boxmybot::linux::Linux,
+    requests: std::sync::Arc<boxmybot::domain_requests::DomainRequests>,
+    published: boxmybot::published::Published,
+    project_requests: std::sync::Arc<boxmybot::project_requests::ProjectRequests>,
+    backup_requests: std::sync::Arc<boxmybot::backup_requests::BackupRequests>,
+    activity: boxmybot::activity::Activity,
 }
 
 #[cfg(all(core_process, feature = "mcp"))]
 fn start_mcp() -> Result<McpParts, String> {
     use std::sync::Arc;
 
-    use naseapka_mcp_buddy::linux::{Config, Linux};
-    use naseapka_mcp_buddy::{mcp::Host, paths, store, tools::Tools};
+    use boxmybot::linux::{Config, Linux};
+    use boxmybot::{mcp::Host, paths, store, tools::Tools};
 
     // Read for every call: the user may choose another folder meanwhile.
     let root = Arc::new(|| {
         settings::load()?
             .root_dir
-            .ok_or_else(|| naseapka_mcp_buddy::tools::ROOT_NOT_CHOSEN.to_owned())
+            .ok_or_else(|| boxmybot::tools::ROOT_NOT_CHOSEN.to_owned())
     });
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    // Codex runs a copy of the connector; the app works without it.
+    let copied = boxmybot::agent_setup::installed_connector().and_then(|installed| {
+        let local = paths::ensure(paths::Kind::LocalData).map_err(|e| e.to_string())?;
+        boxmybot::agent_setup::update_copy(&installed, &local)
+    });
+    if let Err(e) = copied {
+        eprintln!("cannot prepare the connector for Codex: {e}");
+    }
     let linux = Linux::new(Config {
         image: exe.with_file_name("vm"),
         data: paths::dir(paths::Kind::LocalData)
             .map_err(|e| e.to_string())?
             .join("linux"),
-        memory_mb: Box::new(|| Ok(settings::load()?.vm_memory_mb.mb())),
-        gate: Some(Arc::new(naseapka_mcp_buddy::gate::Gate::new(
+        memory_mb: Box::new(|| {
+            let chosen = settings::load()?.vm_memory_mb;
+            Ok(chosen.within(boxmybot::computer::memory_mb()).mb())
+        }),
+        gate: Some(Arc::new(boxmybot::gate::Gate::new(
             store::projects_path()?,
             store::state_path()?,
-            naseapka_mcp_buddy::gate::World::real(),
+            boxmybot::gate::World::real(),
         ))),
     });
     let state = store::state_path()?;
+    let for_git = state.clone();
+    linux.set_git(move |folder| {
+        let state = store::State::load(&for_git).unwrap_or_default();
+        boxmybot::github::git_setup(&state, folder)
+    });
     let known = state.clone();
+    let pending = state.clone();
     let removed = state.clone();
     linux.set_users(
         move || Ok(store::State::load(&known)?.linux_users()),
+        move || Ok(store::State::load(&pending)?.pending_home_removals),
         move |user| {
             let user = user.to_owned();
             if let Err(e) = store::change_state(&removed, |s| {
@@ -366,23 +670,29 @@ fn start_mcp() -> Result<McpParts, String> {
             }
         },
     );
+    let packages = state.clone();
+    linux.set_packages(move || Ok(store::State::load(&packages)?.installed_packages));
     let tools = Tools::new(root, store::state_path()?, linux.clone());
     let requests = tools.domain_requests();
     let published = tools.published();
     let project_requests = tools.project_requests();
+    let backup_requests = tools.backup_requests();
+    let activity = tools.activity();
     Ok(McpParts {
-        host: Arc::new(Host::start(tools)?),
+        host: Arc::new(Host::start_with(move || tools.for_session())?),
         linux,
         requests,
         published,
         project_requests,
+        backup_requests,
+        activity,
     })
 }
 
 #[cfg(core_process)]
 fn window() -> Result<(), String> {
-    use naseapka_mcp_buddy::backend::{self, CoreLink};
-    use naseapka_mcp_buddy::paths;
+    use boxmybot::backend::{self, CoreLink};
+    use boxmybot::paths;
 
     let dir = paths::dir(paths::Kind::Cache).map_err(|e| e.to_string())?;
     match backend::connect(&dir)? {

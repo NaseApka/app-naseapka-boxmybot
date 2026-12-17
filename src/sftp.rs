@@ -3,8 +3,11 @@
 //! rules are there. One server sees one project.
 
 use std::collections::{BTreeMap, HashMap};
+use std::future::Future;
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use russh_sftp::protocol::{
@@ -15,6 +18,7 @@ use russh_sftp::server::{Handler, StatusReply};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::task::block_in_place;
 
+use crate::folder_watch::Known;
 use crate::project_fs::{Entry, FsError, Kind, ProjectFs, WriteMode};
 
 /// Atomic replacement; without it programs lose a file between two steps.
@@ -69,7 +73,63 @@ struct Server {
     fs: Arc<ProjectFs>,
     stats: Arc<Stats>,
     open: HashMap<u64, Open>,
+    /// Handles open for writing with their paths.
+    writing: HashMap<u64, String>,
     next: u64,
+    /// Told what Linux changes itself (`projects/R12`).
+    known: Arc<Known>,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        // Files left open by a broken connection.
+        self.open.clear();
+        for (_, path) in self.writing.drain() {
+            self.known.written(&path);
+        }
+    }
+}
+
+/// A stream that ends for the reader when the sender is dropped. The library
+/// serves in a task of its own, which nothing else can end, and the task
+/// holds the folder open: Windows then does not delete it.
+struct Ending<S> {
+    stream: S,
+    end: Option<tokio::sync::oneshot::Receiver<()>>,
+    ended: bool,
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for Ending<S> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        let told = |end: &mut tokio::sync::oneshot::Receiver<()>| Pin::new(end).poll(cx).is_ready();
+        if self.ended || self.end.as_mut().is_some_and(told) {
+            self.ended = true;
+            return Poll::Ready(Ok(()));
+        }
+        Pin::new(&mut self.stream).poll_read(cx, buf)
+    }
+}
+
+impl<S: AsyncWrite + Unpin> AsyncWrite for Ending<S> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.stream).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.stream).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.stream).poll_shutdown(cx)
+    }
 }
 
 /// Serves one mounted folder until the stream ends.
@@ -78,11 +138,30 @@ pub async fn serve(
     fs: Arc<ProjectFs>,
     stats: Arc<Stats>,
 ) {
+    let known = Arc::new(Known::new(fs.root()));
+    serve_until(stream, fs, stats, None, known).await;
+}
+
+/// Like [`serve`], also until the other side of `end` is dropped.
+pub async fn serve_until(
+    stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    fs: Arc<ProjectFs>,
+    stats: Arc<Stats>,
+    end: Option<tokio::sync::oneshot::Receiver<()>>,
+    known: Arc<Known>,
+) {
+    let stream = Ending {
+        stream,
+        end,
+        ended: false,
+    };
     let server = Server {
         fs,
         stats,
         open: HashMap::new(),
+        writing: HashMap::new(),
         next: 0,
+        known,
     };
     russh_sftp::server::run(stream, server).await;
 }
@@ -222,8 +301,13 @@ impl Handler for Server {
         let _time = Timer::start(&self.stats, "open");
         let path = relative(&path);
         let has = |flag| flags.contains(flag);
+        let writes = has(OpenFlags::WRITE) || has(OpenFlags::APPEND);
+        // Before opening, which may already empty the file.
+        if writes {
+            self.known.writes(path);
+        }
         let file = block_in_place(|| {
-            if !has(OpenFlags::WRITE) && !has(OpenFlags::APPEND) {
+            if !writes {
                 return self.fs.open_read(path);
             }
             let exclusive = has(OpenFlags::CREATE) && has(OpenFlags::EXCLUDE);
@@ -237,14 +321,27 @@ impl Handler for Server {
             };
             self.fs.open_write(path, mode)
         })
-        .map_err(refused)?;
-        Ok(self.remember(id, Open::File(file.into_std())))
+        .map_err(refused);
+        if writes && file.is_err() {
+            block_in_place(|| self.known.written(path));
+        }
+        let handle = self.remember(id, Open::File(file?.into_std()));
+        if writes {
+            self.writing.insert(self.next, path.to_owned());
+        }
+        Ok(handle)
     }
 
     async fn close(&mut self, id: u32, handle: SftpHandle) -> Reply<Status> {
         let _time = Timer::start(&self.stats, "close");
         let item = key(&handle).and_then(|key| self.open.remove(&key));
-        block_in_place(|| drop(item));
+        let written = key(&handle).and_then(|key| self.writing.remove(&key));
+        block_in_place(|| {
+            drop(item);
+            if let Some(path) = written {
+                self.known.written(&path);
+            }
+        });
         Ok(ok(id))
     }
 
@@ -316,7 +413,10 @@ impl Handler for Server {
             }
             let mode = WriteMode::default();
             let file = self.fs.open_write(path, mode).map_err(refused)?;
-            apply(&file.into_std(), &wanted).map_err(|e| io(&e))
+            self.known.writes(path);
+            let applied = apply(&file.into_std(), &wanted).map_err(|e| io(&e));
+            self.known.written(path);
+            applied
         })?;
         Ok(ok(id))
     }
@@ -358,21 +458,36 @@ impl Handler for Server {
     async fn remove(&mut self, id: u32, path: String) -> Reply<Status> {
         let _time = Timer::start(&self.stats, "remove");
         let path = relative(&path);
-        block_in_place(|| self.fs.remove_file(path)).map_err(refused)?;
+        block_in_place(|| {
+            let done = self.fs.remove_file(path);
+            self.known.changed_by_linux(path);
+            done
+        })
+        .map_err(refused)?;
         Ok(ok(id))
     }
 
     async fn mkdir(&mut self, id: u32, path: String, _: FileAttributes) -> Reply<Status> {
         let _time = Timer::start(&self.stats, "mkdir");
         let path = relative(&path);
-        block_in_place(|| self.fs.create_dir(path)).map_err(refused)?;
+        block_in_place(|| {
+            let done = self.fs.create_dir(path);
+            self.known.changed_by_linux(path);
+            done
+        })
+        .map_err(refused)?;
         Ok(ok(id))
     }
 
     async fn rmdir(&mut self, id: u32, path: String) -> Reply<Status> {
         let _time = Timer::start(&self.stats, "rmdir");
         let path = relative(&path);
-        block_in_place(|| self.fs.remove_dir(path)).map_err(refused)?;
+        block_in_place(|| {
+            let done = self.fs.remove_dir(path);
+            self.known.changed_by_linux(path);
+            done
+        })
+        .map_err(refused)?;
         Ok(ok(id))
     }
 
@@ -391,7 +506,13 @@ impl Handler for Server {
     async fn rename(&mut self, id: u32, from: String, to: String) -> Reply<Status> {
         let _time = Timer::start(&self.stats, "rename");
         let (from, to) = (relative(&from), relative(&to));
-        block_in_place(|| self.fs.rename(from, to)).map_err(refused)?;
+        block_in_place(|| {
+            let done = self.fs.rename(from, to);
+            self.known.changed_by_linux(from);
+            self.known.changed_by_linux(to);
+            done
+        })
+        .map_err(refused)?;
         Ok(ok(id))
     }
 

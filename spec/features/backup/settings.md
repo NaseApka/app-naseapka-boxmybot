@@ -4,12 +4,12 @@ Zálohu projektů (repozitář projektu) popisuje `features/github/backup.md`. T
 
 ## Servisní repozitář (`backup/R1`)
 
-Po připojení GitHubu (`github/R2`) okno jednou nabídne zálohu nastavení; nabídka jde zavřít a zapnout později v Nastavení. Po souhlasu jádro přes API GitHubu založí **soukromý** repozitář `mcp-buddy-settings` (je-li jméno obsazené repozitářem, který nezaložila appka, přidá číslo). Appka ho pozná podle souboru `mcp-buddy-backup.json` v kořeni.
+Po připojení GitHubu (`github/R2`) okno jednou nabídne zálohu nastavení; nabídka jde zavřít a zapnout později v Nastavení. Po souhlasu jádro přes API GitHubu založí **soukromý** repozitář `boxmybot-settings` (je-li jméno obsazené repozitářem, který nezaložila appka, přidá číslo). Appka ho pozná podle souboru `boxmybot-backup.json` v kořeni.
 
 - Repozitář spravuje jen jádro přes API GitHubu (obsah souborů a commity), nikdy přes Linux; agent k němu nemá nástroj ani přístup.
-- Seznam repozitářů ke stažení jako projekt (`github/R6`) servisní repozitáře vynechá (podle `mcp-buddy-backup.json`).
+- Seznam repozitářů ke stažení jako projekt (`github/R6`) servisní repozitáře vynechá (podle `boxmybot-backup.json`).
 - Zálohy jsou ve složkách `backups/<backup_id>/` (`backup_id` je náhodné). Výchozí je jedna záloha „Hlavní záloha“, kterou appka založí s repozitářem; do ní zálohují všechny počítače uživatele (`backup/R1`). Každý zápis přepíše předchozí stav zálohy, platí stav počítače, který zálohoval naposledy; historii drží git. Současné zápisy dvou počítačů se nesloučí: commit přes API se opírá o poslední známý commit a při konfliktu jádro načte nový stav a zapíše svůj znovu.
-- `mcp-buddy-backup.json` obsahuje seznam záloh (`backup_id`, název, vytvořeno) a kontrolní hodnotu obnovovacího kódu (§Obnovovací kód).
+- `boxmybot-backup.json` obsahuje seznam záloh (`backup_id`, název, vytvořeno), kontrolní hodnotu obnovovacího kódu (§Obnovovací kód) a sůl `kdf_salt` (§Šifrování).
 
 Obsah složky zálohy:
 
@@ -30,26 +30,31 @@ Při zapnutí zálohy (i přepnutí): je-li v repozitáři jedna záloha, použi
 
 ## Šifrování (`backup/R2`)
 
-Formát **age** (knihovna `age`, šifrování heslem se scrypt), ne vlastní šifrování. Heslem je obnovovací kód (§Obnovovací kód). Šifruje se na počítači, do repozitáře jde jen `secrets.age`.
+Formát **age** (knihovna `age`), ne vlastní šifrování. `secrets.age` je zašifrovaný pro příjemce X25519, jehož identitu (soukromý klíč) jádro deterministicky odvodí z obnovovacího kódu (§Obnovovací kód):
+
+- klíč = scrypt(normalizovaný kód, sůl repozitáře; N = 2^18, r = 8, p = 1, délka 32 bajtů), použitý jako identita age X25519 (`AGE-SECRET-KEY-1…`); normalizovaný kód je 25 znaků velkými písmeny bez mezer a pomlček;
+- sůl repozitáře je 16 náhodných bajtů v `boxmybot-backup.json` (`kdf_salt`, base64), vznikne s prvním kódem a s novým kódem (`backup/R4`) se mění.
+
+Šifrování heslem (scrypt příjemce age) se nepoužívá: soubor tak zašifrovaný by šlo vytvořit jen s kódem samotným, který se neukládá. Šifruje se na počítači, do repozitáře jde jen `secrets.age`. Postup ručního rozšifrování (odvození identity z kódu a `age -d -i <identita>`) uvede provozní dokumentace appky.
 
 Obsah: hesla a klíče vzdálených serverů (`remote/R2`, `remote/R4`), hodnoty tajemství projektů (`projects/R9`). Token GitHubu se nezálohuje nikdy.
 
-V Klíčence/úložišti pověření jádro drží odvozený klíč age (identitu) pro šifrování dalších záloh, ne samotný kód; každá záloha šifruje celý soubor znovu.
+V Klíčence/úložišti pověření jádro drží odvozenou identitu age pro šifrování dalších záloh a ověření kódu, ne samotný kód; každá záloha šifruje celý soubor znovu pro příjemce této identity.
 
 ## Obnovovací kód (`backup/R3`)
 
 - 25 znaků z abecedy Crockford Base32 (bez I, L, O, U) ve skupinách po 5 oddělených pomlčkou; posledních 5 znaků je kontrolní součet. Překlep v jednom znaku nebo prohození sousedních appka pozná a řekne, ve které skupině (`backup/R5`). Velká/malá písmena, mezery a pomlčky se při zadání ignorují.
-- Kód je jeden pro celý repozitář a platí pro všechny jeho zálohy. Má-li repozitář už kód (kontrolní hodnota v `mcp-buddy-backup.json`), appka nový nevytváří a pro zálohu hesel žádá stávající kód; zadaný kód ověří proti kontrolní hodnotě. Kontrolní hodnota je soubor age se známým textem zašifrovaný kódem, takže z ní kód nejde zjistit jinak než hádáním přes scrypt.
+- Kód je jeden pro celý repozitář a platí pro všechny jeho zálohy. Má-li repozitář už kód (kontrolní hodnota v `boxmybot-backup.json`), appka nový nevytváří a pro zálohu hesel žádá stávající kód; zadaný kód ověří proti kontrolní hodnotě. Kontrolní hodnota je soubor age se známým textem zašifrovaný pro příjemce odvozeného z kódu (§Šifrování); zadaný kód je správný, když jím odvozená identita kontrolní hodnotu rozšifruje. Kód z ní nejde zjistit jinak než hádáním přes scrypt.
 - Kód vznikne jen na počítači, NašeApka ani agent ho nedostanou, nikam se neodesílá.
-- **Tisk**: appka vytvoří stránku HTML (kód textem i jako QR, knihovna `qrcode`), uloží ji do Stažených souborů pod názvem „MCP Buddy – obnovovací kód zálohy.html“ a otevře ji v běžném prohlížeči k tisku.
-- **E-mail**: tlačítko otevře zprávu `mailto:` s předmětem „MCP Buddy – obnovovací kód zálohy“ a textem; tlačítko Zkopírovat text zprávy a uložení téže stránky jako souboru k přiložení. Appka nic sama neodesílá.
+- **Tisk**: appka vytvoří stránku HTML (kód textem i jako QR, knihovna `qrcode`), uloží ji do Stažených souborů pod názvem „BoxMyBot – obnovovací kód zálohy.html“ a otevře ji v běžném prohlížeči k tisku.
+- **E-mail**: tlačítko otevře zprávu `mailto:` s předmětem „BoxMyBot – obnovovací kód zálohy“ a textem; tlačítko Zkopírovat text zprávy a uložení téže stránky jako souboru k přiložení. Appka nic sama neodesílá.
 - Stránka i zpráva vysvětlí, k čemu kód je, že bez něj nejdou hesla obnovit, a postup obnovy (§Obnova).
 - Záloha hesel se zapne až po zadání kódu zpět do okna (opsaného nebo vloženého). Do té doby se zálohuje vše kromě `secrets.age`.
 - Hlavní heslo appka nemá.
 
 ## Nový kód (`backup/R4`)
 
-V Nastavení „Vytvořit nový kód“: vznikne nový kód, po jeho potvrzení (§Obnovovací kód) se novým kódem zašifruje `secrets.age` zálohy tohoto počítače a kontrolní hodnota. Ostatní zálohy repozitáře nelze přešifrovat bez jejich hesel; jsou-li v nich `secrets.age`, okno je vyjmenuje a řekne, že se starým kódem otevřou jen do příští zálohy z jejich počítačů. Jiný počítač, jehož identita age neodpovídá nové kontrolní hodnotě, přestane zálohovat hesla a požádá o nový kód.
+V Nastavení „Vytvořit nový kód“: vznikne nový kód, po jeho potvrzení (§Obnovovací kód) vznikne nová sůl a z nového kódu nová identita, pro jejíhož příjemce se zašifruje `secrets.age` zálohy tohoto počítače a kontrolní hodnota. Ostatní zálohy repozitáře nelze přešifrovat bez jejich hesel; jsou-li v nich `secrets.age`, okno je vyjmenuje a řekne, že se starým kódem otevřou jen do příští zálohy z jejich počítačů. Jiný počítač, jehož identita age neodpovídá nové kontrolní hodnotě, přestane zálohovat hesla a požádá o nový kód.
 
 - „Ztratil jsem kód“: jen nový kód.
 - „Kód mohl uniknout“: navíc okno vyjmenuje všechna hesla a tajemství, která byla v kterékoli dřívější záloze (z historie repozitáře), s doporučením je změnit, protože historie se nepřepisuje.
@@ -75,7 +80,7 @@ V Nastavení. Jádro přestane zapisovat, smaže identitu age z úložiště pov
 ## Akceptační kritéria
 
 1. Servisní repozitář je soukromý, žádný nástroj MCP s ním nepracuje a v seznamu ke stažení jako projekt není (`backup/R1`).
-2. Repozitář neobsahuje žádné heslo, tajemství ani token v čitelné podobě; `secrets.age` jde rozšifrovat nástrojem `age` s kódem (`backup/R2`).
+2. Repozitář neobsahuje žádné heslo, tajemství ani token v čitelné podobě; `secrets.age` jde rozšifrovat nástrojem `age` (`age -d -i`) s identitou odvozenou z kódu postupem z §Šifrování; automatický test to ověří s pevným kódem a solí (`backup/R2`).
 3. Záloha hesel se nezapne bez zpětného zadání kódu; kód se nikam neodesílá ani neukládá (`backup/R3`).
 4. Každá chyba v jednom znaku a záměna sousedních znaků kódu je odhalena (`backup/R5`).
 5. Po novém kódu starý kód nové zálohy nerozšifruje; při úniku okno vyjmenuje hesla z historie (`backup/R4`).

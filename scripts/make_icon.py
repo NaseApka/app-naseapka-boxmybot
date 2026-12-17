@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Makes the Windows and macOS icons from assets/app.png (template-rust-desktop SPEC.md
+"""Makes the Windows and macOS icons from assets/media/app.png (template-rust-desktop SPEC.md
 §Ikona appky).
 
 Called by scripts/build.rs (icon of the binary) and Makefile (icon of the
 installer, macOS bundle):
-`python3 scripts/make_icon.py assets/app.png <out.ico|out.icns>`
+`python3 scripts/make_icon.py assets/media/app.png <out.ico|out.icns>`
 """
 
 from __future__ import annotations

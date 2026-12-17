@@ -1,4 +1,4 @@
-# MCP Buddy — vývoj
+# BoxMyBot — vývoj
 
 ## Lokální spuštění
 
@@ -11,7 +11,9 @@ cargo run
 Rust (stable, verze nejméně podle `rust-version` v `Cargo.toml`) s `clippy`
 a `rustfmt`, cíle `x86_64-unknown-linux-gnu` a `x86_64-pc-windows-gnu`, linker
 `x86_64-w64-mingw32-gcc` (balíček `gcc-mingw-w64-x86-64`), `zip`, `nsis`
-a na Linuxu systémové knihovny pro okno (X11/Wayland/GL). Přesný postup
+a na Linuxu systémové knihovny pro okno (X11/Wayland/GL). Verze pro macOS se
+staví jen na Macu nebo v CI (`make macos`); kód pro macOS jde na Linuxu
+zkontrolovat přes `make check-macos`. Přesný postup
 instalace na čistém Ubuntu je v `.github/workflows/release.yml`.
 
 Verze knihoven zamyká `Cargo.lock`. Licence, které smějí mít, určuje
@@ -23,17 +25,64 @@ vyžadovalo zveřejnit kód appky.
 QEMU pro Windows a obraz Linuxu do balíčku stáhne a sestaví `make prebuilt`
 (`package/prebuild.sh`). Spusť ho před `make windows`; výsledek v `dist/prebuilt/`
 stačí obnovit po změně v `package/vm/`. Obraz staví `package/vm/build.sh` na
-Linuxu bez práv správce; stahuje z `dl-cdn.alpinelinux.org`
-a `qemu.weilnetz.de` s kontrolním součtem.
+Linuxu bez práv správce; stahuje z `dl-cdn.alpinelinux.org` s kontrolním
+součtem. QEMU pro Windows skládá `package/vm/qemu-windows.sh` z balíčků MSYS2
+(`repo.msys2.org`) zamčených v `package/qemu-msys2.lock` i se SHA-256; přibalí
+jen knihovny, které emulátor a `qemu-img` načítají. Zámek se mění jen vědomě,
+příkazem `make update-locks`.
+
+QEMU pro Ubuntu skládá `package/vm/alpine.py` z balíčků Alpine zamčených
+v `package/qemu-alpine.lock`; stahuje je `package/prepare.sh`. Balíčky obrazu
+Linuxu zamyká `package/image-alpine.lock`. Zámky obnovuje jen
+`make update-locks` ([postup](operations.md#obnova-zámků-balíčků)).
 
 `tests/linux.rs` zkouší příkazy na skutečném emulátoru. V CI nic nedělá; pustí
-se s proměnnou `BUDDY_VM`, která vede na složku s obrazem a podsložkou `qemu`.
+se s proměnnou `BOXMYBOT_VM`, která vede na složku s obrazem a podsložkou `qemu`.
+Tu po `make prebuilt` připraví `sh scripts/test_vm.sh <složka>` s týmž QEMU,
+jaké je v balíčku pro Ubuntu. Emulátor i v testech spouští sestavená appka
+v izolaci (`src/vm_isolation.rs`), potřebuje proto Linux s Landlockem (jádro 6.7+).
+Zkoušky vestavěného prohlížeče (`tests/browser.rs` a část `tests/linux.rs`)
+potřebují navíc `BOXMYBOT_CHROMIUM` s cestou k programu Chromium, v kontejneru i
+`BOXMYBOT_CHROMIUM_NO_SANDBOX=1`. Bez proměnných testy nic nezkouší a projdou.
 
-`make prototype` sestaví `dist/naseapka-mcp-buddy-prototype.zip`: QEMU pro
+Ukládání hesel na Linuxu zkouší test `keyring_keeps_replaces_and_clears` jen
+s proměnnou `BOXMYBOT_KEYRING=1` a běžící odemčenou klíčenkou (Secret Service),
+jinak projde bez zkoušky. Smaže všechny položky appky, nepouštějte ho proto
+v účtu, kde appku používáte.
+
+`make prototype` sestaví `dist/boxmybot-prototype.zip`: QEMU pro
 Windows, obraz Linuxu z balíčků Alpine a program, který ve Windows vyzkouší,
 co appka od Linuxu potřebuje, a zapíše výsledek do `vm/report.txt`. Soubory si
 před zkouškou zkopíruje do místních dat uživatele a po ní je smaže. Do
 balíčku appky se nedostane.
+
+## Chromium v balíčku
+
+`package/prepare.sh` přidá do balíčku pro Windows sestavení open-source
+Chromia v pevné revizi (číslo revize a SHA-256 archivu jsou ve skriptu).
+Seznam licencí komponent Chromia je v `package/chromium/`
+(`CHROMIUM_LICENSES.txt`, `chromium-components.json`,
+`THIRD_PARTY_CHROMIUM.md`). Vzniká skriptem `package/chromium_licenses.py`
+ze zdrojů téže revize: bere komponenty označené jako dodávané a závislosti
+z `DEPS` a vyřazuje ty, které patří jen jiným systémům (seznam s důvody je
+ve skriptu). Při změně revize je potřeba seznam vygenerovat znovu; skript
+k tomu potřebuje částečnou kopii zdrojů Chromia (soubory `DEPS`,
+`README.chromium` a licence), jinak `prepare.sh` balíček odmítne.
+
+## Rozbor pádu ve Windows
+
+Balíček obsahuje binárku bez symbolů. `make windows` si před odstraněním
+symbolů uloží kopii téže binárky do `$CARGO_TARGET_DIR/symbols/<appka>-<verze>-<procesor>.exe`;
+odstranění symbolů kód neposouvá, takže posuny z obou souborů platí stejně.
+Posun pádu je v události Windows (Prohlížeč událostí, Aplikace, Application Error)
+nebo v `crash.log` v místních datech appky (řádek `abort() in native code; offsets: …`).
+Funkci k posunu najdete takto:
+
+```sh
+x86_64-w64-mingw32-addr2line -fCe "$CARGO_TARGET_DIR/symbols/boxmybot-0.1.0-x86_64.exe" 0x$(printf '%x' $((0x140000000 + 0x<posun>)))
+```
+
+Kopie se symboly patří ke konkrétnímu sestavení; po novém `make windows` platí jen pro nové balíčky.
 
 ## Uspořádání kódu
 
@@ -55,7 +104,7 @@ na Windows ověřuje před vydáním člověk.
 
 ## Dokumentace pro školení
 
-`doc/mcp-buddy/` čte editor školení, který z repozitáře nevidí nic jiného.
+`doc/boxmybot/` čte editor školení, který z repozitáře nevidí nic jiného.
 Mění se spolu s chováním, které popisuje; co appka ještě neumí, je označené
 „Zatím nefunguje“. Testy hlídají, že `mcp-interface.md` popisuje přesně
 nabízené nástroje a jejich parametry, že verze v `README.md` odpovídá
@@ -83,12 +132,26 @@ archivu; instalátor instaluje obsah archivu téže verze a procesoru).
 do popisu vydání. Appka si otisk bere, když antivirus zablokuje její
 součást (text pro AI v okně).
 
-Před pushnutím tagu člověk odešle balíčky pro Windows (instalátor a programy
-z instalace, sestavené v CI, se stejnými SHA-256 jako ve vydání) Microsoftu
-ke kontrole: formulář pro vývojáře softwaru v Microsoft Security
-Intelligence, „software bez škodlivého kódu“. Číslo podání zapíše do popisu
-vydání. Automaticky to nejde: formulář vyžaduje přihlášení účtem Microsoft
-a veřejné rozhraní pro odesílání nemá.
+Ke všem balíčkům, dalším souborům vydání a instalačním skriptům vytvoří
+`release.yml` potvrzení původu od GitHubu; bez něj vydání skončí chybou.
+V `Cargo.toml` je `publish = "manual"`, takže `release.yml` nechá kompletní
+vydání jako koncept a dokončí ho člověk:
+
+1. Počká, až `release.yml` skončí; odkaz na koncept je v souhrnu běhu.
+2. Stáhne soubory: `gh release download v<verze> --dir <adresář>`.
+3. Každý balíček ověří:
+   `gh attestation verify <soubor> --repo <vlastník>/<repo>`.
+4. Balíčky pro Windows (instalátor a programy z instalace) odešle
+   Microsoftu ke kontrole: formulář pro vývojáře softwaru v Microsoft
+   Security Intelligence, „software bez škodlivého kódu“. Číslo podání
+   doplní do popisu konceptu na GitHubu. Automaticky to nejde: formulář
+   vyžaduje přihlášení účtem Microsoft a veřejné rozhraní pro odesílání
+   nemá.
+5. Na stránce konceptu klikne na „Publish release“ se zapnutým „Set as the
+   latest release“.
+
+Soubory konceptu nemění. Má-li se změnit obsah, koncept smaže, vydá novou
+verzi a ke kontrole odešle její soubory.
 
 Před prvním vydáním nastaví člověk v repu na GitHubu:
 
@@ -103,8 +166,9 @@ Před prvním vydáním nastaví člověk v repu na GitHubu:
    je veřejné a v Settings → General → Releases je zapnuté „Enable release
    immutability“. Ověření: `gh api repos/<vlastník>/<repo>/immutable-releases`
    vrátí `"enabled":true`.
+4. V témže oddílu zvolit `publish`: `auto`, nebo `manual`. BoxMyBot má
+   `manual` kvůli kontrole u Microsoftu.
 
 Klíče se vyrábějí jednou pro všechny appky (`python3 scripts/release.py
 keygen <adresář>`), veřejné leží v `installer/release-keys/`. Automatická
-aktualizace je zatím vypnutá, protože adresa vydání (`update_url`
-v `Cargo.toml`) není určená.
+aktualizace je zapnutá a čte vydání z `update_url` v `Cargo.toml`.

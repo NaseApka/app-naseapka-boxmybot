@@ -1,0 +1,34 @@
+#!/bin/sh
+# project-start <port> <user>: user, home and a network namespace whose
+# only way out is the gate of the project; then SSH for this user only on
+# the port.
+set -e
+# A home made now is told to the core: the agent may have lost its
+# environment (projects/R17).
+[ -d "/home/$2" ] || echo created
+id "$2" >/dev/null 2>&1 || adduser -D -h "/home/$2" -s /bin/bash "$2"
+# An account without a password, not a locked one, or sshd refuses the key.
+sed -i "s/^$2:!/$2:*/" /etc/shadow
+mkdir -p "/home/$2/project" "/home/$2/tmp"
+chown "$2:$2" "/home/$2" "/home/$2/project" "/home/$2/tmp"
+chmod 700 "/home/$2"
+# ~/tmp lives in memory, never on the data disk (sandbox/R13).
+mountpoint -q "/home/$2/tmp" ||
+    mount -t tmpfs -o "size=1g,mode=700,uid=$(id -u "$2"),gid=$(id -g "$2")" tmp "/home/$2/tmp"
+# The user may divide its group; the limit is the whole project.
+mkdir -p "/run/cgroup/$2/main"
+chown "$2:$2" "/run/cgroup/$2" "/run/cgroup/$2/cgroup.procs" \
+    "/run/cgroup/$2/main" "/run/cgroup/$2/main/cgroup.procs"
+ip netns add "$2"
+ip netns exec "$2" ip link set lo up
+# No network card: a dummy interface with the default route, so that a
+# connection anywhere reaches nftables and the gate (netgate) instead of
+# failing with "network unreachable".
+ip netns exec "$2" ip link add gate0 type dummy
+ip netns exec "$2" ip link set gate0 up
+# A source address for programs; 192.0.0.8 is the IPv4 dummy address (RFC 7600).
+ip netns exec "$2" ip addr add 192.0.0.8/32 dev gate0
+ip netns exec "$2" ip route add default dev gate0
+ip netns exec "$2" nft -f /usr/lib/boxmybot/netgate.nft
+setsid sh -c 'echo $$ > "/run/cgroup/$2/main/cgroup.procs"
+exec ip netns exec "$2" /usr/lib/boxmybot/serve-port "$1" "$2"' sh "$1" "$2" >/dev/null 2>&1 </dev/null &

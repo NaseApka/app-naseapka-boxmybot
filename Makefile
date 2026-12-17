@@ -1,5 +1,5 @@
 # Checks and release builds (template-rust-desktop SPEC.md §Build a výstupy).
-APP := naseapka-mcp-buddy
+APP := boxmybot
 VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 TARGET_DIR := $(or $(CARGO_TARGET_DIR),target)
 LINUX_TARGET := x86_64-unknown-linux-gnu
@@ -9,8 +9,8 @@ WINDOWS_TARGET_x86_64 := x86_64-pc-windows-gnu
 WINDOWS_TARGET_aarch64 := aarch64-pc-windows-gnullvm
 DIST := dist
 # More binaries in the package (SPEC.md §Další binárky): names without .exe.
-EXTRA_BINS_LINUX := naseapka-mcp-buddy-connect
-EXTRA_BINS_WINDOWS := naseapka-mcp-buddy-connect
+EXTRA_BINS_LINUX := boxmybot-connect
+EXTRA_BINS_WINDOWS := boxmybot-connect
 # Windows installer (SPEC.md §Instalátor pro Windows): set to 1 to build it.
 WINDOWS_INSTALLER := 1
 # macOS on Apple Silicon (SPEC.md §macOS): set to 1 to let macos.yml build it.
@@ -18,7 +18,7 @@ MACOS := 0
 MACOS_TARGET := aarch64-apple-darwin
 # The oldest macOS the app runs on; an app may raise it.
 MACOS_MIN := 11.0
-EXTRA_BINS_MACOS :=
+EXTRA_BINS_MACOS := boxmybot-connect
 
 # Requirements of the computer from [package.metadata.install] in Cargo.toml
 # (SPEC.md §Instalační skripty) for the Windows installer; empty = not checked.
@@ -32,7 +32,7 @@ $(foreach arch,$(WINDOWS_ARCHS),$(if $(WINDOWS_TARGET_$(arch)),,$(error unknown 
 LLVM_MINGW := $(abspath $(TARGET_DIR))/llvm-mingw-$(shell sed -n 's/^version="\(.*\)"/\1/p' scripts/install_llvm_mingw.sh)
 export PATH := $(PATH):$(LLVM_MINGW)/bin
 
-.PHONY: prototype check check-unsafe fmt prebuilt linux windows macos dist release-files install-scripts clean-dist toolchain-x86_64 toolchain-aarch64
+.PHONY: prototype update-locks check check-macos check-unsafe fmt prebuilt linux windows macos dist release-files install-scripts clean-dist toolchain-x86_64 toolchain-aarch64
 
 # `unsafe` may be allowed only in src/win32 and src/macos, a file or a directory
 # (SPEC.md §Volání systému s `unsafe`).
@@ -52,6 +52,15 @@ check: check-unsafe $(addprefix toolchain-,$(WINDOWS_ARCHS))
 	cargo test --all-features --locked
 	python3 -B -m unittest discover -s tests -p 'test_*.py'
 
+# Code for macOS checked on Linux (SPEC.md §Vývoj). The C code of ring is only
+# pretended to be compiled, hence the separate target directory. How the app
+# behaves shows only on a Mac.
+check-macos: export CC_aarch64_apple_darwin := $(abspath scripts/stub_cc.sh)
+check-macos: export AR_aarch64_apple_darwin := true
+check-macos:
+	rustup target add $(MACOS_TARGET)
+	cargo clippy --all-targets --all-features --locked --target $(MACOS_TARGET) --target-dir $(TARGET_DIR)/check-macos -- -D warnings
+
 toolchain-x86_64:
 
 toolchain-aarch64:
@@ -66,6 +75,11 @@ fmt:
 prebuilt:
 	rm -rf $(DIST)/prebuilt
 	if [ -f package/prebuild.sh ]; then mkdir -p $(DIST)/prebuilt && sh package/prebuild.sh $(DIST)/prebuilt; fi
+
+# Locks of the Alpine and MSYS2 packages with the current versions (spec
+# features/app/distribution.md §Obnova zámků balíčků); before every release.
+update-locks:
+	sh package/vm/update_locks.sh $(TARGET_DIR)/vm-image/msys2
 
 PKG_LINUX := $(APP)-$(VERSION)-x86_64-linux
 
@@ -85,7 +99,7 @@ windows-%: toolchain-%
 	$(call package,windows,$(PKG),$(TARGET_DIR)/$(WINDOWS_TARGET_$*)/release,.exe,$(EXTRA_BINS_WINDOWS),$*)
 	cd $(DIST) && rm -f $(PKG).zip && zip -qr $(PKG).zip $(PKG)
 ifeq ($(WINDOWS_INSTALLER),1)
-	python3 scripts/make_icon.py assets/app.png $(DIST)/app.ico
+	python3 scripts/make_icon.py assets/media/app.png $(DIST)/app.ico
 	makensis -V2 -WX $(NSIS_REQUIREMENTS) -DAPP_ID=$(APP) -DVERSION=$(VERSION) -DARCH=$* -DSRC=../$(DIST)/$(PKG) -DICON=../$(DIST)/app.ico \
 		-DOUTFILE=../$(DIST)/$(PKG)-setup.exe installer/windows.nsi
 endif
@@ -104,7 +118,7 @@ macos:
 	cp $(foreach bin,$(APP) $(EXTRA_BINS_MACOS),$(TARGET_DIR)/$(MACOS_TARGET)/release/$(bin)) $(MACOS_CONTENTS)/MacOS/
 	sed -e 's/@VERSION@/$(VERSION)/g' -e 's/@MACOS_MIN@/$(MACOS_MIN)/g' installer/Info.plist > $(MACOS_CONTENTS)/Info.plist
 	plutil -lint $(MACOS_CONTENTS)/Info.plist
-	python3 scripts/make_icon.py assets/app.png $(MACOS_CONTENTS)/Resources/app.icns
+	python3 scripts/make_icon.py assets/media/app.png $(MACOS_CONTENTS)/Resources/app.icns
 	$(call package_docs,$(MACOS_CONTENTS)/Resources)
 	$(call package_files,macos,$(MACOS_CONTENTS),aarch64)
 	python3 scripts/sign_macos.py $(DIST)/$(PKG_MACOS)/$(APP).app installer/entitlements

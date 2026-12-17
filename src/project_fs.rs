@@ -47,7 +47,7 @@ impl fmt::Display for FsError {
             Self::Protected(path) => write!(
                 f,
                 "\"{path}\" is protected: programs on the computer run commands by this file, so only \
-                 the user can change it, outside of MCP Buddy. Reading is allowed"
+                 the user can change it, outside of BoxMyBot. Reading is allowed"
             ),
             Self::LinkLoop => write!(f, "too many links in the path"),
             Self::NotSupported(what) => write!(f, "{what} not supported in the project folder"),
@@ -151,6 +151,48 @@ const GIT_CONFIG: &str = "\
 \tignorecase = true
 ";
 
+/// What [`ProjectFs::git_facts`] found.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct GitFacts {
+    /// `.git` is a file: a worktree or a submodule.
+    pub is_file: bool,
+    pub shallow: bool,
+    pub partial: bool,
+    pub alternates: bool,
+    pub lfs: bool,
+    /// Names and addresses of remotes.
+    pub remotes: Vec<(String, String)>,
+    /// The current branch.
+    pub head: Option<String>,
+    pub config: String,
+}
+
+/// A quoted value of git configuration.
+fn config_value(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// `[remote "name"]` sections with their `url`.
+pub fn git_remotes(config: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut current: Option<String> = None;
+    for line in config.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            current = line
+                .strip_prefix("[remote \"")
+                .and_then(|r| r.strip_suffix("\"]"))
+                .map(str::to_owned);
+        } else if let (Some(name), Some((key, value))) = (&current, line.split_once('='))
+            && key.trim().eq_ignore_ascii_case("url")
+            && !out.iter().any(|(n, _)| n == name)
+        {
+            out.push((name.clone(), value.trim().to_owned()));
+        }
+    }
+    out
+}
+
 const GITIGNORE: &str = "\
 .env*
 !.env.example
@@ -186,6 +228,11 @@ impl ProjectFs {
             root,
             changes: Mutex::new(()),
         })
+    }
+
+    /// The real path of the project folder.
+    pub fn root(&self) -> &Path {
+        &self.root
     }
 
     fn lock(&self) -> MutexGuard<'_, ()> {
@@ -404,7 +451,7 @@ impl ProjectFs {
                 self.dir.create_dir(folder.path())?;
             }
         }
-        let name = format!(".mcp-buddy-{:016x}.tmp", crate::store::random_u64()?);
+        let name = format!(".boxmybot-{:016x}.tmp", crate::store::random_u64()?);
         let temp = parent.path().join(name);
         let result = (|| {
             let options = OpenOptions::new().write(true).create_new(true).clone();
@@ -514,6 +561,12 @@ impl ProjectFs {
     /// zálohy); `false` when there is one already. Written directly: agents
     /// may not touch the configuration.
     pub fn init_git(&self) -> Result<bool> {
+        self.init_git_with(None)
+    }
+
+    /// Like [`ProjectFs::init_git`], with the remote `origin` at `url` that
+    /// `main` tracks (spec features/github/backup.md §Zapnutí zálohy, krok 2).
+    pub fn init_git_with(&self, origin: Option<&str>) -> Result<bool> {
         let _guard = self.lock();
         let git = Real(vec![".git".to_owned()]);
         if let Some(stored) = self.stored_name(&git)? {
@@ -526,7 +579,13 @@ impl ProjectFs {
         for folder in ["objects/info", "objects/pack", "refs/heads", "refs/tags"] {
             self.dir.create_dir_all(git.path().join(folder))?;
         }
-        self.write_missing(&git.path().join("config"), GIT_CONFIG)?;
+        let config = match origin {
+            Some(url) => format!(
+                "{GIT_CONFIG}[remote \"origin\"]\n\turl = {url}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n"
+            ),
+            None => GIT_CONFIG.to_owned(),
+        };
+        self.write_missing(&git.path().join("config"), &config)?;
         if self
             .stored_name(&Real(vec![".gitignore".to_owned()]))?
             .is_none()
@@ -536,6 +595,108 @@ impl ProjectFs {
         // Last: without it the folder still counts as unfinished.
         self.write_missing(&git.path().join("HEAD"), "ref: refs/heads/main\n")?;
         Ok(true)
+    }
+
+    /// Whether the project has its own git: `.git` that is not just the
+    /// rest of a failed `git init` (`github/R10`).
+    pub fn has_git(&self) -> Result<bool> {
+        let _guard = self.lock();
+        match self.stored_name(&Real(vec![".git".to_owned()]))? {
+            None => Ok(false),
+            Some(stored) => Ok(!self.is_unfinished_git(&Real(vec![stored]))?),
+        }
+    }
+
+    /// What the core reads of the project's own git before a backup
+    /// (`github/R10`).
+    pub fn git_facts(&self) -> Result<GitFacts> {
+        let _guard = self.lock();
+        let Some(stored) = self.stored_name(&Real(vec![".git".to_owned()]))? else {
+            return Ok(GitFacts::default());
+        };
+        let git = Path::new(&stored);
+        let is_file = kind_of(&self.dir.symlink_metadata(git)?) != Kind::Dir;
+        let text = |path: &Path| {
+            self.dir
+                .read(path)
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+                .unwrap_or_default()
+        };
+        if is_file {
+            return Ok(GitFacts {
+                is_file: true,
+                ..GitFacts::default()
+            });
+        }
+        let config = text(&git.join("config"));
+        Ok(GitFacts {
+            is_file: false,
+            shallow: self.dir.exists(git.join("shallow")),
+            alternates: !text(&git.join("objects/info/alternates")).trim().is_empty(),
+            remotes: git_remotes(&config),
+            head: text(&git.join("HEAD"))
+                .trim()
+                .strip_prefix("ref: refs/heads/")
+                .map(str::to_owned),
+            lfs: config.contains("[lfs")
+                || text(Path::new(".gitattributes")).contains("filter=lfs"),
+            partial: config.contains("promisor") || config.contains("partialclone"),
+            config,
+        })
+    }
+
+    /// Adds the remote of the backup and lets `branch` track it; the name is
+    /// `origin` when free, else `backup`, `backup-2`, … (`github/R10`).
+    /// Written directly: `.git/config` is read-only for Linux.
+    pub fn add_backup_remote(&self, url: &str, branch: Option<&str>) -> Result<String> {
+        let _guard = self.lock();
+        let path = Path::new(".git/config");
+        let config = String::from_utf8_lossy(&self.dir.read(path)?).into_owned();
+        if let Some((name, _)) = git_remotes(&config).into_iter().find(|(_, u)| u == url) {
+            return Ok(name);
+        }
+        let taken: Vec<String> = git_remotes(&config).into_iter().map(|(n, _)| n).collect();
+        let name = std::iter::once("origin".to_owned())
+            .chain(std::iter::once("backup".to_owned()))
+            .chain((2..100).map(|n| format!("backup-{n}")))
+            .find(|n| !taken.contains(n))
+            .ok_or_else(|| FsError::Io(io::Error::other("no free name of a remote")))?;
+        let mut added = config;
+        if !added.is_empty() && !added.ends_with('\n') {
+            added.push('\n');
+        }
+        added.push_str(&format!(
+            "[remote \"{name}\"]\n\turl = {url}\n\tfetch = +refs/heads/*:refs/remotes/{name}/*\n"
+        ));
+        if let Some(branch) = branch {
+            // A later section wins in git: the branch now tracks the backup.
+            added.push_str(&format!(
+                "[branch \"{branch}\"]\n\tremote = {name}\n\tmerge = refs/heads/{branch}\n"
+            ));
+        }
+        self.dir.write(path, added.as_bytes())?;
+        Ok(name)
+    }
+
+    /// Saves the name of a change as the description of its branch
+    /// (spec features/github/changes.md).
+    pub fn describe_branch(&self, branch: &str, name: &str) -> Result<()> {
+        let _guard = self.lock();
+        let path = Path::new(".git/config");
+        let mut config = self.dir.read(path)?;
+        if !config.is_empty() && !config.ends_with(b"\n") {
+            config.push(b'\n');
+        }
+        let section = config_value(branch);
+        let name: String = name
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        let name = config_value(&name);
+        config
+            .extend_from_slice(format!("[branch {section}]\n\tdescription = {name}\n").as_bytes());
+        self.dir.write(path, &config)?;
+        Ok(())
     }
 
     /// What a failed `git init` leaves: no HEAD, objects or branches.
@@ -704,6 +865,78 @@ mod tests {
         assert!(!fs.init_git().unwrap());
         assert!(!dir.path().join(".gitignore").exists());
         assert_eq!(git(dir.path(), &["log", "--format=%s"]), "first\n");
+    }
+
+    #[test]
+    fn git_for_a_backup_has_origin_tracked_by_main() {
+        let dir = tempfile::tempdir().unwrap();
+        let fs = ProjectFs::open(dir.path()).unwrap();
+        assert!(!fs.has_git().unwrap());
+        std::fs::create_dir_all(dir.path().join(".git/refs")).unwrap();
+        assert!(!fs.has_git().unwrap(), "rest of a failed git init");
+        let url = "https://github.com/jan/web.git";
+        assert!(fs.init_git_with(Some(url)).unwrap());
+        assert!(fs.has_git().unwrap());
+        assert_eq!(
+            git(dir.path(), &["remote", "get-url", "origin"]),
+            format!("{url}\n")
+        );
+        assert_eq!(
+            git(dir.path(), &["config", "branch.main.remote"]),
+            "origin\n"
+        );
+        assert!(
+            !fs.init_git_with(Some("https://github.com/x/y.git"))
+                .unwrap()
+        );
+        assert_eq!(
+            git(dir.path(), &["remote", "get-url", "origin"]),
+            format!("{url}\n")
+        );
+    }
+
+    #[test]
+    fn backup_remote_keeps_existing_remotes() {
+        let dir = tempfile::tempdir().unwrap();
+        let fs = ProjectFs::open(dir.path()).unwrap();
+        git(dir.path(), &["init", "-q", "-b", "dev"]);
+        git(
+            dir.path(),
+            &["remote", "add", "origin", "https://github.com/public/x.git"],
+        );
+        let facts = fs.git_facts().unwrap();
+        assert_eq!(facts.head.as_deref(), Some("dev"));
+        assert_eq!(
+            facts.remotes,
+            vec![("origin".into(), "https://github.com/public/x.git".into())]
+        );
+        assert!(!facts.shallow && !facts.is_file && !facts.lfs && !facts.alternates);
+        let url = "https://github.com/jan/x.git";
+        assert_eq!(fs.add_backup_remote(url, Some("dev")).unwrap(), "backup");
+        assert_eq!(
+            fs.add_backup_remote(url, Some("dev")).unwrap(),
+            "backup",
+            "repeated"
+        );
+        assert_eq!(
+            git(dir.path(), &["remote", "get-url", "origin"]),
+            "https://github.com/public/x.git\n"
+        );
+        assert_eq!(
+            git(dir.path(), &["config", "branch.dev.remote"]),
+            "backup\n"
+        );
+        std::fs::write(dir.path().join(".git/shallow"), "").unwrap();
+        assert!(fs.git_facts().unwrap().shallow);
+        let other = tempfile::tempdir().unwrap();
+        std::fs::write(other.path().join(".git"), "gitdir: /x\n").unwrap();
+        assert!(
+            ProjectFs::open(other.path())
+                .unwrap()
+                .git_facts()
+                .unwrap()
+                .is_file
+        );
     }
 
     #[cfg(unix)]

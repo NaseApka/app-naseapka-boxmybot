@@ -17,7 +17,7 @@ Po povolení vrátí `granted` a `token`. Agent smí mít povolených víc proje
 
 ## Token (`mcp/R22`)
 
-- 32 náhodných bajtů z generátoru systému, zakódované base64url s předponou `mbp_` (`mbp_…`). Jádro ukládá jen SHA-256 tokenu v `state.yaml` (`ProjectGrant`, `entities.md`), samotný token nikam.
+- 32 náhodných bajtů z generátoru systému, zakódované base64url s předponou `bmb_` (`bmb_…`). Jádro ukládá jen SHA-256 tokenu v `state.yaml` (`ProjectGrant`, `entities.md`), samotný token nikam.
 - Platí jen pro svůj projekt (podle `project_id`, ne podle názvu nebo cesty), přežije restart appky i počítače a zanikne po 7 dnech bez volání s ním (`last_used_at`; kontrola při každém volání a jednou za hodinu).
 - Každý nástroj kromě `list_projects`, `request_project` a `list_templates` má povinný parametr `token` místo dřívějšího `project`. Neplatný, prošlý, odebraný nebo chybějící token vrátí chybu `project_access_required`: „This project token is not valid (missing, expired or revoked). Call request_project again to ask the user for access.“ Chyba neprozradí, ke kterému projektu token patřil.
 - Smazání projektu (`projects/R17`) jeho povolení zruší. Připojení projektu k jiné složce (`projects/R17`) povolení zachová, protože jde o tentýž projekt v appce.
@@ -26,7 +26,11 @@ Popisy nástrojů a odpověď `request_project` agentovi řeknou: požádat o pr
 
 ## Povolené projekty v okně (`mcp/R22`)
 
-V hlavním okně oddíl **Povolené projekty**: projekt, agent (název klienta při povolení), kdy povoleno, kdy naposledy použito, kdy vyprší, tlačítko **Odebrat**. Totéž v detailu projektu. Odebrání nečeká na potvrzení a hned platí.
+V hlavním okně oddíl **Povolené projekty**: projekt, agent (jméno podle `features/mcp/connection.md` §Přehled agentů), kdy povoleno, kdy naposledy použito, kdy vyprší, tlačítko **Odebrat**. Totéž v detailu projektu.
+
+Každá nová konverzace téhož agenta si vyžádá vlastní povolení a okno konverzace nerozezná. Platná povolení téhož projektu (`project_id`) a téhož agenta proto tvoří jeden řádek. Tentýž agent znamená shodné jméno, pod kterým ho okno ukazuje: chat a záložka Code v Claude Desktop jsou jeden agent Claude. Neznámý klient se ukazuje a seskupuje pod svým názvem. `ProjectGrant` dál ukládá původní název klienta, jméno se z něj odvodí až v okně. Je-li jich víc, řádek uvede počet („web – Claude, 4 povolení“) a ukáže u každého údaje nejpozdější čas ze všech: posledního povolení, posledního použití a vypršení.
+
+Odebrat odebere najednou všechna povolení, která má projekt s tímto agentem ve chvíli stisku; nečeká na potvrzení a hned platí. Další konverzace agenta si musí o projekt znovu požádat. Seskupení je jen v okně: tokeny zůstávají samostatné, každý vyprší sám po 7 dnech bez volání a nové povolení starší tokeny neruší. Čekající žádosti o projekt se neseskupují a Odebrat je nemění.
 
 ## Odebrání a vypršení
 
@@ -41,3 +45,4 @@ Linux dostane spojení projektu (a tím jeho soubory) jen pro projekty s platný
 3. Bez povolení agent z `list_projects` zjistí jen názvy; Linux nemá spojení projektu, který povolený není (`mcp/R1`, `mcp/R6`, `sandbox/R8`).
 4. Zamítnutá žádost vrátí `denied` a projekt zůstane nedostupný; žádost založení bez povolení složku nezaloží (`mcp/R6`).
 5. Jeden agent se dvěma povolenými projekty pracuje v obou souběžně, každým tokenem jen ve svém (`mcp/R6`, `mcp/R9`).
+6. Tři povolení téhož projektu a agenta jsou v okně i v detailu projektu jeden řádek s počtem 3, i když část vznikla v chatu a část v záložce Code Claude Desktop. Odebrat zneplatní všechny tři tokeny do 1 s, povolení jiného agenta nebo jiného projektu zůstane (`mcp/R22`).

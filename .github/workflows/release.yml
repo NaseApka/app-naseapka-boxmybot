@@ -4,7 +4,8 @@ name: Release
 # tag v<version>; the tag must equal `version` in Cargo.toml. Builds the
 # packages of all platforms the app has on, signs release.json in the
 # environment `release` (secret RELEASE_SIGNING_KEY, only for tags v*) and
-# publishes the release by the channel in Cargo.toml (SPEC.md §Cesty vydání).
+# publishes the release, or leaves a draft for a human, by the channel and
+# `publish` in Cargo.toml (SPEC.md §Cesty vydání).
 on:
   push:
     tags: ["v*"]
@@ -32,7 +33,9 @@ jobs:
 
       # Before the long build: fails for no or the undecided private channel.
       - name: Cesta vydání
-        run: python3 scripts/release.py channel "${GITHUB_REPOSITORY}"
+        run: |
+          python3 scripts/release.py channel "${GITHUB_REPOSITORY}"
+          python3 scripts/release.py publish
 
       - name: Staví se macOS?
         id: platforms
@@ -115,6 +118,9 @@ jobs:
     environment: release
     permissions:
       contents: write
+      # Both for actions/attest.
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v7
 
@@ -136,9 +142,24 @@ jobs:
       - name: Instalační skripty
         run: python3 scripts/release.py scripts dist/install
 
+      # Provenance of the final files (SPEC.md §Cesty vydání); a failure ends
+      # the release. Verify: gh attestation verify <file> --repo <owner>/<repo>
+      - name: Potvrzení původu
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/*-setup.exe
+            dist/*.dmg
+            dist/release-files/*
+            dist/install/install.sh
+            dist/install/install.ps1
+
       # Channel github (SPEC.md §Cesty vydání): a draft gets all files, the
       # signed description last; publishing makes it "latest" and, with
       # immutable releases on, locks its files. Nothing older is deleted.
+      # With publish = "manual" the draft stays for a human to publish.
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -150,4 +171,10 @@ jobs:
             dist/*.zip dist/*.tar.gz $(ls dist/*-setup.exe dist/*.dmg 2>/dev/null) \
             $(ls dist/release-files/* 2>/dev/null) dist/install/install.sh dist/install/install.ps1
           gh release upload "${GITHUB_REF_NAME}" dist/release.json dist/release.json.sig
-          gh release edit "${GITHUB_REF_NAME}" --draft=false --latest
+          publish=$(python3 scripts/release.py publish)
+          if [ "$publish" = auto ]; then
+            gh release edit "${GITHUB_REF_NAME}" --draft=false --latest
+          else
+            url=$(gh release view "${GITHUB_REF_NAME}" --json url --jq .url)
+            echo "Koncept vydání čeká na zveřejnění člověkem: ${url}" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi

@@ -1,6 +1,6 @@
 //! Start after sign-in (SPEC.md §Běh na pozadí s ikonou). The system is the
 //! only source of truth (the registry on Windows, `~/.config/autostart` on
-//! Linux); the choice is not kept in `settings.yaml`.
+//! Linux, `~/Library/LaunchAgents` on macOS); the choice is not kept in `settings.yaml`.
 
 use std::path::Path;
 
@@ -9,6 +9,45 @@ use crate::store::{State, change_state};
 /// Command written to the registry.
 pub fn command(exe: &Path) -> String {
     format!("\"{}\" --background", exe.display())
+}
+
+/// Id of the LaunchAgent on macOS; the file name is `<id>.plist`.
+pub fn agent_id() -> String {
+    format!("cz.naseapka.{}", crate::APP_NAME)
+}
+
+/// LaunchAgent for macOS. `AbandonProcessGroup`: without it the end of the
+/// core would also kill the new version started by an update.
+pub fn launch_agent(exe: &Path) -> String {
+    let escape = |text: &str| {
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    };
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>{label}</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>{exe}</string>
+		<string>--background</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>AbandonProcessGroup</key>
+	<true/>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+</dict>
+</plist>
+"#,
+        label = escape(&agent_id()),
+        exe = escape(&exe.display().to_string()),
+    )
 }
 
 #[cfg(windows)]
@@ -132,9 +171,71 @@ pub mod system {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub mod system {
+    use std::io::{self, ErrorKind};
+    use std::path::PathBuf;
+
+    use crate::i18n::{tr, tr_args};
+
+    fn file() -> Result<PathBuf, String> {
+        let dirs = directories::BaseDirs::new().ok_or_else(|| tr("home-not-found"))?;
+        Ok(dirs
+            .home_dir()
+            .join("Library/LaunchAgents")
+            .join(format!("{}.plist", super::agent_id())))
+    }
+
+    fn own_agent() -> io::Result<String> {
+        Ok(super::launch_agent(&std::env::current_exe()?))
+    }
+
+    /// On only when the agent starts this very binary.
+    pub fn enabled() -> Result<bool, String> {
+        let path = file()?;
+        let read = || -> io::Result<bool> { Ok(std::fs::read_to_string(&path)? == own_agent()?) };
+        match read() {
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+            other => other
+                .map_err(|e| tr_args("autostart-read-failed", &[("reason", e.to_string().into())])),
+        }
+    }
+
+    /// The system reads the directory at sign-in; nothing starts or stops now.
+    pub fn set(enabled: bool) -> Result<(), String> {
+        let path = file()?;
+        let write = || -> io::Result<()> {
+            if enabled {
+                if let Some(dir) = path.parent() {
+                    std::fs::create_dir_all(dir)?;
+                }
+                return std::fs::write(&path, own_agent()?);
+            }
+            match std::fs::remove_file(&path) {
+                Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+                other => other,
+            }
+        };
+        write().map_err(|e| {
+            tr_args(
+                "autostart-write-failed",
+                &[("reason", e.to_string().into())],
+            )
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launch_agent_escapes_the_path_and_survives_an_update() {
+        let agent = launch_agent(Path::new("/Users/jan/A & B/app"));
+        assert!(agent.contains("<string>/Users/jan/A &amp; B/app</string>"));
+        assert!(agent.contains("<string>--background</string>"));
+        assert!(agent.contains("<key>AbandonProcessGroup</key>\n\t<true/>"));
+    }
 
     #[test]
     fn turned_on_once_and_again_after_reinstalling() {

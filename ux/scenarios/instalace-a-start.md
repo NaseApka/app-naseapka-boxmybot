@@ -1,0 +1,52 @@
+# Instalace a první start
+
+Platforma: Windows 11 (x86-64). Velikosti okna 1366×768 a 1920×1080.
+
+## S1 Instalace bez práv správce
+Pokrývá: platform/R2, platform/R11
+1. Jako běžný uživatel spustím `…-windows-setup.exe`.
+2. Projdu instalátorem.
+3. Zopakuji instalaci přes běžící appku.
+
+Očekávám: instalace neptá na heslo správce, appka je v nabídce Start s vlastní ikonou, instalace končí otevřením okna appky a trvá asi minutu (naměřeno 78 s až 2,5 min podle zatížení virtuálu).
+
+## S2 Úvodní obrazovka – pokračovat v tomto účtu
+Pokrývá: ui/R11
+1. Po instalaci se otevře okno.
+2. Přečtu text a zkusím okno zavřít bez volby, pak ho znovu otevřu z ikony.
+3. Kliknu „Souhlasím, pokračovat v tomto účtu“.
+
+Očekávám: úvodní obrazovka je první, srozumitelná, žádná volba předvybraná; po zavření se ukáže znovu; tlačítko Zastavit práci je nahoře; ikona je ve stavu „čeká na vás žádost“; po volbě následuje první spuštění.
+
+## S3 Úvodní obrazovka – samostatný účet
+Pokrývá: ui/R11, platform/R13
+1. Na úvodní obrazovce kliknu „Chci samostatný účet“.
+2. Kliknu Zkopírovat, pak Zpět.
+
+Očekávám: text pro AI obsahuje název a verzi Windows a celý instalační příkaz s `--separate-account`; Zkopírovat dá text do schránky; je tu Odebrat BoxMyBot z tohoto účtu a Zpět vrátí na volbu.
+
+## S4 Výběr kořenové složky
+Pokrývá: ui/R7, projects/R1, projects/R15
+1. Na kroku složky vidím předvyplněno `%USERPROFILE%\BoxMyBot`.
+2. Zkusím Vybrat jinou složku → domovskou složku.
+3. Vyberu složku s podsložkami.
+4. Nakonec potvrdím Použít výchozí.
+
+Očekávám: složka vznikne až potvrzením; domovská složka je odmítnuta s vysvětlením proč; u složky s podsložkami appka před potvrzením vyjmenuje budoucí projekty.
+
+## S5 Návod k propojení s agentem
+Pokrývá: ui/R1, ui/R7, mcp/R2, mcp/R3, mcp/R4, mcp/R20
+1. Po potvrzení složky se otevře Propojení s agentem. Vyberu Claude i ChatGPT/Codex a pokračuji.
+2. U Claude kliknu Uložit rozšíření.
+3. U ChatGPT/Codex kliknu Zkopírovat a Otevřít soubor: bez `config.toml`, s platným s vlastními volbami a s poškozeným.
+4. Nechám návod 2 minuty bez připojení, pak agenta připojím.
+5. Návod zavřu klávesou Esc a znovu otevřu tlačítkem Propojit agenta v hlavním okně.
+
+Očekávám: `boxmybot.mcpb` je ve Stažených souborech a ukáže se ve složce, návod zůstane na místě a ukáže cestu; návod Claude neobsahuje žádný soubor nastavení ani omezení agenta; text pro Codex zachová dosavadní volby a přidá jen `[mcp_servers.boxmybot]`; soubor nastavení appka nezmění; u poškozeného souboru nabídne jen vlastní část a řekne to; chyby jsou hned pod tlačítkem; bez připojení po 2 minutách poradí, po připojení ukáže „Propojeno“ se jménem; krok jde přeskočit.
+
+## S6 Ikona v oznamovací oblasti
+Pokrývá: ui/R6, ui/R8, ui/R9
+1. Po prvním spuštění zavřu okno.
+2. Podívám se do lišty, otevřu menu ikony.
+
+Očekávám: ikona je vidět přímo v liště (ne pod šipkou); popisek „BoxMyBot“; popisek i menu s připojeným agentem ukazují „Připojení agenti: N“ a ikona má zelenou značku; menu má Otevřít, Zastavit práci (červeně), Ukončit (s běžícím příkazem na pozadí se zeptá); Vypnout Linux jen když běží; po zavření okna neběží proces okna ani emulátor.

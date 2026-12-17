@@ -46,7 +46,14 @@ impl AgentClient {
 
     /// Name for the user; an unknown agent keeps its own.
     pub fn display_name(&self) -> &str {
-        match self.name.as_str() {
+        display_name(&self.name)
+    }
+}
+
+/// Name of a client for the user.
+pub fn display_name(name: &str) -> &str {
+    {
+        match name {
             "claude-ai" => "Claude",
             // The Code tab of Claude Desktop adds the name of the server.
             name if name.starts_with("local-agent-mode-") => "Claude",
@@ -124,7 +131,7 @@ mod tests {
         let long = format!("x\n{}", "y".repeat(500));
         assert_eq!(AgentClient::new(&long, "").name.len(), NAME_CHARS);
         assert_eq!(AgentClient::new("claude-ai", "").display_name(), "Claude");
-        let code_tab = AgentClient::new("local-agent-mode-mcp-buddy", "");
+        let code_tab = AgentClient::new("local-agent-mode-boxmybot", "");
         assert_eq!(code_tab.display_name(), "Claude");
         let codex = AgentClient::new("codex-mcp-client", "");
         assert_eq!(codex.display_name(), "ChatGPT/Codex");
@@ -143,7 +150,7 @@ mod tests {
         let shown = latest_by_display_name(vec![
             seen("claude-ai", 5),
             seen("other", 1),
-            seen("local-agent-mode-mcp-buddy", 9),
+            seen("local-agent-mode-boxmybot", 9),
         ]);
         let shown: Vec<_> = shown
             .iter()

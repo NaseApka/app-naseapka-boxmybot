@@ -1,0 +1,20 @@
+# Network of one project (spec features/network/domains.md §Cesta do
+# internetu): TCP to the gate, DNS to its DNS port, other UDP dropped.
+# netgate listens on 127.0.0.1: 1080 TCP, 1053 DNS.
+table inet boxmybot {
+    chain nat {
+        type nat hook output priority -100; policy accept;
+        meta nfproto ipv4 udp dport 53 redirect to :1053
+        meta nfproto ipv4 tcp dport 53 redirect to :1053
+        ip daddr 127.0.0.0/8 return
+        meta nfproto ipv4 meta l4proto tcp redirect to :1080
+    }
+    chain out {
+        type filter hook output priority 0; policy accept;
+        oifname "lo" accept
+        ip daddr 127.0.0.0/8 accept
+        ip6 daddr ::1 accept
+        meta l4proto tcp reject with tcp reset
+        reject
+    }
+}

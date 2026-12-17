@@ -1,0 +1,15 @@
+#!/bin/sh
+# project-remove <user>: a user of a project the app no longer knows, with
+# its home and everything it runs (projects/R17).
+set -e
+case "$1" in ''|*[!a-z0-9-]*) echo "bad user" >&2; exit 2 ;; esac
+group=/run/cgroup/$1
+if [ -d "$group" ]; then
+    echo 1 > "$group/cgroup.kill"
+    while grep -q '^populated 1' "$group/cgroup.events"; do sleep 0.05; done
+    find "$group" -depth -type d -exec rmdir {} +
+fi
+ip netns del "$1" 2>/dev/null || true
+mountpoint -q "/home/$1/tmp" && umount "/home/$1/tmp"
+if id "$1" >/dev/null 2>&1; then deluser "$1" 2>/dev/null || true; fi
+rm -rf "/home/$1" "/etc/boxmybot/users/$1.gitconfig"

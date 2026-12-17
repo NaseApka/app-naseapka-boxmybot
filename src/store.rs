@@ -41,8 +41,10 @@ pub(crate) fn random_u64() -> std::io::Result<u64> {
     getrandom::u64().map_err(std::io::Error::other)
 }
 
-fn read_yaml<T: DeserializeOwned + Default>(path: &Path) -> Result<T, String> {
-    match std::fs::read_to_string(path) {
+pub fn read_yaml<T: DeserializeOwned + Default>(path: &Path) -> Result<T, String> {
+    // Notepad may save UTF-8 with a byte order mark.
+    let read = std::fs::read_to_string(path);
+    match read.map(|t| t.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(t)) {
         Ok(text) if text.trim().is_empty() => Ok(T::default()),
         // The message of serde_yaml_ng carries the line and column.
         Ok(text) => serde_yaml_ng::from_str(&text).map_err(|e| format!("{}: {e}", path.display())),
@@ -51,7 +53,7 @@ fn read_yaml<T: DeserializeOwned + Default>(path: &Path) -> Result<T, String> {
     }
 }
 
-fn write_yaml<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
+pub fn write_yaml<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
     let text = serde_yaml_ng::to_string(value).map_err(|e| e.to_string())?;
     write_atomic(path, text.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))
 }
@@ -62,6 +64,11 @@ fn write_yaml<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
 pub struct ProjectConfig {
     pub allowed_domains: Vec<Permission>,
     pub allowed_sets: Vec<SetRef>,
+    /// Remote servers (`remote/R2`); passwords and keys are in the
+    /// credential store.
+    #[cfg(feature = "mcp")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub remote_servers: Vec<crate::remote::RemoteServer>,
 }
 
 /// Key: full path of the project folder (`projects/R17`).
@@ -223,14 +230,64 @@ pub struct ProjectState {
     /// Linux has made the home of the project at least once.
     #[serde(default, skip_serializing_if = "is_false")]
     pub home_made: bool,
+    /// Remote servers the user confirmed: `server_id` and the fingerprint of
+    /// the confirmed settings (`remote/R2`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub remote_confirmed: BTreeMap<String, String>,
+    /// Files the app uploaded to each server; only these may a comparison
+    /// delete (`remote/R5`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub uploaded_paths: BTreeMap<String, BTreeSet<String>>,
     /// The home was made again empty; cleared by the first successful
     /// `run_command` (`projects/R17`).
     #[serde(default, skip_serializing_if = "is_false")]
     pub home_recreated: bool,
+    /// The project was made from a template (`templates/R1`, `templates/R7`).
+    #[cfg(feature = "mcp")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<TemplateOrigin>,
+    /// The backup on GitHub (`github/R3`, entities.md §Backup).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup: Option<Backup>,
+    /// Změny a verze as last read for the window (`github/R15`).
+    #[cfg(feature = "mcp")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_view: Option<crate::git_changes::View>,
+    /// Protected files from GitHub left out of the folder until the user
+    /// adds them: path and git object id (`github/R11`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub withheld_files: BTreeMap<String, String>,
     /// Blocked domains of builds before the protocol and port existed; they
     /// cannot be converted and are dropped on the next save.
     #[serde(default, rename = "blocked_domains", skip_serializing)]
     pub legacy_blocked_domains: Dropped,
+}
+
+/// The repository a project is backed up to (`github/R3`, `github/R9`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Backup {
+    /// Off after Vypnout zálohu; the binding stays for the record.
+    pub enabled: bool,
+    /// `<owner>/<name>` on GitHub.
+    pub repository: String,
+    /// Name of the remote in the project's git (`origin`, `backup`, …).
+    pub remote: String,
+    /// Seconds since 1970 of the last successful push.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_pushed_at: Option<u64>,
+}
+
+/// Where a project came from, and settings of the template waiting for
+/// the user (`templates/R6`).
+#[cfg(feature = "mcp")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TemplateOrigin {
+    pub template_id: String,
+    pub template_version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings_pending: Option<crate::templates::Settings>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -293,6 +350,38 @@ pub struct State {
     pub project_grants: Vec<ProjectGrant>,
     /// The user stopped all work; holds over a restart (`ui/R14`).
     pub work_stopped: Option<project_access::WorkStopped>,
+    /// Choice of the welcome screen; `None` shows it (`ui/R11`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_choice: Option<AccountChoice>,
+    /// The user knows that Linux runs slower without KVM (spec ubuntu.md).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub slow_linux_noted: bool,
+    /// The connected GitHub account, without the token (`github/R2`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github_account: Option<crate::github::GithubAccount>,
+    /// Záloha nastavení of this computer (`backup/R1`, `backup/R6`).
+    #[cfg(feature = "mcp")]
+    #[serde(default)]
+    pub settings_backup: crate::settings_backup::Local,
+    /// Exceptions and servers of restored projects waiting for the user,
+    /// by folder name (`backup/R5`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub restore_offers: BTreeMap<String, ProjectConfig>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountChoice {
+    ThisAccount,
+    Separate,
+}
+
+/// Whether the user has passed the welcome screen; unreadable state counts
+/// as not (`ui/R11`).
+pub fn setup_finished() -> bool {
+    state_path()
+        .and_then(|p| State::load(&p))
+        .is_ok_and(|s| s.account_choice.is_some())
 }
 
 /// `projects.yaml` is with the settings the user may edit (`network/R6`).
@@ -369,6 +458,14 @@ impl State {
                     home_made: false,
                     home_recreated: false,
                     agent_originated_domains: Vec::new(),
+                    remote_confirmed: BTreeMap::new(),
+                    uploaded_paths: BTreeMap::new(),
+                    #[cfg(feature = "mcp")]
+                    template: None,
+                    backup: None,
+                    withheld_files: BTreeMap::new(),
+                    #[cfg(feature = "mcp")]
+                    git_view: None,
                 });
                 self.projects.len() - 1
             }
@@ -469,14 +566,17 @@ impl State {
             .map(|p| p.path.as_path())
     }
 
-    /// Removes a grant; returns the folder of its project.
-    pub fn revoke(&mut self, grant_id: &str) -> Option<PathBuf> {
-        let at = self
-            .project_grants
-            .iter()
-            .position(|g| g.grant_id == grant_id)?;
-        let grant = self.project_grants.remove(at);
-        self.folder_of(&grant.project_id).map(Path::to_owned)
+    /// Removes all grants of the project for the agent, named as in the
+    /// window (`agents::display_name`); returns the folder of the project when there were any.
+    pub fn revoke(&mut self, project_id: &str, agent: &str) -> Option<PathBuf> {
+        let before = self.project_grants.len();
+        self.project_grants.retain(|g| {
+            g.project_id != project_id || crate::agents::display_name(&g.client_name) != agent
+        });
+        if self.project_grants.len() == before {
+            return None;
+        }
+        self.folder_of(project_id).map(Path::to_owned)
     }
 
     /// Drops expired grants; returns the folders of projects left without any
@@ -787,6 +887,16 @@ mod tests {
     }
 
     #[test]
+    fn byte_order_mark_of_notepad_is_accepted() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("list.yaml");
+        std::fs::write(&path, "\u{feff}- a\n").unwrap();
+        assert_eq!(read_yaml::<Vec<String>>(&path).unwrap(), ["a"]);
+        std::fs::write(&path, "\u{feff}").unwrap();
+        assert!(read_yaml::<Vec<String>>(&path).unwrap().is_empty());
+    }
+
+    #[test]
     fn exception_of_one_project_does_not_apply_to_another() {
         let dir = tempfile::tempdir().unwrap();
         let mut file = ProjectsFile::open(dir.path().join("projects.yaml"));
@@ -1043,6 +1153,45 @@ mod tests {
         assert_eq!(after.projects, [expected]);
         assert!(f.state.missing(&f.root()).unwrap().is_empty());
         assert!(f.projects.find(&web).is_none());
+    }
+
+    #[test]
+    fn grant_follows_the_attached_folder() {
+        let mut f = Files::new();
+        let (web, new) = (f.folder("web"), f.folder("new"));
+        let token = f.state.grant(&web, "Claude", 10).unwrap();
+        std::fs::rename(&web, &new).unwrap();
+        f.attach("web", "new").unwrap();
+
+        assert!(f.state.is_granted(&new));
+        assert!(f.state.is_granted_to(&new, "Claude"));
+        assert!(!f.state.is_granted(&web));
+        assert_eq!(f.state.use_token(&token, 11).0, Some(new.clone()));
+        let saved = State::load(&f.state_path()).unwrap();
+        assert!(saved.is_granted(&new));
+    }
+
+    /// project-access.md kritérium 6.
+    #[test]
+    fn revoking_takes_every_grant_of_the_agent_in_the_project() {
+        let mut f = Files::new();
+        let (web, api) = (f.folder("web"), f.folder("api"));
+        let claude: Vec<_> = ["claude-ai", "local-agent-mode-boxmybot", "claude-ai"]
+            .iter()
+            .map(|client| f.state.grant(&web, client, 2).unwrap())
+            .collect();
+        let codex = f.state.grant(&web, "codex", 3).unwrap();
+        let other = f.state.grant(&api, "claude-ai", 4).unwrap();
+        let id = f.state.project(&web).unwrap().project_id.clone();
+
+        assert_eq!(f.state.revoke(&id, "Claude"), Some(web.clone()));
+
+        for token in &claude {
+            assert_eq!(f.state.use_token(token, 5).0, None);
+        }
+        assert_eq!(f.state.use_token(&codex, 5).0, Some(web));
+        assert_eq!(f.state.use_token(&other, 5).0, Some(api));
+        assert_eq!(f.state.revoke(&id, "Claude"), None);
     }
 
     #[test]

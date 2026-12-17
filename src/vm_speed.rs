@@ -159,7 +159,7 @@ pub async fn measure(
             }
         }
         if let Err(e) = one(&link, name, &stats, &mut say).await {
-            let log = run(control, "cat /run/buddy/direct.log").await;
+            let log = run(control, "cat /run/boxmybot/direct.log").await;
             say(format!("{name}: {e}; {}", log.unwrap_or_default()));
         }
         let unmount = "cd / && umount -l ~/project || fusermount3 -uz ~/project";
@@ -284,7 +284,7 @@ fn direct(user: &str, port: u8, free_port: u8) -> String {
         .replace("$(id -g)", &format!("$(id -g {user})"));
     format!(
         "exec 3<>{} </dev/null; \
-         setsid {} sshfs -f :/ /home/{user}/project -o allow_other,{options} <&3 >&3 2>/run/buddy/direct.log &",
+         setsid {} sshfs -f :/ /home/{user}/project -o allow_other,{options} <&3 >&3 2>/run/boxmybot/direct.log &",
         port_file(free_port),
         inside(port)
     )

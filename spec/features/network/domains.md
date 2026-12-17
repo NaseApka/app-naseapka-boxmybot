@@ -22,7 +22,7 @@ Programy proto nepotřebují proxy ani jiné nastavení (`network/R17`): `ssh`, 
 3. Jméno přeloží jádro a připojí se přesně na ověřenou adresu. Adresa tohoto počítače se odmítne vždy. Adresa místní sítě (soukromé rozsahy, link-local, CGNAT, ULA) se odmítne, ledaže je povolení zadané uživatelem přesným jménem (`entities.md` §DomainException, původ); potvrzení žádosti agenta ani sada nestačí, protože uživatel z dotazu nepozná, že jméno míří do jeho sítě (`network/R16`).
 4. Obsah jádro nečte ani nedešifruje, kromě začátku spojení podle §Rozpoznání protokolu. Spojení jádro samo časem neukončuje, ani dlouho otevřené (WebSocket, `network/R15`).
 
-Zablokované spojení skončí hned (RST); u nešifrovaného HTTP jádro nejdřív vrátí 403 s textem „MCP Buddy blocked access to X (port P, protocol Q): <důvod>. Use the request_domain tool to ask for it.“ Nedostupný server: u HTTP 502 s jiným textem, jinak odmítnuté spojení; neexistující jméno `NXDOMAIN` (`network/R7`).
+Zablokované spojení skončí hned (RST); u nešifrovaného HTTP jádro nejdřív vrátí 403 s textem „BoxMyBot blocked access to X (port P, protocol Q): <důvod>. Use the request_domain tool to ask for it.“ Nedostupný server: u HTTP 502 s jiným textem, jinak odmítnuté spojení; neexistující jméno `NXDOMAIN` (`network/R7`).
 
 Odebrání povolení ukončí i jeho otevřená spojení.
 

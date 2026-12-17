@@ -15,7 +15,7 @@
   { [Správa obnovovacího kódu] | [Správa zálohy na GitHubu] }
   [Vypnout zálohu]
   --
-  [Odinstalovat MCP Buddy] | <color:#757575>Mac a Ubuntu</color>
+  [Odinstalovat BoxMyBot] | <color:#757575>Mac a Ubuntu</color>
 }
 {^"<b>2 · Pokročilý režim</b>"
   Režim | ( ) Začátečnický | (x) Pokročilý
@@ -30,7 +30,7 @@
   { [Správa obnovovacího kódu] | [Správa zálohy na GitHubu] }
   [Vypnout zálohu]
   --
-  [Odinstalovat MCP Buddy] | <color:#757575>Mac a Ubuntu</color>
+  [Odinstalovat BoxMyBot] | <color:#757575>Mac a Ubuntu</color>
 }
 {^"<b>3 · Záloha se nepodařila aktualizovat</b>"
   Záloha nastavení | <color:#C0392B><b>chyba</b></color>

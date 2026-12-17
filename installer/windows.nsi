@@ -12,14 +12,14 @@ Unicode true
 !include "FileFunc.nsh"
 
 ; --- App-specific: name, requirements, shortcuts ---------------------
-!define DISPLAY_NAME "MCP Buddy"
+!define DISPLAY_NAME "BoxMyBot"
 !define PUBLISHER "NašeApka"
 ; What the computer should have (MIN_BUILD, MIN_RAM_MB, MIN_CPUS) comes from
 ; [package.metadata.install] in Cargo.toml through the Makefile; an unmet one
 ; only warns, not defined = not checked.
 ; -------------------------------------------------------------------------
 
-; Made from assets/app.png by `make windows` (SPEC.md §Ikona appky).
+; Made from assets/media/app.png by `make windows` (SPEC.md §Ikona appky).
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${ICON}"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}"
@@ -34,6 +34,11 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_UNPAGE_CONFIRM
 UninstPage custom un.DataPage un.DataPageLeave
 !insertmacro MUI_UNPAGE_INSTFILES
+; The app does not change the agents' settings (spec distribution.md §Odinstalace).
+!define MUI_FINISHPAGE_TEXT_LARGE
+!define MUI_FINISHPAGE_TITLE "BoxMyBot je odinstalovaný"
+!define MUI_FINISHPAGE_TEXT "Propojení s agenty si odeberte sami:$\r$\n$\r$\n- Claude: Settings, Desktop app, Extensions, BoxMyBot, Uninstall.$\r$\n- Codex: v souboru $PROFILE\.codex\config.toml smažte část [mcp_servers.boxmybot].$\r$\n$\r$\nPostup je i v návodu ke stažení. Složky projektů zůstaly beze změny."
+!insertmacro MUI_UNPAGE_FINISH
 !insertmacro MUI_LANGUAGE "Czech"
 
 Var DeleteData
@@ -178,7 +183,11 @@ Section "Install"
   ClearErrors
   SetOverwrite try
   SetOutPath "$INSTDIR"
+  ; Listing every file makes a run with a window several times slower.
+  DetailPrint "Rozbalují se soubory, může to trvat několik minut…"
+  SetDetailsPrint none
   File /r "${SRC}\*.*"
+  SetDetailsPrint lastused
   WriteUninstaller "$INSTDIR\uninstall.exe"
   ${If} ${Errors}
     MessageBox MB_OK|MB_ICONSTOP "Soubory se nepodařilo zapsat. Zůstává předchozí stav." /SD IDOK
@@ -199,12 +208,15 @@ Section "Install"
   WriteRegStr HKCU "${UNINST_KEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
-
-  ; Silent run = auto-update or the install script: start the new version,
-  ; with the switches of the script.
-  IfSilent 0 +2
-    Exec '"$INSTDIR\${APP_ID}.exe" $RunArgs'
+  SetAutoClose true ; reached only after success: a failure leaves the window open
 SectionEnd
+
+; Starts the new version: the first installation goes on in its window, after
+; an update the agents connect again (U-28). Silent = the auto-update or the
+; install script with its switches.
+Function .onInstSuccess
+  Exec '"$INSTDIR\${APP_ID}.exe" $RunArgs'
+FunctionEnd
 
 ; Adds the size of all files under the directory on the stack to $R7 (bytes).
 ; Does not open the files: ${GetSize} does, and counts a file that a running
@@ -313,6 +325,8 @@ Function un.DataPage
   Pop $0
   ${NSD_CreateCheckbox} 0 0 100% 12u "Smazat i moje data a nastavení ($R4)"
   Pop $DeleteDataBox
+  ${NSD_CreateLabel} 12u 16u -12u 36u "Smaže nastavení a Linux včetně všeho, co si v něm projekty uložily. Složky projektů s vašimi soubory zůstanou."
+  Pop $0
   nsDialogs::Show
 FunctionEnd
 
@@ -377,5 +391,8 @@ Section "Uninstall"
     ${If} ${Errors}
       MessageBox MB_OK|MB_ICONEXCLAMATION "Některá data se nepodařilo smazat. Zůstala v:$\n$APPDATA\naseapka\${APP_ID}$\n$LOCALAPPDATA\naseapka\${APP_ID}" /SD IDOK
     ${EndIf}
+    ; The shared parents only when no other app of ours uses them.
+    RMDir "$APPDATA\naseapka"
+    RMDir "$LOCALAPPDATA\naseapka"
   ${EndIf}
 SectionEnd

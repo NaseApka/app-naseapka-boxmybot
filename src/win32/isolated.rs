@@ -228,7 +228,7 @@ fn block(variables: &[(OsString, OsString)]) -> Vec<u16> {
     block
 }
 
-fn job() -> Result<OwnedHandle> {
+pub(crate) fn job() -> Result<OwnedHandle> {
     // SAFETY: no name and default security.
     let job = step("CreateJobObjectW", unsafe {
         CreateJobObjectW(None, PCWSTR::null())

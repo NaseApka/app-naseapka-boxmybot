@@ -40,7 +40,7 @@ Zapnutí vždy potvrdí uživatel v okně, i když o ně požádal agent. Žádo
 
 ### Vypnutí (`github/R9`)
 
-V detailu projektu. Kopie v Linuxu pak odeslání odmítne s textem, že zálohu vypnul uživatel, a detail na neodeslané změny neupozorňuje. Nové zapnutí je zapnutí projektu s vlastním gitem, takže ho agent bez uživatele neprovede.
+V detailu projektu. Jádro pak odeslání odmítne s textem, že zálohu vypnul uživatel, a detail na neodeslané změny neupozorňuje. Nové zapnutí je zapnutí projektu s vlastním gitem, takže ho agent bez uživatele neprovede.
 
 ## Cesta k GitHubu (`github/R4`, `github/R7`)
 
@@ -48,21 +48,21 @@ Odesílají se větve i značky; agent je vytváří i odesílá běžnými př�
 
 Příkazy `git` projektu nemluví s GitHubem přímo a v Linuxu nikdy není token:
 
-1. Konfigurace gitu spravovaná appkou (mimo složku projektu a domov, jen pro čtení) přesměruje adresu zálohy projektu na kopii repozitáře v Linuxu, kterou vlastní služební uživatel `gitsvc`. Jiných adres se přesměrování netýká. Tatáž konfigurace nastavuje autora a jen pro repozitář v `~/project` také `core.fileMode=false` a `core.symlinks=false`; v domově odkazy a práva fungují běžně. Platí i pro projekt bez zálohy, jen bez přesměrování.
-2. Kopie má standardní volby gitu `receive.denyDeletes`, `receive.denyNonFastForwards` a `receive.fsckObjects`. Je to jen první vrstva; rozhoduje kontrola v jádře (bod 4), protože kopii i `.git` může agent v Linuxu změnit.
-3. Před stažením se kopie aktualizuje z GitHubu; při odeslání se přijaté změny v háčku kopie odešlou na GitHub, vždy bez vynucení, a příkaz uspěje jen tehdy, když uspělo i odeslání. Chyba GitHubu (např. soubor nad 100 MB) se ukáže agentovi.
-4. Spojení `gitsvc` vede do jádra. To propustí jen protokol gitu k repozitáři projektu, přidá přihlášení a spojí se s GitHubem. U každého odeslání (`git-receive-pack`) jádro mimo Linux přečte seznam požadovaných změn odkazů a celé odeslání odmítne (nic na GitHub nepošle), když některá:
+1. Konfigurace gitu spravovaná appkou (`/etc/boxmybot/users/<linux_user>.gitconfig`, zapisuje ji root, mimo složku projektu a domov, pro agenta jen pro čtení) přesměruje přes `url.<relay>.insteadOf` adresu zálohy projektu (`https://github.com/<owner>/<repo>.git` i `git@github.com:<owner>/<repo>.git`) na `http://git.boxmybot.internal/backup.git`. Jiných adres se přesměrování netýká. Tatáž konfigurace nastavuje autora a jen pro repozitář v `~/project` také `core.fileMode=false` a `core.symlinks=false`; v domově odkazy a práva fungují běžně. Platí i pro projekt bez zálohy, jen bez přesměrování.
+2. Jméno `git.boxmybot.internal` vede bránou projektu přímo do jádra. Jádro je relay pro smart HTTP gitu: stažení (`git-upload-pack`) i odeslání (`git-receive-pack`) předá rovnou GitHubu a přidá přihlášení. Repozitář určí podle projektu, ze kterého spojení přišlo, nikdy podle adresy od agenta. V Linuxu není žádná kopie repozitáře ani služební uživatel. Chyba GitHubu (např. soubor nad 100 MB) se ukáže agentovi.
+3. Jádro propustí jen protokol gitu k repozitáři projektu; u vypnuté zálohy (`github/R9`) odeslání odmítne.
+4. U každého odeslání (`git-receive-pack`) jádro mimo Linux přečte seznam požadovaných změn odkazů a celé odeslání odmítne (nic na GitHub nepošle), když některá:
    - maže větev nebo značku (nová hodnota nulová);
    - mění existující značku (`refs/tags/…` s nenulovou starou hodnotou);
    - mění jiný odkaz než `refs/heads/…` a `refs/tags/…`.
 
-   Přepsání historie větve jádro z odeslaných dat nepozná, proto větve na GitHubu přímo nemění: data odešle pod dočasné odkazy `refs/mcp-buddy/incoming/<náhodné id>/…` a větev pak posune voláním API GitHubu „Update a reference“ s `force: false`, které jiný než rychlý posun odmítne; novou větev založí „Create a reference“. Značky vzniknou jen jako nové. Dočasné odkazy jádro po dokončení smaže, i po chybě. Výsledek vrátí gitu jako běžné hlášení odeslání, odmítnutý odkaz s důvodem `rejected by MCP Buddy: <reason>` (`github/R7`).
+   Přepsání historie větve jádro z odeslaných dat nepozná, proto větve na GitHubu přímo nemění: data odešle pod dočasné odkazy `refs/boxmybot/incoming/<náhodné id>/…` a větev pak posune voláním API GitHubu „Update a reference“ s `force: false`, které jiný než rychlý posun odmítne; novou větev založí „Create a reference“. Značky vzniknou jen jako nové. Dočasné odkazy jádro po dokončení smaže, i po chybě. Výsledek vrátí gitu jako běžné hlášení odeslání, odmítnutý odkaz s důvodem `rejected by BoxMyBot: <reason>` (`github/R7`).
 
 Na jiné repozitáře se přihlášení nikdy nepoužije. Cizí veřejné repozitáře stahuje git přímo přes bránu projektu bez přihlášení, jen z povolené domény (`github/R13`, `features/network/domains.md`); místo dotazu na přihlášení skončí hned chybou. Git LFS se nepodporuje. Uživatel může mimo appku používat vlastní git beze změny.
 
 ## Autor (`github/R8`)
 
-Jméno z účtu (jinak login), adresa `<id>+<login>@users.noreply.github.com`. Bez připojeného účtu jméno `MCP Buddy user` a adresa `user@mcp-buddy.invalid` (`github/R12`). Po připojení nebo odpojení účtu platí nový autor pro další verze, starší se nepřepisují. Uložené stavy ani verze se nepodepisují.
+Jméno z účtu (jinak login), adresa `<id>+<login>@users.noreply.github.com`. Bez připojeného účtu jméno `BoxMyBot user` a adresa `user@boxmybot.invalid` (`github/R12`). Po připojení nebo odpojení účtu platí nový autor pro další verze, starší se nepřepisují. Uložené stavy ani verze se nepodepisují.
 
 ## Stav zálohy (`github/R5`, `github/R9`)
 
@@ -77,7 +77,7 @@ Seznam repozitářů účtu s hledáním a výběrem více položek. Každý se 
 Platí pro stažení projektu i pro každé pozdější stažení změn.
 
 1. Soubory z GitHubu zapisuje jen git v Linuxu přes vrstvu z `features/projects/files.md`. Ta chráněnou cestu odmítne vždy; na gitu tedy bezpečnost nestojí.
-2. Seznam vynechaných souborů spočítá jádro z příchozího stavu v kopii repozitáře toutéž funkcí, kterou používá vrstva. Uloží ho do `withheld_files` a detail ho ukáže s vysvětlením, že soubory mohou na počítači samy spouštět příkazy.
+2. Seznam vynechaných souborů spočítá jádro při stažení, které jde přes relay (§Cesta k GitHubu): z požadovaných stavů (řádky `want` v požadavku `git-upload-pack`) načte jejich strom přes API GitHubu „Get a tree“ (`recursive`) a projde ho toutéž funkcí, kterou používá vrstva. Platí i pro první stažení projektu (`github/R6`), které jde stejnou cestou. Uloží ho do `withheld_files` a detail ho ukáže s vysvětlením, že soubory mohou na počítači samy spouštět příkazy.
 3. Git je má vynechat bez chyby a další uložené stavy je nesmějí smazat. Použije se hotový `sparse-checkout` gitu: jádro do něj před stažením zapíše chráněné cesty, které ve složce nejsou nebo se proti příchozímu stavu liší. Chráněné soubory, které ve složce jsou a neliší se, zůstávají běžnou součástí uložených stavů.
 4. Uživatel si u každého souboru zobrazí obsah (u binárního typ a velikost) a po výslovném potvrzení ho přidá; předvolené je nepřidat. Jádro ho pak zapíše samo přesně v zobrazeném znění. Přes MCP to nejde.
 5. Změna už přidaného souboru na GitHubu se chová stejně: na počítači zůstane dosavadní znění, dokud uživatel nové nepotvrdí.
@@ -87,8 +87,8 @@ Neprojde-li bod 3 v prototypu, stažení změn skončí srozumitelnou chybou bez
 ## Akceptační kritéria
 
 1. Nový počítač: připojit GitHub, vybrat projekty; historie, změny, verze i soubory odpovídají (`github/R1`, `github/R6`).
-2. `git push --force` přepisující historii, smazání větve, smazání a přesunutí značky selžou a GitHub se nezmění, i když agent předtím libovolně změnil `.git` projektu a kopii repozitáře v Linuxu (vypnuté volby `receive.*`, háčky); automatický test pro každou kombinaci. Běžný `git push` větve i nové značky projde a dočasné odkazy na GitHubu nezůstanou (`github/R4`, `github/R7`).
-3. Token není v Linuxu: v souborech, prostředí, procesech ani provozu `gitsvc` (`github/R7`).
+2. `git push --force` přepisující historii, smazání větve, smazání a přesunutí značky selžou a GitHub se nezmění, i když agent předtím libovolně změnil `.git` projektu (háčky, konfigurace, vzdálené adresy); automatický test pro každou kombinaci. Běžný `git push` větve i nové značky projde a dočasné odkazy na GitHubu nezůstanou (`github/R4`, `github/R7`).
+3. Token není v Linuxu: v souborech, prostředí, procesech ani v provozu mezi Linuxem a jádrem (`github/R7`).
 4. Projekt se nedostane k jinému soukromému repozitáři téhož účtu (`github/R7`).
 5. Chráněný soubor, který agent vložil do uloženého stavu i nízkoúrovňovým příkazem gitu, po stažení projektu ani změn na počítači nevznikne bez potvrzení; další uložený stav ho na GitHubu nesmaže (`github/R11`).
 6. Projekt s vlastním gitem se na žádost agenta bez potvrzení neodešle; u veřejného `origin` vznikne nový soukromý repozitář a `origin` zůstane (`github/R10`).

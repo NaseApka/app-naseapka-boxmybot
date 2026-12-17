@@ -1,7 +1,7 @@
 # Dokumentace
 
 ## R1 · funkční · zákazník
-Appka má ve složce `doc/mcp-buddy/` dokumentaci pro uživatele a pro toho, kdo je s appkou učí, ne pro vývojáře. Je exportovaná jako artefakt `doc_mcp_buddy` v `cml_metadata.yaml`. Splněno, když obsahuje vše podle [[R3]] až [[R8]].
+Appka má ve složce `doc/boxmybot/` dokumentaci pro uživatele a pro toho, kdo je s appkou učí, ne pro vývojáře. Je exportovaná jako artefakt `doc_boxmybot` v `cml_metadata.yaml`. Splněno, když obsahuje vše podle [[R3]] až [[R8]].
 
 ## R2 · kvalitativní · zákazník
 Dokumentace ([[R1]]) popisuje jen to, co aktuální verze appky opravdu umí; co ještě neumí, je výslovně označené. Mění se spolu s chováním, které popisuje.
@@ -16,7 +16,7 @@ Dokumentace ([[R1]]) popisuje, co appka dělá, na co se dá spolehnout (např. 
 Dokumentace ([[R1]]) popisuje krok za krokem instalaci na každém podporovaném systému ([[platform/R1]]): požadavky na počítač ([[platform/R11]]), samotnou instalaci ([[platform/R2]]), varování při prvním spuštění ([[platform/R7]]) a odinstalaci ([[platform/R13]]).
 
 ## R6 · funkční · zákazník
-Dokumentace ([[R1]]) popisuje, jak k appce připojit Claude a Codex: konfiguraci MCP ([[mcp/R3]]), doporučené omezení agenta ([[mcp/R20]]) a ověření, že spojení funguje ([[mcp/R4]]).
+Dokumentace ([[R1]]) popisuje, jak k appce připojit Claude a Codex: konfiguraci MCP ([[mcp/R3]]), text do pokynů projektu ([[mcp/R23]]) a ověření, že spojení funguje ([[mcp/R4]]).
 
 ## R7 · funkční · zákazník
 Dokumentace ([[R1]]) úplně popisuje MCP rozhraní ([[mcp/R1]]): u každého nástroje, případně resource a promptu, co dělá, jeho parametry, co vrací, jaké chyby může vrátit a jaká omezení platí (velikost podle [[mcp/R13]], čas podle [[mcp/R14]], přístupné cesty podle [[mcp/R7]]). K tomu uvádí typické úlohy, které agent přes MCP zvládne, s příkladem volání a odpovědi. Splněno, když v popisu nechybí nic, co appka přes MCP nabízí.
@@ -29,3 +29,6 @@ Dokumentace ([[R1]]) popisuje samostatný účet počítače, který nabízí ú
 
 ## R10 · funkční · zákazník
 Dokumentace ([[R1]]) popisuje, jak vyrobit šablonu projektu ([[templates/R2]]): co musí zip obsahovat, jak zapsat název, popis, autora, verzi a licenci ([[templates/R3]]), nastavení projektu ([[templates/R6]]) a úvodní prompt pro agenta ([[templates/R7]]), a co appka odmítne. Obsahuje i úplný malý příklad šablony, který jde rovnou použít.
+
+## R11 · funkční · zákazník
+Na `https://boxmybot.com` ([[constraints/R7]]) je veřejný web appky na GitHub Pages z jejího veřejného repozitáře ([[constraints/R1]]). Úvodní stránka srozumitelně řekne, co appka dělá a pro koho je ([[R3]]), a pro každý podporovaný systém ukáže instalační příkaz s tlačítkem Zkopírovat ([[platform/R2]]). Dál web obsahuje celou dokumentaci ([[R1]]) a odkazy na zdrojový kód, licenci ([[constraints/R2]]) a vydání ([[platform/R14]]). Obsah vzniká ze stejných souborů jako dokumentace a po každém vydání se aktualizuje sám. Každá část webu i README v repozitáři má vlastní stálý odkaz s kotvou, aby šlo odkázat a skočit rovnou třeba na instalaci; úvodní stránka a README mají na začátku odkazy na své hlavní části. Web nic nesleduje a nepoužívá cookies. Splněno, když na něm uživatel bez znalosti GitHubu najde postup instalace pro svůj systém a popsaná verze odpovídá poslednímu vydání.

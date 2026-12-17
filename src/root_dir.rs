@@ -7,7 +7,7 @@ use crate::i18n::{tr, tr_args};
 use crate::projects;
 
 /// Folder offered at the first start, inside the user's home.
-pub const DEFAULT_NAME: &str = "MCP Buddy";
+pub const DEFAULT_NAME: &str = "BoxMyBot";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RootProblem {
@@ -119,9 +119,9 @@ mod tests {
         ] {
             assert_eq!(check(bad), Err(RootProblem::OverlapsApp), "{bad}");
         }
-        assert_eq!(check("MCP Buddy"), Ok(()));
+        assert_eq!(check("BoxMyBot"), Ok(()));
         assert_eq!(check("AppData2"), Ok(()));
-        assert!(!home.path().join("MCP Buddy").exists());
+        assert!(!home.path().join("BoxMyBot").exists());
     }
 
     #[cfg(unix)]

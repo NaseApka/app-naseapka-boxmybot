@@ -1,7 +1,7 @@
 //! The emulator process: command line, isolation and serial ports (spec
 //! features/sandbox/linux.md §Emulátor, runtime.md). On Windows it runs in
 //! an AppContainer without capabilities inside a job; there is no other way
-//! to start it. On Linux (development only) it runs as a plain process.
+//! to start it. On Linux it restricts itself, see `vm_isolation`.
 
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -36,6 +36,8 @@ struct Files {
     initramfs: PathBuf,
     image: PathBuf,
     empty_data: PathBuf,
+    /// Without it (an older image) Linux runs without swap.
+    empty_swap: PathBuf,
 }
 
 impl Files {
@@ -52,7 +54,22 @@ impl Files {
             initramfs: folder.join("initramfs"),
             image: folder.join("linux.img"),
             empty_data: folder.join("empty-data.qcow2"),
+            empty_swap: folder.join("empty-swap.qcow2"),
         }
+    }
+}
+
+/// The swap disk in the data of Linux; deleted after Linux ends and at
+/// the start of the core (`sandbox/R12`).
+pub const SWAP: &str = "swap.qcow2";
+
+/// Deletes the swap disk; nothing when there is none.
+pub fn remove_swap(data: &Path) {
+    let swap = data.join(SWAP);
+    if let Err(e) = std::fs::remove_file(&swap)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        eprintln!("linux: cannot delete {}: {e}", swap.display());
     }
 }
 
@@ -95,6 +112,10 @@ fn arguments(
     tuning: Tuning,
     chardev: impl Fn(u8) -> String,
 ) -> Vec<String> {
+    #[cfg(target_os = "linux")]
+    let kvm = crate::vm_isolation::kvm_available();
+    #[cfg(not(target_os = "linux"))]
+    let kvm = false;
     // A comma in a value is doubled.
     let path = |p: &Path| p.display().to_string().replace(',', ",,");
     let disk = |p: &Path| path(Path::new(&without_drive(&p.display().to_string())));
@@ -108,10 +129,9 @@ fn arguments(
         "-no-reboot",
         "-M",
         "q35,usb=off",
-        "-accel",
-        "tcg,thread=multi",
         "-cpu",
-        if tuning.cycle_counter {
+        // The counter of KVM is reliable.
+        if tuning.cycle_counter || kvm {
             "max"
         } else {
             "max,tsc=off"
@@ -127,6 +147,10 @@ fn arguments(
     .map(str::to_owned)
     .into();
     let mut add = |name: &str, value: String| args.extend([name.to_owned(), value]);
+    if kvm {
+        add("-accel", "kvm".into());
+    }
+    add("-accel", "tcg,thread=multi".into());
     add("-L", files.firmware.display().to_string());
     add("-m", memory_mb.to_string());
     add("-smp", tuning.processors.to_string());
@@ -146,9 +170,16 @@ fn arguments(
             disk(&data.join("data.qcow2"))
         ),
     );
+    let swap = data.join(SWAP);
+    if swap.exists() {
+        add(
+            "-drive",
+            format!("file={},if=virtio,format=qcow2,discard=unmap", disk(&swap)),
+        );
+    }
     for name in ["host_key", "client_key"] {
         let file = path(&data.join(name));
-        add("-fw_cfg", format!("name=opt/buddy/{name},file={file}"));
+        add("-fw_cfg", format!("name=opt/boxmybot/{name},file={file}"));
     }
     add("-serial", "stdio".into());
     for port in 1..=LAST_PORT {
@@ -292,6 +323,12 @@ impl Machine {
         if !disk.exists() {
             std::fs::copy(&files.empty_data, &disk).map_err(|e| failed(&files.empty_data, e))?;
         }
+        // A new swap at every start (`sandbox/R12`).
+        remove_swap(data);
+        if files.empty_swap.exists() {
+            std::fs::copy(&files.empty_swap, data.join(SWAP))
+                .map_err(|e| failed(&files.empty_swap, e))?;
+        }
         for (name, text) in [
             ("host_key", keys.host_file()?),
             ("client_key", keys.client_file()?),
@@ -315,7 +352,10 @@ impl Machine {
             )?;
             let late = || limit.is_some_and(|limit| started.elapsed() > limit);
             match open_ports(&mut process, data, &id, late).await {
-                Ok(ports) => break (process, ports),
+                Ok(ports) => {
+                    process.check_isolation()?;
+                    break (process, ports);
+                }
                 Err(NoPort::Stalled(number)) if attempt < ATTEMPTS && !late() => {
                     eprintln!("linux: emulator stopped at port {number}, starting it again");
                     process.kill();
@@ -408,7 +448,7 @@ impl Machine {
     /// script reported an error.
     pub fn failure(&self) -> Option<String> {
         let messages = self.messages();
-        if let Some(line) = messages.lines().find(|l| l.contains("BUDDY-FAIL")) {
+        if let Some(line) = messages.lines().find(|l| l.contains("BOXMYBOT-FAIL")) {
             return Some(format!("Linux did not start: {}", line.trim()));
         }
         self.ended().then(|| {
@@ -465,53 +505,111 @@ fn collect(mut from: impl std::io::Read + Send + 'static, into: Arc<Mutex<String
     });
 }
 
+/// The program that isolates the emulator: this app, in tests the built one.
+#[cfg(unix)]
+pub static LAUNCHER: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
 #[cfg(unix)]
 mod system {
     use std::process::{Child, Command, Stdio};
 
     use super::*;
 
-    pub struct Process(Child);
+    pub struct Process {
+        child: Child,
+        sockets: PathBuf,
+        /// Dropped with this: lets the thread that started the emulator end.
+        _alive: std::sync::mpsc::Sender<()>,
+    }
 
     pub fn start(
         files: &Files,
-        _: &Path,
+        folder: &Path,
         data: &Path,
         id: &str,
         memory_mb: u32,
         tuning: Tuning,
         messages: Arc<Mutex<String>>,
     ) -> Result<Process, String> {
+        let sockets = socket_folder(id)?;
         let args = arguments(files, data, memory_mb, tuning, |port| {
-            let path = socket(data, id, port);
             format!(
                 "socket,id=port{port},server=on,wait=on,path={}",
-                path.display()
+                sockets.join(port.to_string()).display()
             )
         });
-        let mut child = Command::new(&files.emulator)
+        let mut command = isolated(folder, data, &sockets)?;
+        command
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("{}: {e}", files.emulator.display()))?;
+            .stderr(Stdio::piped());
+        let (mut child, alive) = spawn(command)?;
         if let Some(out) = child.stdout.take() {
             collect(out, messages.clone());
         }
         if let Some(err) = child.stderr.take() {
             collect(err, messages);
         }
-        Ok(Process(child))
+        Ok(Process {
+            child,
+            sockets,
+            _alive: alive,
+        })
     }
 
-    fn socket(data: &Path, id: &str, port: u8) -> PathBuf {
-        data.join(format!("{}-{port}", &id[..6]))
+    /// Only for the user, in the cache (spec ubuntu.md §Emulátor).
+    fn socket_folder(id: &str) -> Result<PathBuf, String> {
+        use std::os::unix::fs::DirBuilderExt;
+        let cache = crate::paths::ensure(crate::paths::Kind::Cache).map_err(|e| e.to_string())?;
+        let folder = cache.join(format!("ports-{}", &id[..8]));
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&folder)
+            .map_err(|e| format!("{}: {e}", folder.display()))?;
+        Ok(folder)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn isolated(folder: &Path, data: &Path, sockets: &Path) -> Result<Command, String> {
+        // The link leads to this program even after an update replaced it.
+        let launcher = LAUNCHER
+            .get()
+            .map_or(Path::new("/proc/self/exe"), PathBuf::as_path);
+        Ok(crate::vm_isolation::command(
+            launcher, folder, data, sockets,
+        ))
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn isolated(_: &Path, _: &Path, _: &Path) -> Result<Command, String> {
+        Err("Linux does not run on this system yet".into())
+    }
+
+    /// The emulator ends with the thread that started it (`PR_SET_PDEATHSIG`),
+    /// so it gets its own, which lives as long as the emulator.
+    fn spawn(mut command: Command) -> Result<(Child, std::sync::mpsc::Sender<()>), String> {
+        let (alive, until_dropped) = std::sync::mpsc::channel::<()>();
+        let (tell, started) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tell.send(command.spawn().map_err(|e| format!("emulator: {e}")));
+            let _ = until_dropped.recv();
+        });
+        let child = started.recv().map_err(|e| e.to_string())??;
+        Ok((child, alive))
     }
 
     impl Process {
-        pub async fn connect(&self, data: &Path, id: &str, port: u8) -> std::io::Result<RawPort> {
-            RawPort::connect(socket(data, id, port)).await
+        pub async fn connect(&self, _: &Path, _: &str, port: u8) -> std::io::Result<RawPort> {
+            RawPort::connect(self.sockets.join(port.to_string())).await
+        }
+
+        /// Before the first request; it ends when dropped.
+        pub fn check_isolation(&self) -> Result<(), String> {
+            #[cfg(target_os = "linux")]
+            crate::vm_isolation::is_isolated(self.child.id())?;
+            Ok(())
         }
 
         pub fn diagnose(&self, _: &Files, _: &Path) -> String {
@@ -519,16 +617,16 @@ mod system {
         }
 
         pub fn ended(&mut self) -> bool {
-            !matches!(self.0.try_wait(), Ok(None))
+            !matches!(self.child.try_wait(), Ok(None))
         }
 
         pub fn kill(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
+            let _ = self.child.kill();
+            let _ = self.child.wait();
         }
 
         pub fn memory(&self) -> String {
-            let status = std::fs::read_to_string(format!("/proc/{}/status", self.0.id()));
+            let status = std::fs::read_to_string(format!("/proc/{}/status", self.child.id()));
             let status = status.unwrap_or_default();
             let line = status.lines().find(|l| l.starts_with("VmRSS"));
             line.unwrap_or("unknown").to_owned()
@@ -541,7 +639,14 @@ mod system {
 
     /// Runs `qemu-img` in `data` and returns what it prints.
     pub fn qemu_img(tool: &Path, _: &Path, data: &Path, args: &[&str]) -> Result<String, String> {
-        let output = Command::new(tool)
+        #[cfg(target_os = "linux")]
+        let mut command = {
+            let qemu = tool.parent().ok_or("no folder of qemu-img")?;
+            crate::vm_isolation::bundled(qemu, "qemu-img")
+        };
+        #[cfg(not(target_os = "linux"))]
+        let mut command = Command::new(tool);
+        let output = command
             .args(args)
             .current_dir(data)
             .stdin(Stdio::null())
@@ -560,6 +665,7 @@ mod system {
     impl Drop for Process {
         fn drop(&mut self) {
             self.kill();
+            let _ = std::fs::remove_dir_all(&self.sockets);
         }
     }
 }
@@ -586,6 +692,10 @@ pub fn compact(folder: &Path, data: &Path) -> Result<Option<u64>, String> {
         return Ok(None);
     }
     let size = std::fs::metadata(&disk).map_err(|e| e.to_string())?.len();
+    if size <= COMPACT_ABOVE {
+        // Cannot save that much; quitting does not wait for the tool.
+        return Ok(None);
+    }
     let measured = system::qemu_img(
         &tool,
         folder,
@@ -627,7 +737,7 @@ mod system {
     use super::*;
     use crate::win32::isolated::{Isolated, Program};
 
-    const PROFILE: &str = "cz.naseapka.mcp-buddy.vm";
+    const PROFILE: &str = "cz.naseapka.boxmybot.vm";
 
     /// Windows needs the description: without it the profile is not created and
     /// the library silently goes on.
@@ -788,6 +898,11 @@ mod system {
     }
 
     impl Process {
+        /// Windows refuses to start it without the AppContainer.
+        pub fn check_isolation(&self) -> Result<(), String> {
+            Ok(())
+        }
+
         pub async fn connect(&self, _: &Path, id: &str, port: u8) -> std::io::Result<RawPort> {
             // `LOCAL\` of an AppContainer is seen from outside under a longer
             // name, so the pipe is looked up by its random ending.

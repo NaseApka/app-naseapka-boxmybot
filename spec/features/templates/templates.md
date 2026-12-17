@@ -2,7 +2,7 @@
 
 ## Formát zipu (`templates/R2`, `templates/R3`, `templates/R6`, `templates/R7`)
 
-Šablona je zip s manifestem `mcp-buddy-template.yaml` v kořeni a složkou `files/` se soubory projektu.
+Šablona je zip s manifestem `boxmybot-template.yaml` v kořeni a složkou `files/` se soubory projektu.
 
 | Pole manifestu | Povinné | Obsah |
 |---|---|---|

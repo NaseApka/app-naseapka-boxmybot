@@ -96,6 +96,7 @@ pub struct Gate {
     /// Open FTPS control connections: project and server address.
     ftps: Mutex<HashMap<(PathBuf, IpAddr), usize>>,
     recent: Mutex<Vec<Recent>>,
+    work: crate::running_work::Work,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -126,7 +127,13 @@ impl Gate {
             world,
             ftps: Mutex::default(),
             recent: Mutex::default(),
+            work: crate::running_work::Work::default(),
         }
+    }
+
+    /// What agents do now (`ui/R14`).
+    pub fn work(&self) -> &crate::running_work::Work {
+        &self.work
     }
 
     /// `projects.yaml` the gate reads.
@@ -160,6 +167,39 @@ impl Gate {
                 let _ = stream.write_all(if exists { b"1\n" } else { b"0\n" }).await;
                 let _ = stream.shutdown().await;
             }
+            (Some("C"), Some(target), Some("80"), None)
+                if target.eq_ignore_ascii_case(crate::git_relay_http::HOST) =>
+            {
+                // The backup of this project, never another repository
+                // (`github/R7`).
+                let (target, upstream) = backup_target(&self.state, &folder, &self.work);
+                let id = crate::secrets::random_hex().unwrap_or_else(|_| "0".into());
+                let guard: crate::git_relay_http::FetchGuard = {
+                    let (state, folder) = (self.state.clone(), folder.clone());
+                    Box::new(move |upstream, repository, wants| {
+                        let known = State::load(&state)?
+                            .project(&folder)
+                            .map(|p| p.withheld_files.clone())
+                            .unwrap_or_default();
+                        let now = crate::withheld::before_fetch(
+                            upstream, repository, &folder, wants, &known,
+                        )?;
+                        store::change_state(&state, |s| {
+                            s.project_mut(&folder)?.withheld_files = now;
+                            Ok(())
+                        })
+                    })
+                };
+                if crate::git_relay_http::serve(stream, target, upstream, id, Some(guard)).await {
+                    let (state, at) = (self.state.clone(), crate::project_access::now());
+                    let saving = tokio::task::spawn_blocking(move || {
+                        crate::backup::pushed(&state, &folder, at)
+                    });
+                    if let Ok(Err(e)) = saving.await {
+                        eprintln!("gate: cannot record a push: {e}");
+                    }
+                }
+            }
             (Some("C"), Some(target), Some(port), None) => {
                 let Ok(port) = port.parse::<u16>() else {
                     return;
@@ -172,6 +212,9 @@ impl Gate {
     }
 
     async fn name_exists(&self, name: &str) -> bool {
+        if name.eq_ignore_ascii_case(crate::git_relay_http::HOST) {
+            return true;
+        }
         let Ok(name) = domains::normalize_host(name) else {
             return false;
         };
@@ -425,6 +468,45 @@ impl Gate {
             eprintln!("gate: cannot record a blocked connection: {e}");
         }
     }
+}
+
+/// Where a backup connection of the project goes; the token is read for
+/// every connection, so disconnecting applies at once (`github/R2`).
+fn backup_target(
+    state_path: &Path,
+    folder: &Path,
+    work: &crate::running_work::Work,
+) -> (
+    crate::git_relay_http::Target,
+    Arc<dyn crate::git_relay_http::Upstream>,
+) {
+    use crate::git_relay_http::{GithubUpstream, Target};
+    let state = State::load(state_path).unwrap_or_default();
+    let backup = state
+        .projects
+        .iter()
+        .find(|p| store::same_folder(&p.path, folder))
+        .and_then(|p| p.backup.clone());
+    let token = crate::vault::open()
+        .and_then(|v| v.get(crate::github::TOKEN_ITEM))
+        .ok()
+        .flatten()
+        .and_then(|t| String::from_utf8(t).ok());
+    let target = match (&backup, &token) {
+        (None, _) => Target::NotBackedUp,
+        (Some(b), _) if !b.enabled => Target::TurnedOff,
+        (Some(_), None) => Target::NotConnected,
+        (Some(_), _) if state.github_account.is_none() => Target::NotConnected,
+        (Some(b), Some(_)) => Target::Repository(b.repository.clone()),
+    };
+    (
+        target,
+        Arc::new(GithubUpstream::new(
+            token.unwrap_or_default(),
+            work.clone(),
+            folder.to_owned(),
+        )),
+    )
 }
 
 async fn read_line<S: AsyncRead + Unpin>(stream: &mut S) -> Option<String> {

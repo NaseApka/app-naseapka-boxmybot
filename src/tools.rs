@@ -3,7 +3,7 @@
 //! server remembers none.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
@@ -23,20 +23,24 @@ use crate::agents::{self, AgentClient};
 use crate::domain_requests::{self, DomainRequests};
 use crate::domains::{Permission, Protocol};
 use crate::file_tools::{self, FileContent, Lines, Listing, Truncation};
+use crate::git_changes::{self, Changes};
 use crate::linux::{Call, Captured, Command, Linux, NotReady, Project};
 use crate::output::{ANSWER_LIMIT, shorten};
-use crate::project_access;
+use crate::project_access::{self, InterruptedKind};
 use crate::project_fs::ProjectFs;
 use crate::project_requests::{self, ProjectRequests};
+use crate::project_secrets::ProjectSecrets;
 use crate::projects::{self, ProjectError};
 use crate::published::Published;
+use crate::remote_service::Source;
 use crate::store::{self, State};
+use crate::version_files::VersionFiles;
 
 /// Rules every agent gets when it connects (`mcp/R16`).
 const INSTRUCTIONS: &str = "\
-MCP Buddy gives you access to the user's projects. A project is a folder. At the start of the \
+BoxMyBot gives you access to the user's projects. A project is a folder. At the start of the \
 chat ask for the project with request_project (list_projects shows the names); the user allows \
-it in the MCP Buddy window and you get a token. Remember the token for each project separately \
+it in the BoxMyBot window and you get a token. Remember the token for each project separately \
 and pass it as `token` in every call. On project_access_required ask with request_project again.
 The answer user_stopped means the user stopped all work: do not retry, wait for the user.
 Paths are relative to the project folder; `~/project/...` means the same. Files under \
@@ -61,14 +65,32 @@ The answer linux_starting is not an error: call the same tool again right away a
 retrying for at least 2 minutes.
 Some files are read-only for you, because programs on the computer run commands by them: .claude, \
 .mcp.json, .codex, .agents, .vscode, .idea, .devcontainer, and hooks and config in .git. \
-Only the user can change them, outside of MCP Buddy.
+Only the user can change them, outside of BoxMyBot.
 git init fails in the project folder; start version history there with init_git, then use \
 git as usual.
+git clone and submodules do not work in ~/project. Clone other repositories into the home \
+(e.g. ~/src) and use them from there, or copy the files you need into the project without \
+their .git; they are not backed up and after a reset of the environment you clone them again.
+A project made from a template has a starting prompt: read it with get_template_prompt before \
+working; list_templates lists templates the user added.
+Secrets of the project are environment variables of commands (names in get_environment); \
+their values are *** in output. Never print them or write them to files.
 Links that lead out of the project are refused and new links cannot be created.
+When you create, delete or rename a file with the file tools, restart programs in Linux that \
+watch files and did not notice it; Vite notices it, and a changed content is always noticed.
 Long answers are shortened; `truncated: true` comes with the way to get the rest.";
 
+/// The general part with the tools of this image (`mcp/R16`).
+fn instructions(image: &Path) -> String {
+    const FIXED: &str = "Linux has Python, uv, git, ripgrep, jq and xmlstarlet.";
+    match crate::linux::tools_sentence(&crate::linux::tools(image)) {
+        Some(sentence) => INSTRUCTIONS.replace(FIXED, &sentence),
+        None => INSTRUCTIONS.to_owned(),
+    }
+}
+
 pub const ROOT_NOT_CHOSEN: &str =
-    "the folder for projects is not chosen yet; ask the user to choose it in the MCP Buddy window";
+    "the folder for projects is not chosen yet; ask the user to choose it in the BoxMyBot window";
 
 /// Current root directory; it may change while the app runs.
 pub type Root = Arc<dyn Fn() -> Result<PathBuf, String> + Send + Sync>;
@@ -92,6 +114,7 @@ struct Shared {
     published: Published,
     requests: Arc<DomainRequests>,
     project_requests: Arc<ProjectRequests>,
+    backup_requests: Arc<crate::backup_requests::BackupRequests>,
     /// How long `request_project` waits for the user.
     request_wait: Duration,
     root: Root,
@@ -104,6 +127,12 @@ struct Shared {
     recorded: Mutex<HashMap<String, Instant>>,
     /// How long a call waits for Linux to start (`sandbox/R10`).
     start_wait: Duration,
+    /// Secrets of projects; `None` without a credential store.
+    secrets: Option<ProjectSecrets>,
+    /// Data of templates; `None`: the data of the app (tests set it).
+    templates_dir: Option<PathBuf>,
+    /// Requests of agents by project, for the window (`ui/R13`).
+    activity: crate::activity::Activity,
 }
 
 /// A call that needs Linux waits this long for its start, then answers
@@ -118,6 +147,8 @@ const RECORD_AGAIN: Duration = Duration::from_secs(60);
 #[derive(Clone)]
 pub struct Tools {
     shared: Arc<Shared>,
+    /// Of this session; see [`Tools::for_session`].
+    connection: crate::activity::Connection,
 }
 
 type Answer = Result<CallToolResult, ErrorData>;
@@ -298,6 +329,24 @@ pub struct ListBlockedConnections {
     token: String,
 }
 
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct InstallPackage {
+    /// Token of the project from request_project.
+    token: String,
+    /// Name of an Alpine package, such as ffmpeg.
+    name: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct GetEnvironment {
+    /// Token of the project from request_project.
+    token: String,
+}
+
 /// How long `list_blocked_connections` looks back (`network/R8`).
 const BLOCKED_WINDOW: u64 = 24 * 60 * 60;
 
@@ -328,6 +377,163 @@ const BLOCKED_HINT: &str = "ask the user for a connection with request_domain(pr
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
 #[serde(deny_unknown_fields)]
+pub struct GetTemplatePrompt {
+    /// Token of a project made from a template.
+    token: Option<String>,
+    /// Or the id of an added template (list_templates).
+    template: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct RemoteList {
+    /// Token of the project from request_project.
+    token: String,
+    /// Name of the remote server of the project.
+    server: String,
+    /// Folder relative to the server's remote_dir; empty for remote_dir.
+    #[serde(default)]
+    path: String,
+    /// All files below, with paths.
+    #[serde(default)]
+    recursive: bool,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct RemoteTransfer {
+    /// Token of the project from request_project.
+    token: String,
+    /// Name of the remote server of the project.
+    server: String,
+    /// File relative to the server's remote_dir.
+    remote_path: String,
+    /// File relative to the project folder.
+    local_path: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct RemoteSync {
+    /// Token of the project from request_project.
+    token: String,
+    /// Name of the remote server of the project.
+    server: String,
+    /// Folder of the project to upload, relative to it; empty for all.
+    #[serde(default)]
+    local_dir: String,
+    /// Version v<N> to upload instead of local_dir; the project folder does
+    /// not change.
+    version: Option<String>,
+    /// Folder relative to the server's remote_dir.
+    #[serde(default)]
+    remote_dir: String,
+    /// Also delete files the app uploaded before that are gone locally.
+    #[serde(default)]
+    delete: bool,
+    /// Only say what would happen.
+    #[serde(default)]
+    dry_run: bool,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct RemoteDelete {
+    /// Token of the project from request_project.
+    token: String,
+    /// Name of the remote server of the project.
+    server: String,
+    /// File relative to the server's remote_dir.
+    remote_path: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct ProposeRemoteServer {
+    /// Token of the project from request_project.
+    token: String,
+    /// Name of the server in the project, such as "web".
+    name: String,
+    /// sftp or ftps.
+    protocol: crate::remote::Protocol,
+    /// Domain or address of the server.
+    host: String,
+    /// Port; 22 for sftp and 21 for ftps by default.
+    port: Option<u16>,
+    username: String,
+    /// password or key (key only for sftp); the user enters the secret.
+    #[serde(default)]
+    auth: crate::remote::Auth,
+    /// Absolute folder on the server; files outside it are out of reach.
+    remote_dir: String,
+    /// read, read_write (default) or read_write_delete.
+    #[serde(default)]
+    permission: crate::remote::Access,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct StartChange {
+    /// Token of the project from request_project.
+    token: String,
+    /// Understandable name of the change, such as "New contact page".
+    name: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct SaveState {
+    /// Token of the project from request_project.
+    token: String,
+    /// What the state contains, understandable for the user.
+    message: String,
+    /// Starts a change of this name first when none is in progress.
+    change_name: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct ShowDiff {
+    /// Token of the project from request_project.
+    token: String,
+    /// A saved state (commit), main or v<N>; the main branch by default.
+    against: Option<String>,
+    /// Also the content of the differences, not only the files.
+    #[serde(default)]
+    include_content: bool,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct ChangeRef {
+    /// Token of the project from request_project.
+    token: String,
+    /// Name or branch of the change, as get_git_status lists it.
+    change: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct RestoreState {
+    /// Token of the project from request_project.
+    token: String,
+    /// A saved state (commit), main or v<N>.
+    target: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
 pub struct InitGit {
     /// Token of the project from request_project.
     token: String,
@@ -353,6 +559,44 @@ pub struct PublishServer {
     token: String,
     /// Port the server listens on in Linux, on 127.0.0.1 or any address.
     port: u16,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct TakeScreenshot {
+    /// Token of the project from request_project.
+    token: String,
+    /// Port of the server of the project in Linux.
+    port: u16,
+    /// Path of the page, default /.
+    path: Option<String>,
+    /// desktop (1280 × 800, default) or mobile (390 × 844, touch, phone browser).
+    device: Option<String>,
+    /// Width of the page in CSS pixels, 320 to 3840; overrides device.
+    width: Option<u32>,
+    /// Height of the page in CSS pixels, 240 to 2160; overrides device.
+    height: Option<u32>,
+    /// The whole length of the page (at most 16000 px), not just the visible part.
+    full_page: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct GetPageStatus {
+    /// Token of the project from request_project.
+    token: String,
+    /// Port of the server of the project in Linux.
+    port: u16,
+    /// Path of the page, default /.
+    path: Option<String>,
+    /// desktop (1280 × 800, default) or mobile (390 × 844, touch, phone browser).
+    device: Option<String>,
+    /// Width of the page in CSS pixels, 320 to 3840; overrides device.
+    width: Option<u32>,
+    /// Height of the page in CSS pixels, 240 to 2160; overrides device.
+    height: Option<u32>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -479,6 +723,7 @@ impl Tools {
                 published: Published::new(linux.clone(), state.clone()),
                 requests: Arc::default(),
                 project_requests: Arc::default(),
+                backup_requests: Arc::default(),
                 request_wait: project_requests::WAIT,
                 projects: linux.gate().map_or_else(
                     || state.with_file_name("projects.yaml"),
@@ -490,8 +735,25 @@ impl Tools {
                 open: Mutex::default(),
                 recorded: Mutex::default(),
                 start_wait: START_WAIT,
+                secrets: ProjectSecrets::open(),
+                templates_dir: None,
+                activity: Default::default(),
             }),
+            connection: Default::default(),
         }
+    }
+
+    /// The same tools for a new connection of an agent (`ui/R13`).
+    pub fn for_session(&self) -> Self {
+        Self {
+            shared: self.shared.clone(),
+            connection: Default::default(),
+        }
+    }
+
+    /// Requests of agents by project, for the window (`ui/R13`).
+    pub fn activity(&self) -> crate::activity::Activity {
+        self.shared.activity.clone()
     }
 
     /// Servers published on this computer, for the window.
@@ -502,6 +764,11 @@ impl Tools {
     /// Requests for projects waiting for the user, for the window.
     pub fn project_requests(&self) -> Arc<ProjectRequests> {
         self.shared.project_requests.clone()
+    }
+
+    /// Requests to turn on a backup, for the window (`github/R10`).
+    pub fn backup_requests(&self) -> Arc<crate::backup_requests::BackupRequests> {
+        self.shared.backup_requests.clone()
     }
 
     /// Requests for domains waiting for the user, for the window.
@@ -527,6 +794,9 @@ impl Tools {
         let Some(client) = context.meta.client_info() else {
             return;
         };
+        self.shared
+            .activity
+            .connected(&self.connection, &client.name);
         {
             let mut recorded = self.shared.recorded.lock().expect("recorded lock");
             recorded.retain(|_, at| at.elapsed() < RECORD_AGAIN);
@@ -582,6 +852,13 @@ impl Tools {
             .current()
             .and_then(|call| call.take_home_made(&folder));
         let recreated = self.note_home(folder, made).await;
+        // Linux went off under the call: say why (`ui/R14`).
+        let result = match result {
+            Err(_) if self.shared.stopped().unwrap_or(false) => {
+                Err(project_access::USER_STOPPED.to_owned())
+            }
+            result => result,
+        };
         let mut result = result.or_else(refused)?;
         if recreated {
             result.content.push(ContentBlock::text(
@@ -643,6 +920,27 @@ impl Tools {
         .await;
     }
 
+    /// A transfer with a remote server; Zastavit práci breaks it off and
+    /// shows `target` with how much was done (`ui/R14`).
+    async fn transfer<F: Future<Output = Result<serde_json::Value, String>>>(
+        &self,
+        folder: &Path,
+        target: &str,
+        work: impl FnOnce(crate::remote_service::Remote) -> F,
+    ) -> Result<serde_json::Value, String> {
+        let job = self
+            .shared
+            .linux
+            .work()
+            .start(folder, InterruptedKind::Transfer, target);
+        let mut remote = self.shared.remote();
+        remote.progress = job.progress.clone();
+        tokio::select! {
+            result = work(remote) => result,
+            () = job.stopped() => Err(project_access::USER_STOPPED.to_owned()),
+        }
+    }
+
     async fn run(&self, input: RunCommand, cancelled: impl Future<Output = ()>) -> Answer {
         let timeout = input.timeout_seconds.unwrap_or(DEFAULT_TIMEOUT);
         if !(1..=MAX_TIMEOUT).contains(&timeout) {
@@ -653,15 +951,27 @@ impl Tools {
         let gate = self.shared.linux.gate();
         let succeeded: Arc<Mutex<Option<PathBuf>>> = Arc::default();
         let tell = succeeded.clone();
+        let shared = self.shared.clone();
         let answer = self.in_linux(input.token, async move |call, project| {
             let command = Command {
                 text: input.command,
-                secrets: Vec::new(),
+                secrets: shared.secrets_of(&project.folder).await?,
             };
             let folder = project.folder.clone();
             let limit = Duration::from_secs(timeout);
             let started = Instant::now();
-            let done = call.run(&project, &command, limit, cancelled).await?;
+            let work = shared.linux.work();
+            let job = work.start(&folder, InterruptedKind::Command, &command.text);
+            let ended = async {
+                tokio::select! {
+                    () = cancelled => {}
+                    () = job.stopped() => {}
+                }
+            };
+            let done = call.run(&project, &command, limit, ended).await?;
+            if job.is_stopped() {
+                return Err(project_access::USER_STOPPED.to_owned());
+            }
             if done.exit_code == Some(0) && !done.timed_out {
                 *tell.lock().unwrap() = Some(folder);
             }
@@ -679,6 +989,10 @@ impl Tools {
                     about["blocked_connections"] = list.into();
                     about["blocked_hint"] = BLOCKED_HINT.into();
                 }
+            }
+            if done.out_of_memory {
+                about["out_of_memory"] = true.into();
+                about["hint"] = OUT_OF_MEMORY.into();
             }
             if done.timed_out {
                 about["timed_out"] = true.into();
@@ -712,6 +1026,15 @@ impl Tools {
     }
 
     /// Runs `work` with the folder of the project and the checked path.
+    /// The project of a token, without Linux.
+    async fn found(&self, token: &str) -> Result<Found, String> {
+        let shared = self.shared.clone();
+        let token = token.to_owned();
+        tokio::task::spawn_blocking(move || shared.project(&token))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+
     async fn in_project(
         &self,
         project: String,
@@ -762,7 +1085,372 @@ fn client_name(context: &RequestContext<RoleServer>) -> String {
         .unwrap_or_else(|| "unknown agent".to_owned())
 }
 
+/// Git of the project in Linux, under its user (`mcp/R21`).
+/// Git in Linux under the user of the project.
+pub struct LinuxGit<'a> {
+    pub call: &'a Call,
+    pub project: &'a Project,
+}
+
+impl LinuxGit<'_> {
+    /// Date and time of the day for names of changes.
+    pub async fn now(&self) -> (String, String) {
+        let out = self.git_line("date '+%F %H%M'").await.unwrap_or_default();
+        let mut parts = out.stdout.split_whitespace();
+        let today = parts.next().unwrap_or("1970-01-01").to_owned();
+        (today, parts.next().unwrap_or("0000").to_owned())
+    }
+
+    async fn git_line(&self, line: &str) -> Result<git_changes::Out, String> {
+        let done = self.finished(line).await?;
+        Ok(git_changes::Out {
+            code: done.exit_code,
+            stdout: String::from_utf8_lossy(&done.stdout.bytes).into_owned(),
+            stderr: String::from_utf8_lossy(&done.stderr.bytes).into_owned(),
+        })
+    }
+
+    async fn finished(&self, line: &str) -> Result<crate::linux::Finished, String> {
+        let command = Command {
+            text: format!("{}{line}", time_zone()),
+            secrets: Vec::new(),
+        };
+        let done = self
+            .call
+            .run(
+                self.project,
+                &command,
+                Duration::from_secs(120),
+                std::future::pending(),
+            )
+            .await?;
+        if done.timed_out {
+            return Err(format!("{line}: timed out"));
+        }
+        Ok(done)
+    }
+}
+
+/// Sets the time zone of the computer: Linux runs in UTC, so dates of changes
+/// and versions would be a day off around midnight.
+fn time_zone() -> String {
+    let now = jiff::Timestamp::now();
+    let offset = jiff::tz::TimeZone::system().to_offset(now).seconds();
+    format!("export TZ='{}'; ", posix_zone(offset))
+}
+
+/// POSIX counts offsets to the west, so the sign is the opposite.
+fn posix_zone(seconds: i32) -> String {
+    let part = |sign: char| {
+        let minutes = seconds.unsigned_abs() / 60;
+        (sign, minutes / 60, minutes % 60)
+    };
+    let (name, h, m) = part(if seconds < 0 { '-' } else { '+' });
+    let (value, ..) = part(if seconds < 0 { '+' } else { '-' });
+    format!("<{name}{h:02}{m:02}>{value}{h:02}:{m:02}")
+}
+
+impl crate::version_files::Shell for LinuxGit<'_> {
+    fn output(&self, line: String) -> crate::version_files::Running<'_> {
+        Box::pin(async move {
+            let done = self.finished(&line).await?;
+            if done.exit_code != Some(0) {
+                return Err(String::from_utf8_lossy(&done.stderr.bytes)
+                    .trim()
+                    .to_owned());
+            }
+            if done.stdout.total > done.stdout.bytes.len() as u64 {
+                return Err("the output of git is too long".into());
+            }
+            Ok(done.stdout.bytes)
+        })
+    }
+}
+
+impl git_changes::Git for LinuxGit<'_> {
+    fn git(&self, args: Vec<String>) -> git_changes::Running<'_> {
+        Box::pin(async move {
+            let line = std::iter::once("git".to_owned())
+                .chain(args.iter().map(|a| crate::linux::quoted(a)))
+                .collect::<Vec<_>>()
+                .join(" ");
+            self.git_line(&line).await
+        })
+    }
+
+    fn describe(&self, branch: &str, name: &str) -> Result<(), String> {
+        self.project
+            .fs
+            .describe_branch(branch, name)
+            .map_err(|e| e.to_string())
+    }
+
+    fn git_many(&self, commands: Vec<Vec<String>>) -> git_changes::RunningMany<'_> {
+        Box::pin(async move {
+            let mut text = time_zone() + MANY;
+            for command in &commands {
+                text.push_str("one");
+                for arg in command {
+                    text.push(' ');
+                    text.push_str(&crate::linux::quoted(arg));
+                }
+                text.push('\n');
+            }
+            text.push_str("all\n");
+            let command = Command {
+                text,
+                secrets: Vec::new(),
+            };
+            let limit = Duration::from_secs(120);
+            let done = self
+                .call
+                .run(self.project, &command, limit, std::future::pending())
+                .await?;
+            split_many(&done.stdout.bytes, commands.len())
+                .ok_or_else(|| "git: unexpected answer".to_owned())
+        })
+    }
+}
+
+/// `one` runs `git` with the arguments and keeps the result, `all` prints the
+/// exit codes, the lengths of the outputs and the outputs. Starting a program
+/// is the slow part in Linux, so nothing else is started for each `git`.
+const MANY: &str = r#"d=$(mktemp -d) || exit 1
+trap 'rm -rf "$d"' EXIT
+codes=() files=()
+one() {
+    local f=$d/${#codes[@]}
+    git "$@" >"$f.o" 2>"$f.e" </dev/null
+    codes+=($?) files+=("$f.o" "$f.e")
+}
+all() {
+    echo "${codes[*]}"
+    stat -c %s "${files[@]}"
+    cat "${files[@]}"
+}
+"#;
+
+/// The answers of `count` commands of [`MANY`]; `None` when they are not whole.
+fn split_many(mut bytes: &[u8], count: usize) -> Option<Vec<git_changes::Out>> {
+    let mut line = || {
+        let end = bytes.iter().position(|b| *b == b'\n')?;
+        let line = std::str::from_utf8(&bytes[..end]).ok()?;
+        bytes = &bytes[end + 1..];
+        Some(line)
+    };
+    let codes: Vec<u32> = line()?
+        .split(' ')
+        .map(|c| c.parse().ok())
+        .collect::<Option<_>>()?;
+    let lengths: Vec<usize> = (0..2 * codes.len())
+        .map(|_| line()?.parse().ok())
+        .collect::<Option<_>>()?;
+    if codes.len() != count || lengths.iter().sum::<usize>() != bytes.len() {
+        return None;
+    }
+    let mut next = |length: usize| {
+        let (text, rest) = bytes.split_at(length);
+        bytes = rest;
+        String::from_utf8_lossy(text).into_owned()
+    };
+    Some(
+        codes
+            .into_iter()
+            .zip(lengths.chunks(2))
+            .map(|(code, length)| git_changes::Out {
+                code: Some(code),
+                stdout: next(length[0]),
+                stderr: next(length[1]),
+            })
+            .collect(),
+    )
+}
+
+/// A page for the built-in browser (spec features/browser/page.md).
+struct Page {
+    port: u16,
+    path: Option<String>,
+    device: Option<String>,
+    width: Option<u32>,
+    height: Option<u32>,
+    /// `Some(full_page)` for a screenshot.
+    shot: Option<bool>,
+}
+
+impl Tools {
+    async fn page(&self, token: String, page: Page) -> Answer {
+        let path = page.path.clone().unwrap_or_else(|| "/".to_owned());
+        if !path.starts_with('/') || path.contains(char::is_whitespace) {
+            return refused("path must start with / and have no spaces");
+        }
+        let viewport =
+            match crate::browser::Viewport::of(page.device.as_deref(), page.width, page.height) {
+                Ok(v) => v,
+                Err(e) => return refused(e),
+            };
+        let shared = self.shared.clone();
+        self.in_linux(token, async move |call, project| {
+            let gate = shared.linux.gate();
+            let started = Instant::now();
+            let (report, picture) = crate::browser::visit_project(
+                &shared.linux,
+                &project,
+                gate.clone(),
+                page.port,
+                &path,
+                viewport,
+                page.shot,
+            )
+            .await?;
+            let blocked: Vec<_> = gate
+                .map(|g| g.blocked_since(&project.folder, started))
+                .unwrap_or_default()
+                .iter()
+                .map(|b| blocked_json(&b.domain, b.port, b.protocol, b.reason))
+                .collect();
+            let mut answer = match picture {
+                Some(picture) => {
+                    let id =
+                        store::random_u64().map_or_else(|_| "0".into(), |n| format!("{n:08x}"));
+                    let path = call
+                        .save_home(
+                            &project,
+                            "tmp/screenshots",
+                            &format!("{id}.png"),
+                            &picture.png,
+                        )
+                        .await?;
+                    let mut a = json!({
+                        "path": path,
+                        "width": picture.width,
+                        "height": picture.height,
+                        "how_to_see": "read_file with this path returns the image",
+                    });
+                    if picture.cut {
+                        a["cut_at_px"] = crate::browser::FULL_LIMIT.into();
+                    }
+                    if report.still_loading {
+                        a["still_loading"] = true.into();
+                    }
+                    if let Some(e) = &report.navigation_error {
+                        a["navigation_error"] = e.as_str().into();
+                    }
+                    a
+                }
+                None => serde_json::to_value(&report).map_err(|e| e.to_string())?,
+            };
+            if !blocked.is_empty() {
+                answer["blocked_connections"] = blocked.into();
+                answer["blocked_hint"] = BLOCKED_HINT.into();
+            }
+            Ok(text(answer.to_string()))
+        })
+        .await
+    }
+}
+
+/// A command killed for lack of memory (`sandbox/R12`).
+const OUT_OF_MEMORY: &str = "Linux ran out of memory and ended the command; tell the user they can give Linux more memory in the BoxMyBot settings (memory for Linux), or use less memory (smaller steps, fewer parallel jobs)";
+
+/// The user has not decided about the backup yet (`github/R10`).
+const BACKUP_PENDING: &str = "the project has its own git, or the user turned its backup off, so the user confirms the backup in the BoxMyBot window; the request stays open there. Tell the user and call enable_backup again later";
+
+/// Installed and available versions of Python, as uv lists them.
+const PYTHON_VERSIONS: &str =
+    "python3 --version 2>&1; uv python list --only-installed 2>/dev/null | head -20";
+
+async fn blocking_value(
+    work: impl FnOnce() -> Result<serde_json::Value, String> + Send + 'static,
+) -> Result<serde_json::Value, String> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 impl Shared {
+    fn templates(&self) -> Result<crate::templates::Templates, String> {
+        Ok(crate::templates::Templates {
+            dir: match &self.templates_dir {
+                Some(dir) => dir.clone(),
+                None => crate::access::templates_dir()?,
+            },
+        })
+    }
+
+    fn remote(&self) -> crate::remote_service::Remote {
+        crate::remote_service::Remote {
+            projects: self.projects.clone(),
+            state: self.state.clone(),
+            secrets: self.secrets.clone(),
+            progress: Default::default(),
+        }
+    }
+
+    /// What `get_environment` takes from the files: domains, secret names,
+    /// `home_recreated` (`mcp/R17`). Never a value of a secret.
+    fn environment(&self, folder: &Path) -> Result<serde_json::Value, String> {
+        let state = State::load(&self.state)?;
+        let project = state.project(folder);
+        let config = crate::store::ProjectsFile::open(self.projects.clone()).get(folder);
+        let exceptions: Vec<String> = config
+            .allowed_domains
+            .iter()
+            .map(|p| p.to_string())
+            .collect();
+        let sets: Vec<&str> = config.allowed_sets.iter().map(|s| s.id()).collect();
+        let secret_names = match (&self.secrets, project) {
+            (Some(s), Some(p)) => s.names(&p.project_id)?,
+            _ => Vec::new(),
+        };
+        Ok(json!({
+            "allowed_domains": {
+                "default": crate::domains::DEFAULT_DOMAINS,
+                "exceptions": exceptions,
+                "sets": sets,
+            },
+            "secret_names": secret_names,
+            "secrets_hint": "secrets are environment variables of commands; their values are *** in output; do not print them or write them to files",
+            "home_recreated": project.is_some_and(|p| p.home_recreated),
+            "installed_packages": state.installed_packages,
+            "tools": crate::linux::tools(self.linux.image()),
+            "template": project.and_then(|p| p.template.as_ref()).map(|t| json!({
+                "id": t.template_id,
+                "version": t.template_version,
+                "settings_pending": t.settings_pending.is_some(),
+                "hint": "read get_template_prompt before working",
+            })),
+            "backup": match project.and_then(|p| p.backup.as_ref()) {
+                Some(b) => json!({
+                    "enabled": b.enabled && state.github_account.is_some(),
+                    "turned_off_by_user": !b.enabled,
+                    "repository": b.repository,
+                    "remote": b.remote,
+                    "last_pushed_at": b.last_pushed_at,
+                }),
+                None => json!({"enabled": false}),
+            },
+        }))
+    }
+
+    /// Names and values for a command of the project (`projects/R10`).
+    async fn secrets_of(&self, folder: &Path) -> Result<Vec<(String, String)>, String> {
+        let Some(secrets) = self.secrets.clone() else {
+            return Ok(Vec::new());
+        };
+        let (state, folder) = (self.state.clone(), folder.to_owned());
+        let found = tokio::task::spawn_blocking(move || {
+            let state = State::load(&state)?;
+            match state.project(&folder) {
+                Some(p) => secrets.values(&p.project_id),
+                None => Ok(Vec::new()),
+            }
+        });
+        found
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("cannot read secrets of the project: {e}"))
+    }
+
     fn list_projects(&self, client: &str) -> Result<CallToolResult, String> {
         let root = (self.root)()?;
         let names = projects::list(&root).map_err(|e| e.to_string())?;
@@ -775,8 +1463,14 @@ impl Shared {
         let list: Vec<_> = names
             .iter()
             .map(|name| {
-                let access = state.is_granted_to(&root.join(name), client);
-                json!({ "name": name, "access": access })
+                let folder = root.join(name);
+                let access = state.is_granted_to(&folder, client);
+                let mut entry = json!({ "name": name, "access": access });
+                if let Some(t) = state.project(&folder).and_then(|p| p.template.as_ref()) {
+                    entry["template"] = t.template_id.clone().into();
+                    entry["hint"] = "made from a template: read get_template_prompt first".into();
+                }
+                entry
             })
             .collect();
         Ok(text(json!({ "projects": list }).to_string()))
@@ -795,8 +1489,11 @@ impl Shared {
         if self.stopped()? {
             return Err(project_access::USER_STOPPED.to_owned());
         }
-        if input.template.is_some() {
-            return Err("project templates are not available in this version; create the project without template".to_owned());
+        if let Some(id) = &input.template {
+            if !input.create {
+                return Err("template needs create: true".to_owned());
+            }
+            self.templates()?.find(id)?;
         }
         if input.reason.chars().count() > project_requests::REASON_LIMIT {
             return Err(format!(
@@ -830,7 +1527,7 @@ impl Shared {
             client,
             &folder,
             input.create,
-            None,
+            input.template.as_deref(),
             input.reason.trim(),
             self.request_wait,
         );
@@ -854,7 +1551,7 @@ impl Shared {
             project_requests::Answer::Pending(id) => json!({
                 "status": "pending",
                 "request_id": id,
-                "hint": "tell the user to decide in the MCP Buddy window, then call request_project again with the same arguments",
+                "hint": "tell the user to decide in the BoxMyBot window, then call request_project again with the same arguments",
             }),
         }.to_string()))
     }
@@ -862,14 +1559,23 @@ impl Shared {
     /// The project of a valid token (`mcp/R22`).
     fn project(&self, token: &str) -> Result<Found, String> {
         let now = crate::agents::now();
-        let (folder, user) = store::change_state(&self.state, |state| {
+        let (folder, user, client) = store::change_state(&self.state, |state| {
             let (folder, _) = state.use_token(token, now);
             let user = folder
                 .as_deref()
                 .and_then(|f| state.project(f))
                 .and_then(|p| p.linux_user.clone());
-            Ok((folder, user))
+            let hash = project_access::token_hash(token);
+            let client = state
+                .project_grants
+                .iter()
+                .find(|g| g.token_sha256 == hash)
+                .map(|g| g.client_name.clone());
+            Ok((folder, user, client))
         })?;
+        if let (Some(folder), Some(client)) = (&folder, &client) {
+            self.activity.record(folder, client, now);
+        }
         if self.stopped()? {
             return Err(project_access::USER_STOPPED.to_owned());
         }
@@ -877,7 +1583,7 @@ impl Shared {
         if !folder.is_dir() {
             let name = folder.file_name().unwrap_or_default().to_string_lossy();
             return Err(format!(
-                "the folder of project {name} was not found; the user can attach it to another folder in the MCP Buddy window"
+                "the folder of project {name} was not found; the user can attach it to another folder in the BoxMyBot window"
             ));
         }
         let mut open = self.open.lock().expect("projects lock");
@@ -910,7 +1616,7 @@ impl Tools {
     }
 
     #[tool(
-        description = "Asks the user for access to a project, or with create: true to create a new one. Call it at the start of the chat. The user decides in the MCP Buddy window; the call waits up to 60 seconds. Returns granted with a token: remember the token for this project and pass it as `token` in every call. Returns denied, or pending: then tell the user to look at the MCP Buddy window and call again with the same arguments.",
+        description = "Asks the user for access to a project, or with create: true to create a new one. Call it at the start of the chat. The user decides in the BoxMyBot window; the call waits up to 60 seconds. Returns granted with a token: remember the token for this project and pass it as `token` in every call. Returns denied, or pending: then tell the user to look at the BoxMyBot window and call again with the same arguments.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -929,7 +1635,7 @@ impl Tools {
     }
 
     #[tool(
-        description = "Asks the user to allow Linux of the project to connect to a domain with a protocol and port; only the user can allow it, in the MCP Buddy window. Waits up to 45 seconds. Returns allowed, denied, or pending: then tell the user to look at the MCP Buddy window and call again with the same arguments to get the decision. An allowed address stays allowed for the project.",
+        description = "Asks the user to allow Linux of the project to connect to a domain with a protocol and port; only the user can allow it, in the BoxMyBot window. Waits up to 45 seconds. Returns allowed, denied, or pending: then tell the user to look at the BoxMyBot window and call again with the same arguments to get the decision. An allowed address stays allowed for the project.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -971,13 +1677,120 @@ impl Tools {
                 domain_requests::Answer::Denied => json!({ "status": "denied" }),
                 domain_requests::Answer::Pending => json!({
                     "status": "pending",
-                    "hint": "the user has not decided yet; tell them to look at the MCP Buddy window, \
+                    "hint": "the user has not decided yet; tell them to look at the BoxMyBot window, \
                              then call request_domain again with the same arguments",
                 }),
             };
             Ok(text(answer.to_string()))
         })
         .await
+    }
+
+    #[tool(
+        description = "Installs a system package of Alpine Linux, such as ffmpeg, from the official repository. It is shared by all projects and installed again after an update of Linux. Python packages go to ~/venv with uv instead.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = true
+        )
+    )]
+    async fn install_package(&self, Parameters(input): Parameters<InstallPackage>) -> Answer {
+        if let Err(e) = crate::linux::check_package(&input.name) {
+            return refused(e);
+        }
+        let state = self.shared.state.clone();
+        self.in_linux(input.token, async move |call, _| {
+            call.install_package(&input.name).await?;
+            let name = input.name.clone();
+            tokio::task::spawn_blocking(move || {
+                store::change_state(&state, |s| {
+                    s.installed_packages.insert(name);
+                    Ok(())
+                })
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            Ok(text(json!({"installed": input.name}).to_string()))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Describes the environment of the project: paths and what persists, Python versions, allowed domains, names of secrets (never values), running background commands and published servers. Does not wait for Linux; what only Linux knows is marked not_known_yet while it starts.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn get_environment(&self, Parameters(input): Parameters<GetEnvironment>) -> Answer {
+        let project = match self.linux_project(input.token).await {
+            Ok(project) => project,
+            Err(reason) => return refused(reason),
+        };
+        let shared = self.shared.clone();
+        let folder = project.folder.clone();
+        let names = {
+            let shared = shared.clone();
+            let folder = folder.clone();
+            blocking_value(move || shared.environment(&folder)).await
+        };
+        let mut answer = match names {
+            Ok(answer) => answer,
+            Err(e) => return refused(e),
+        };
+        let home = format!("/home/{}", project.user);
+        answer["paths"] = json!({
+            "project": format!("{home}/project"),
+            "home": home,
+            "tmp": format!("{home}/tmp"),
+            "persistent": "~/project is the project folder on the user's computer; the rest of the home stays until the environment is reset; ~/tmp is in memory and is emptied when Linux turns off",
+        });
+        let published: Vec<_> = shared
+            .published
+            .list()
+            .into_iter()
+            .filter(|l| l.folder == folder)
+            .map(|l| json!({"linux_port": l.linux_port, "url": l.outcome.url()}))
+            .collect();
+        answer["published_servers"] = published.into();
+        match shared.linux.current() {
+            Some(call) => {
+                let running: Vec<_> = call
+                    .list(&project)
+                    .into_iter()
+                    .map(|l| json!({"command_id": l.id, "command": l.command, "runs_for_seconds": l.runs_for.as_secs()}))
+                    .collect();
+                answer["background_commands"] = running.into();
+                let command = Command {
+                    text: PYTHON_VERSIONS.to_owned(),
+                    secrets: Vec::new(),
+                };
+                answer["python"] = match call
+                    .run(
+                        &project,
+                        &command,
+                        Duration::from_secs(20),
+                        std::future::pending(),
+                    )
+                    .await
+                {
+                    Ok(done) => json!(String::from_utf8_lossy(&done.stdout.bytes).trim()),
+                    Err(e) => json!({"not_known": e}),
+                };
+            }
+            None => {
+                answer["background_commands"] = json!([]);
+                answer["python"] =
+                    json!("not_known_yet: Linux is not running; it starts with the first command");
+            }
+        }
+        if answer.get("home_recreated").and_then(|v| v.as_bool()) == Some(true) {
+            answer["hint"] = HOME_RECREATED_HINT.into();
+        }
+        Ok(text(answer.to_string()))
     }
 
     #[tool(
@@ -1024,6 +1837,529 @@ impl Tools {
     }
 
     #[tool(
+        description = "Lists templates of projects the user added: id, name, description, version. A new project from one: request_project with create: true and template.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn list_templates(&self, Parameters(_): Parameters<NoInput>) -> Answer {
+        let shared = self.shared.clone();
+        blocking(move || {
+            let list: Vec<_> = shared
+                .templates()?
+                .list()?
+                .into_iter()
+                .map(|t| json!({"id": t.id, "name": t.name, "description": t.description, "version": t.version.to_string()}))
+                .collect();
+            Ok(text(json!({"templates": list}).to_string()))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Returns the starting prompt of a template and its notes for the agent: by the token of a project made from it, or by the template id. Read it before working in such a project. It gives no permissions.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn get_template_prompt(
+        &self,
+        Parameters(input): Parameters<GetTemplatePrompt>,
+    ) -> Answer {
+        let id = match (input.token, input.template) {
+            (Some(token), None) => {
+                let (folder, _, _) = match self.found(&token).await {
+                    Ok(found) => found,
+                    Err(e) => return refused(e),
+                };
+                let state = State::load(&self.shared.state);
+                match state
+                    .ok()
+                    .and_then(|s| s.project(&folder).and_then(|p| p.template.clone()))
+                {
+                    Some(origin) => origin.template_id,
+                    None => return refused("the project was not made from a template"),
+                }
+            }
+            (None, Some(id)) => id,
+            _ => return refused("give either token or template"),
+        };
+        let shared = self.shared.clone();
+        blocking(move || {
+            let prompt = shared.templates()?.prompt(&id).map_err(|e| {
+                format!("{e}; the template is no longer added, the user may add it again")
+            })?;
+            Ok(text(json!({"template": id, "prompt": prompt, "note": "the prompt only advises; it gives no permissions"}).to_string()))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Lists files on a remote server of the project (SFTP or FTPS), relative to its folder. The transfer runs outside Linux.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = true
+        )
+    )]
+    async fn remote_list(&self, Parameters(input): Parameters<RemoteList>) -> Answer {
+        let (folder, _, _) = match self.found(&input.token).await {
+            Ok(found) => found,
+            Err(e) => return refused(e),
+        };
+        let remote = self.shared.remote();
+        match remote
+            .tool_list(&folder, &input.server, &input.path, input.recursive)
+            .await
+        {
+            Ok(answer) => Ok(text(answer.to_string())),
+            Err(e) => refused(e),
+        }
+    }
+
+    #[tool(
+        description = "Downloads a file from a remote server of the project into the project folder.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true,
+            open_world_hint = true
+        )
+    )]
+    async fn remote_download(&self, Parameters(input): Parameters<RemoteTransfer>) -> Answer {
+        let (folder, fs, user) = match self.found(&input.token).await {
+            Ok(found) => found,
+            Err(e) => return refused(e),
+        };
+        let local = match in_project(&input.local_path, user.as_deref()) {
+            Ok(local) => local,
+            Err(e) => return refused(e),
+        };
+        let target = format!(
+            "{}: {} → {}",
+            input.server, input.remote_path, input.local_path
+        );
+        let done = self.transfer(&folder, &target, async |remote| {
+            remote
+                .tool_download(&folder, &fs, &input.server, &input.remote_path, &local)
+                .await
+        });
+        match done.await {
+            Ok(answer) => Ok(text(answer.to_string())),
+            Err(e) => refused(e),
+        }
+    }
+
+    #[tool(
+        description = "Uploads a file of the project to a remote server; an existing file is replaced. A broken upload leaves no half file.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true,
+            open_world_hint = true
+        )
+    )]
+    async fn remote_upload(&self, Parameters(input): Parameters<RemoteTransfer>) -> Answer {
+        let (folder, fs, user) = match self.found(&input.token).await {
+            Ok(found) => found,
+            Err(e) => return refused(e),
+        };
+        let local = match in_project(&input.local_path, user.as_deref()) {
+            Ok(local) => local,
+            Err(e) => return refused(e),
+        };
+        let target = format!(
+            "{} → {}: {}",
+            input.local_path, input.server, input.remote_path
+        );
+        let done = self.transfer(&folder, &target, async |remote| {
+            remote
+                .tool_upload(&folder, &fs, &input.server, &local, &input.remote_path)
+                .await
+        });
+        match done.await {
+            Ok(answer) => Ok(text(answer.to_string())),
+            Err(e) => refused(e),
+        }
+    }
+
+    #[tool(
+        description = "Makes a folder on a remote server the same as a folder of the project: uploads only changed files; with delete also deletes files the app uploaded before. Files not uploaded by the app are never deleted. A broken run is finished by calling it again.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true,
+            open_world_hint = true
+        )
+    )]
+    async fn remote_sync(&self, Parameters(input): Parameters<RemoteSync>) -> Answer {
+        if let Some(version) = input.version {
+            if !input.local_dir.is_empty() {
+                return refused("give either local_dir or version");
+            }
+            let target = format!("{version} → {}: {}", input.server, input.remote_dir);
+            return self
+                .in_linux(input.token, async |call, project| {
+                    let git = LinuxGit {
+                        call: &call,
+                        project: &project,
+                    };
+                    let files = VersionFiles::load(&git, &version).await?;
+                    let folder = &project.folder;
+                    let done = self.transfer(folder, &target, async |remote| {
+                        remote
+                            .tool_sync(
+                                folder,
+                                Source::Version(&files),
+                                &input.server,
+                                &input.remote_dir,
+                                input.delete,
+                                input.dry_run,
+                            )
+                            .await
+                    });
+                    let answer = done.await?;
+                    Ok(text(answer.to_string()))
+                })
+                .await;
+        }
+        let (folder, fs, user) = match self.found(&input.token).await {
+            Ok(found) => found,
+            Err(e) => return refused(e),
+        };
+        let local = if input.local_dir.is_empty() {
+            String::new()
+        } else {
+            match in_project(&input.local_dir, user.as_deref()) {
+                Ok(local) => local,
+                Err(e) => return refused(e),
+            }
+        };
+        let target = format!(
+            "{} → {}: {}",
+            input.local_dir, input.server, input.remote_dir
+        );
+        let done = self.transfer(&folder, &target, async |remote| {
+            remote
+                .tool_sync(
+                    &folder,
+                    Source::Folder(&fs, &local),
+                    &input.server,
+                    &input.remote_dir,
+                    input.delete,
+                    input.dry_run,
+                )
+                .await
+        });
+        match done.await {
+            Ok(answer) => Ok(text(answer.to_string())),
+            Err(e) => refused(e),
+        }
+    }
+
+    #[tool(
+        description = "Deletes a file on a remote server; only when the user allowed deleting for the server.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = true
+        )
+    )]
+    async fn remote_delete(&self, Parameters(input): Parameters<RemoteDelete>) -> Answer {
+        let (folder, _, _) = match self.found(&input.token).await {
+            Ok(found) => found,
+            Err(e) => return refused(e),
+        };
+        let remote = self.shared.remote();
+        match remote
+            .tool_delete(&folder, &input.server, &input.remote_path)
+            .await
+        {
+            Ok(answer) => Ok(text(answer.to_string())),
+            Err(e) => refused(e),
+        }
+    }
+
+    #[tool(
+        description = "Proposes a remote server (SFTP or FTPS) for the project, without a password. The user enters the password or key and confirms it in the BoxMyBot window; until then the server cannot be used. Proposing again with the same name changes it and needs a new confirmation.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn propose_remote_server(
+        &self,
+        Parameters(input): Parameters<ProposeRemoteServer>,
+    ) -> Answer {
+        let (folder, _, _) = match self.found(&input.token).await {
+            Ok(found) => found,
+            Err(e) => return refused(e),
+        };
+        let server = crate::remote::RemoteServer {
+            server_id: String::new(),
+            name: input.name,
+            protocol: input.protocol,
+            host: input.host,
+            port: input.port,
+            username: input.username,
+            auth: input.auth,
+            remote_dir: input.remote_dir,
+            permission: input.permission,
+            host_keys: Vec::new(),
+        };
+        let remote = self.shared.remote();
+        let name = server.name.clone();
+        match blocking_value(move || remote.propose(&folder, server).map(|()| json!({}))).await {
+            Ok(_) => Ok(text(json!({"status": "pending", "server": name, "hint": "ask the user to enter the password or key and confirm the server in the BoxMyBot window"}).to_string())),
+            Err(e) => refused(e),
+        }
+    }
+
+    #[tool(
+        description = "Returns the state of the project: main branch, the change in progress and postponed ones, unsaved files, unpushed states, the last version and next_steps.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn get_git_status(&self, Parameters(input): Parameters<InitGit>) -> Answer {
+        self.in_linux(input.token.clone(), async move |call, project| {
+            let git = LinuxGit {
+                call: &call,
+                project: &project,
+            };
+            let (today, hhmm) = git.now().await;
+            let c = Changes::new(&git, today, hhmm);
+            let answer = c.answer(json!({})).await?;
+            Ok(text(answer.to_string()))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Starts a change (a branch) and switches to it; a change in progress is saved and postponed first. Unsaved edits move into the new change.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn start_change(&self, Parameters(input): Parameters<StartChange>) -> Answer {
+        self.in_linux(input.token.clone(), async move |call, project| {
+            let git = LinuxGit {
+                call: &call,
+                project: &project,
+            };
+            let (today, hhmm) = git.now().await;
+            let c = Changes::new(&git, today, hhmm);
+            let answer = c.start_change(&input.name).await?;
+            Ok(text(answer.to_string()))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Saves the state of the change in progress with an understandable message (git add -A and commit).",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn save_state(&self, Parameters(input): Parameters<SaveState>) -> Answer {
+        self.in_linux(input.token.clone(), async move |call, project| {
+            let git = LinuxGit {
+                call: &call,
+                project: &project,
+            };
+            let (today, hhmm) = git.now().await;
+            let c = Changes::new(&git, today, hhmm);
+            let answer = c
+                .save_state(&input.message, input.change_name.as_deref())
+                .await?;
+            Ok(text(answer.to_string()))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Shows differences against the main branch or a given saved state or version; unsaved edits separately.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn show_diff(&self, Parameters(input): Parameters<ShowDiff>) -> Answer {
+        self.in_linux(input.token.clone(), async move |call, project| {
+            let git = LinuxGit {
+                call: &call,
+                project: &project,
+            };
+            let (today, hhmm) = git.now().await;
+            let c = Changes::new(&git, today, hhmm);
+            let answer = c
+                .show_diff(input.against.as_deref(), input.include_content)
+                .await?;
+            Ok(text(answer.to_string()))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Saves the change in progress and switches to the main branch.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn postpone_change(&self, Parameters(input): Parameters<InitGit>) -> Answer {
+        self.in_linux(input.token.clone(), async move |call, project| {
+            let git = LinuxGit {
+                call: &call,
+                project: &project,
+            };
+            let (today, hhmm) = git.now().await;
+            let c = Changes::new(&git, today, hhmm);
+            let answer = c.postpone_change().await?;
+            Ok(text(answer.to_string()))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Saves and postpones the change in progress and switches to a postponed one.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn resume_change(&self, Parameters(input): Parameters<ChangeRef>) -> Answer {
+        self.in_linux(input.token.clone(), async move |call, project| {
+            let git = LinuxGit {
+                call: &call,
+                project: &project,
+            };
+            let (today, hhmm) = git.now().await;
+            let c = Changes::new(&git, today, hhmm);
+            let answer = c.resume_change(&input.change).await?;
+            Ok(text(answer.to_string()))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Saves and merges the change in progress into the main branch; a conflict leaves both unchanged and lists conflict_files.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn accept_change(&self, Parameters(input): Parameters<InitGit>) -> Answer {
+        self.in_linux(input.token.clone(), async move |call, project| {
+            let git = LinuxGit {
+                call: &call,
+                project: &project,
+            };
+            let (today, hhmm) = git.now().await;
+            let c = Changes::new(&git, today, hhmm);
+            let answer = c.accept_change().await?;
+            Ok(text(answer.to_string()))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Discards a change; its states stay in history under discarded/<name>.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn discard_change(&self, Parameters(input): Parameters<ChangeRef>) -> Answer {
+        self.in_linux(input.token.clone(), async move |call, project| {
+            let git = LinuxGit {
+                call: &call,
+                project: &project,
+            };
+            let (today, hhmm) = git.now().await;
+            let c = Changes::new(&git, today, hhmm);
+            let answer = c.discard_change(&input.change).await?;
+            Ok(text(answer.to_string()))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Sets the files back to a saved state, main or v<N> as a new saved state, without rewriting history; protected and ignored files stay.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn restore_state(&self, Parameters(input): Parameters<RestoreState>) -> Answer {
+        self.in_linux(input.token.clone(), async move |call, project| {
+            let git = LinuxGit {
+                call: &call,
+                project: &project,
+            };
+            let (today, hhmm) = git.now().await;
+            let c = Changes::new(&git, today, hhmm);
+            let answer = c.restore_state(&input.target).await?;
+            Ok(text(answer.to_string()))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Creates version v<N> on the last state of the main branch. Call it only when the user asks for a version.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn create_version(&self, Parameters(input): Parameters<InitGit>) -> Answer {
+        self.in_linux(input.token.clone(), async move |call, project| {
+            let git = LinuxGit {
+                call: &call,
+                project: &project,
+            };
+            let (today, hhmm) = git.now().await;
+            let c = Changes::new(&git, today, hhmm);
+            let answer = c.create_version().await?;
+            Ok(text(answer.to_string()))
+        })
+        .await
+    }
+
+    #[tool(
         description = "Starts a git repository with the branch main in the project folder, with a default .gitignore when there is none. Nothing is committed or sent anywhere. Returns created, or already_exists when the project has git; then nothing changes.",
         annotations(
             read_only_hint = false,
@@ -1039,6 +2375,79 @@ impl Tools {
             } else {
                 "already_exists"
             }))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Turns on the backup of the project to a new private repository on the user's GitHub: starts git when there is none, saves the first state and sends it. After that every git push of the project goes to the backup. Returns enabled, or already_enabled. For a project with its own git, or one whose backup the user turned off, the user decides in the window: waits up to 45 s, then returns enabled, denied or pending.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = true
+        )
+    )]
+    async fn enable_backup(&self, Parameters(input): Parameters<InitGit>) -> Answer {
+        let shared = self.shared.clone();
+        self.in_linux(input.token, async move |call, project| {
+            let state = shared.state.clone();
+            let folder = project.folder.clone();
+            let fs = project.fs.clone();
+            let prepared = tokio::task::spawn_blocking(move || {
+                let token = crate::vault::open()
+                    .and_then(|v| v.get(crate::github::TOKEN_ITEM))
+                    .ok()
+                    .flatten()
+                    .and_then(|t| String::from_utf8(t).ok());
+                let name = folder
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+                crate::backup::prepare(
+                    &crate::github::Ureq::default(),
+                    token.as_deref(),
+                    &state,
+                    &folder,
+                    &name,
+                    &fs,
+                )
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            let remote = match prepared {
+                crate::backup::Prepared::AlreadyOn => return Ok(text("already_enabled")),
+                crate::backup::Prepared::NeedsUser => {
+                    use crate::backup_requests::{Answer, WAIT};
+                    let (requests, folder) =
+                        (shared.backup_requests.clone(), project.folder.clone());
+                    let answer = tokio::task::spawn_blocking(move || requests.ask(&folder, WAIT))
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    return Ok(text(match answer {
+                        Answer::Enabled => "enabled".to_owned(),
+                        Answer::Denied => "denied".to_owned(),
+                        Answer::Pending => json!({
+                            "status": "pending",
+                            "hint": BACKUP_PENDING,
+                        })
+                        .to_string(),
+                    }));
+                }
+                crate::backup::Prepared::Push { remote } => remote,
+            };
+            shared.linux.refresh_git(&project.folder).await?;
+            let git = LinuxGit {
+                call: &call,
+                project: &project,
+            };
+            crate::backup::first_push(&git, &remote).await?;
+            let (state, folder) = (shared.state.clone(), project.folder.clone());
+            let at = crate::project_access::now();
+            blocking_value(move || crate::backup::pushed(&state, &folder, at).map(|_| json!(null)))
+                .await?;
+            Ok(text("enabled"))
         })
         .await
     }
@@ -1096,6 +2505,48 @@ impl Tools {
     }
 
     #[tool(
+        description = "Opens a page of a server of the project in a browser without a window and saves a PNG screenshot to ~/tmp/screenshots/; returns its path and size. Look at it with read_file. The page loads until 500 ms of quiet network, at most 30 s. Only servers of this project and domains allowed to it are reachable.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn take_screenshot(&self, Parameters(input): Parameters<TakeScreenshot>) -> Answer {
+        let page = Page {
+            port: input.port,
+            path: input.path,
+            device: input.device,
+            width: input.width,
+            height: input.height,
+            shot: Some(input.full_page.unwrap_or(false)),
+        };
+        self.page(input.token, page).await
+    }
+
+    #[tool(
+        description = "Opens a page of a server of the project in a browser without a window and tells the HTTP status, title, console errors and warnings, uncaught exceptions and rejected promises with source and line, failed requests and blocked domains. No screenshot.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn get_page_status(&self, Parameters(input): Parameters<GetPageStatus>) -> Answer {
+        let page = Page {
+            port: input.port,
+            path: input.path,
+            device: input.device,
+            width: input.width,
+            height: input.height,
+            shot: None,
+        };
+        self.page(input.token, page).await
+    }
+
+    #[tool(
         description = "Makes a server running in Linux in the project reachable on this computer and returns its address, http://localhost:<port>/, for the user's browser or the browser of your app. The address of a project stays the same; publishing the same port again returns it. It ends when the server stops or Linux turns off; publish again after a restart. Reachable only from this computer. Never opens a browser.",
         annotations(
             read_only_hint = false,
@@ -1135,10 +2586,11 @@ impl Tools {
         &self,
         Parameters(input): Parameters<StartBackgroundCommand>,
     ) -> Answer {
+        let shared = self.shared.clone();
         self.in_linux(input.token, async move |call, project| {
             let command = Command {
                 text: input.command,
-                secrets: Vec::new(),
+                secrets: shared.secrets_of(&project.folder).await?,
             };
             let id = call.start(&project, command).await?;
             Ok(text(json!({ "command_id": id }).to_string()))
@@ -1300,6 +2752,9 @@ impl ServerHandler for Tools {
         let Some(info) = context.peer.peer_info() else {
             return;
         };
+        self.shared
+            .activity
+            .connected(&self.connection, &info.client_info.name);
         self.record(&info.client_info).await;
     }
 
@@ -1322,7 +2777,7 @@ impl ServerHandler for Tools {
             .build();
         ServerConfig::new(capabilities)
             .with_server_info(Implementation::new(crate::APP_NAME, crate::VERSION))
-            .with_instructions(INSTRUCTIONS)
+            .with_instructions(instructions(self.shared.linux.image()))
     }
 }
 
@@ -1330,11 +2785,54 @@ impl ServerHandler for Tools {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
+    #[test]
+    fn many_git_commands_answer_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = format!(
+            "{MANY}one init -q -b main\none symbolic-ref HEAD\none rev-parse -q --verify nic\n\
+             one nesmysl\nall\n"
+        );
+        let out = std::process::Command::new("bash")
+            .args(["-c", &text])
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        let outs = split_many(&out.stdout, 4).unwrap();
+        assert_eq!(outs.len(), 4);
+        assert_eq!(outs[0].code, Some(0));
+        assert_eq!(outs[1].stdout, "refs/heads/main\n");
+        assert_eq!(outs[2].code, Some(1));
+        assert!(outs[3].stderr.contains("nesmysl"));
+        // Cut output is not taken for an answer.
+        assert!(split_many(&out.stdout[..out.stdout.len() - 1], 4).is_none());
+        assert!(split_many(b"", 1).is_none());
+    }
+
+    #[test]
+    fn instructions_name_the_tools_of_the_image() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(instructions(dir.path()).contains("Linux has Python"));
+        std::fs::write(
+            dir.path().join("tools.yaml"),
+            "- command: magick\n  package: imagemagick\n  version: \"7.1\"\n  description: \"Images.\"\n",
+        )
+        .unwrap();
+        let text = instructions(dir.path());
+        assert!(
+            text.contains("Linux has these tools: magick (Images)."),
+            "{text}"
+        );
+        assert!(text.contains("install_package"));
+        assert!(!text.contains("Linux has Python"));
+    }
+
     fn clone_shared(shared: &Shared) -> Shared {
         Shared {
             published: shared.published.clone(),
             requests: shared.requests.clone(),
             project_requests: shared.project_requests.clone(),
+            backup_requests: shared.backup_requests.clone(),
             request_wait: shared.request_wait,
             projects: shared.projects.clone(),
             linux: shared.linux.clone(),
@@ -1343,6 +2841,9 @@ mod tests {
             open: Mutex::default(),
             recorded: Mutex::default(),
             start_wait: shared.start_wait,
+            secrets: shared.secrets.clone(),
+            templates_dir: shared.templates_dir.clone(),
+            activity: shared.activity.clone(),
         }
     }
 
@@ -1351,10 +2852,12 @@ mod tests {
         fn waiting(&self, wait: Duration) -> Self {
             let shared = &self.shared;
             Self {
+                connection: Default::default(),
                 shared: Arc::new(Shared {
                     published: shared.published.clone(),
                     requests: shared.requests.clone(),
                     project_requests: shared.project_requests.clone(),
+                    backup_requests: shared.backup_requests.clone(),
                     request_wait: shared.request_wait,
                     projects: shared.projects.clone(),
                     linux: shared.linux.clone(),
@@ -1363,6 +2866,9 @@ mod tests {
                     open: Mutex::default(),
                     recorded: Mutex::default(),
                     start_wait: wait,
+                    secrets: shared.secrets.clone(),
+                    templates_dir: shared.templates_dir.clone(),
+                    activity: shared.activity.clone(),
                 }),
             }
         }
@@ -1395,6 +2901,70 @@ mod tests {
         (dir, tools, tokens)
     }
 
+    #[tokio::test]
+    async fn sync_takes_a_folder_or_a_version_not_both() {
+        // remote files.md criterion 5.
+        let (_dir, tools, tokens) = world();
+        let input = json!({"token": tokens.web, "server": "web", "local_dir": "dist",
+            "version": "v1"});
+        let (texts, error) = read(tools.remote_sync(parse(input)).await);
+        assert!(error);
+        assert!(
+            texts[0].contains("either local_dir or version"),
+            "{texts:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn environment_has_names_of_secrets_never_values() {
+        // mcp interface.md criterion 6.
+        let (dir, tools, tokens) = world();
+        let mut shared = clone_shared(&tools.shared);
+        let secrets = ProjectSecrets::new(Arc::new(crate::vault::Memory::default()));
+        let web = dir.path().join("root/web");
+        let change = crate::project_secrets::SecretChange::Set {
+            name: "API_KEY".into(),
+            value: crate::project_secrets::Hidden("never-in-environment".into()),
+        };
+        crate::project_secrets::apply(&secrets, &shared.state, &web, &change).unwrap();
+        shared.secrets = Some(secrets);
+        let tools = Tools {
+            connection: Default::default(),
+            shared: Arc::new(shared),
+        };
+        let (texts, error) = read(
+            tools
+                .get_environment(parse(json!({"token": tokens.web})))
+                .await,
+        );
+        assert!(!error, "{texts:?}");
+        let all = texts.join("\n");
+        assert!(all.contains("API_KEY") && all.contains("pypi.org"), "{all}");
+        assert!(!all.contains("never-in-environment"));
+        assert!(all.contains("not_known_yet"), "{all}");
+    }
+
+    #[tokio::test]
+    async fn commands_get_secrets_only_of_their_project() {
+        // projects/R10: project api does not get the secret of web.
+        let (dir, tools, _) = world();
+        let mut shared = clone_shared(&tools.shared);
+        let secrets = ProjectSecrets::new(Arc::new(crate::vault::Memory::default()));
+        let web = dir.path().join("root/web");
+        let change = crate::project_secrets::SecretChange::Set {
+            name: "API_KEY".into(),
+            value: crate::project_secrets::Hidden("only-for-web".into()),
+        };
+        crate::project_secrets::apply(&secrets, &shared.state, &web, &change).unwrap();
+        shared.secrets = Some(secrets);
+        assert_eq!(
+            shared.secrets_of(&web).await.unwrap(),
+            [("API_KEY".to_owned(), "only-for-web".to_owned())]
+        );
+        let api = dir.path().join("root/api");
+        assert!(shared.secrets_of(&api).await.unwrap().is_empty());
+    }
+
     fn parse<T: for<'a> Deserialize<'a>>(input: serde_json::Value) -> Parameters<T> {
         Parameters(serde_json::from_value(input).unwrap())
     }
@@ -1417,15 +2987,12 @@ mod tests {
         }
     }
 
-    /// `doc/mcp-buddy/mcp-interface.md` describes exactly the offered tools
+    /// `doc/boxmybot/mcp-interface.md` describes exactly the offered tools
     /// and their parameters (spec features/app/documentation.md).
     #[test]
     fn training_docs_describe_every_tool_and_parameter() {
         type Described = std::collections::BTreeMap<String, Vec<(String, bool)>>;
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/doc/mcp-buddy/mcp-interface.md"
-        );
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/doc/boxmybot/mcp-interface.md");
         let docs = std::fs::read_to_string(path).unwrap();
         let mut described = Described::new();
         for section in docs.split("\n## ").skip(1) {
@@ -1464,12 +3031,12 @@ mod tests {
             offered.insert(tool.name.to_string(), parameters);
         }
         assert_eq!(described, offered);
+        // Tools not working yet are listed in their own part, when any.
         let planned = docs
             .split("\n## Nástroje, které zatím nefungují\n")
             .nth(1)
             .and_then(|rest| rest.split("\n## ").next())
-            .unwrap();
-        assert!(planned.contains("**Zatím nefunguje:**"));
+            .unwrap_or_default();
         let rows = planned.lines().filter_map(|row| row.strip_prefix("| `"));
         for name in rows.map(|row| row.split('`').next().unwrap()) {
             assert!(!offered.contains_key(name), "{name} works already");
@@ -1501,7 +3068,7 @@ mod tests {
     async fn wrong_calls_do_not_start_linux() {
         let (_dir, tools, t) = world();
         for input in [
-            json!({"token": "mbp_none", "command": "true"}),
+            json!({"token": "bmb_none", "command": "true"}),
             json!({"token": t.web, "command": "true", "timeout_seconds": 201}),
         ] {
             assert!(read(tools.run(parse(input).0, std::future::pending()).await).1);
@@ -1585,7 +3152,7 @@ mod tests {
             let input = json!({"token": t.web, "path": path, "content": "x"});
             assert!(read(tools.write_file(parse(input)).await).1, "{path}");
         }
-        let input = json!({"token": "mbp_nope", "path": "x"});
+        let input = json!({"token": "bmb_nope", "path": "x"});
         let (texts, error) = read(tools.read_file(parse(input)).await);
         assert!(error && texts[0].contains("project_access_required"));
         let input = json!({"token": t.web, "path": ".mcp.json", "content": "{}"});
@@ -1661,19 +3228,20 @@ mod tests {
         let (texts, error) = read(tools.read_file(parse(input)).await);
         assert!(error && !texts[0].contains("api"), "{texts:?}");
         let state = dir.path().join("state.yaml");
-        let grant_of = |token: &str| {
-            let hash = project_access::token_hash(token);
-            let state = State::load(&state).unwrap();
-            state
-                .project_grants
-                .iter()
-                .find(|g| g.token_sha256 == hash)
-                .unwrap()
-                .grant_id
-                .clone()
-        };
-        let api = grant_of(&t.api);
-        store::change_state(&state, |s| Ok(s.revoke(&api))).unwrap();
+        let hash = project_access::token_hash(&t.api);
+        let api = State::load(&state)
+            .unwrap()
+            .project_grants
+            .into_iter()
+            .find(|g| g.token_sha256 == hash)
+            .unwrap();
+        store::change_state(&state, |s| {
+            Ok(s.revoke(
+                &api.project_id,
+                crate::agents::display_name(&api.client_name),
+            ))
+        })
+        .unwrap();
         let input = json!({"token": t.api, "path": "x"});
         let (texts, error) = read(tools.read_file(parse(input)).await);
         assert!(
@@ -1728,5 +3296,24 @@ mod tests {
         assert_eq!(read(tools.init_git(input()).await).0[0], "created");
         assert_eq!(read(tools.init_git(input()).await).0[0], "already_exists");
         assert!(!dir.path().join("root/api/.git").exists());
+    }
+
+    #[test]
+    fn git_in_linux_has_the_time_zone_of_the_computer() {
+        assert_eq!(posix_zone(3600), "<+0100>-01:00");
+        assert_eq!(posix_zone(0), "<+0000>-00:00");
+        assert_eq!(posix_zone(-(3 * 3600 + 1800)), "<-0330>+03:30");
+        let shown = std::process::Command::new("bash")
+            .arg("-c")
+            .arg(format!(
+                "export TZ='{}'; date -d @1797550200 '+%F %H%M %z'",
+                posix_zone(3600)
+            ))
+            .output();
+        // 23:30 UTC on 17 December is already the next day in Prague.
+        if cfg!(target_os = "linux") {
+            let shown = String::from_utf8(shown.unwrap().stdout).unwrap();
+            assert_eq!(shown.trim(), "2026-12-18 0030 +0100");
+        }
     }
 }

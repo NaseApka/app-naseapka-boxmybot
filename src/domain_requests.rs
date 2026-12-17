@@ -83,8 +83,9 @@ impl DomainRequests {
     }
 
     fn tell(&self) {
-        let open = self.open();
+        // Read under the lock of the listener: the last call tells the newest.
         if let Some(listener) = &*self.listener.lock().unwrap_or_else(|e| e.into_inner()) {
+            let open = self.open();
             listener(open);
         }
     }
@@ -261,7 +262,8 @@ mod tests {
             })
             .collect();
         let joined = || requests.lock().values().map(|r| r.waiting).sum::<usize>();
-        while joined() < 3 {
+        // The first call tells about the request after it joined.
+        while joined() < 3 || told.load(Ordering::SeqCst) == 0 {
             std::thread::yield_now();
         }
         assert_eq!(requests.open()[0].reason, "npm");

@@ -5,7 +5,7 @@
 {
 {^"<b>1 · Seznam projektů</b>"
   [<color:#C0392B><b>■ Zastavit práci</b></color>]
-  Kořenový adresář | "C:\Users\jana\MCP Buddy" | [Změnit]
+  Kořenový adresář | "C:\Users\jana\BoxMyBot" | [Změnit]
   Agent | <color:#27AE60>propojen</color> | [Návod k propojení]
   --
   <b>Projekt</b> | <b>Agent</b> | <b>Linux</b> | .
@@ -24,7 +24,7 @@
 }
 {^"<b>3 · Chyba</b>"
   <color:#C0392B><b>Kořenový adresář není dostupný</b></color>
-  Adresář: "D:\MCP Buddy"
+  Adresář: "D:\BoxMyBot"
   Co dělat: zkontrolujte, že disk nebo
   flash disk je připojený a složka existuje.
   Pak vyberte adresář znovu.

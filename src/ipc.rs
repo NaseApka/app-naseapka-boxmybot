@@ -26,6 +26,15 @@ const ENDPOINT_FILE: &str = "core.endpoint";
 #[cfg(unix)]
 const SOCKET_DIR: &str = "core-socket";
 
+/// What the user confirms while background commands of agents run
+/// (`ui/R6`, `sandbox/R11`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Confirm {
+    StopLinux,
+    Quit,
+}
+
 /// Messages between processes. The app adds its own variants.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -55,9 +64,91 @@ pub enum Message {
     StopWork,
     /// Pokračovat after it.
     ResumeWork,
-    /// The user removed an agent's access to a project.
-    RevokeGrant {
-        grant_id: String,
+    /// The user added, replaced or deleted a secret of a project.
+    ChangeSecret {
+        folder: std::path::PathBuf,
+        change: crate::project_secrets::SecretChange,
+    },
+    /// The user changed, tested or confirmed a remote server.
+    #[cfg(feature = "mcp")]
+    ChangeRemote {
+        folder: std::path::PathBuf,
+        change: crate::remote_service::RemoteChange,
+    },
+    /// Obnovit prostředí (`false`) or Smazat projekt (`true`), confirmed.
+    #[cfg(feature = "mcp")]
+    ProjectOp {
+        folder: std::path::PathBuf,
+        delete: bool,
+    },
+    /// The user added, removed or used a template.
+    #[cfg(feature = "mcp")]
+    Template(crate::templates_ui::TemplateAction),
+    /// Result of Vyzkoušet připojení.
+    #[cfg(feature = "mcp")]
+    RemoteTested(crate::remote_service::TestResult),
+    /// Work on projects for the window (`ui/R13`).
+    #[cfg(feature = "mcp")]
+    Activity(crate::activity::Snapshot),
+    /// Vypnout Linux from the window, confirmed.
+    StopLinux,
+    /// The icon asked for this while commands of agents run: confirm it.
+    Confirm(Confirm),
+    /// Choice of the welcome screen (`ui/R11`).
+    AccountChoice(crate::store::AccountChoice),
+    /// The notice about Linux without KVM was read.
+    SlowLinuxNoted,
+    /// Zapnout git in the detail of a project (`github/R12`).
+    InitGit {
+        folder: std::path::PathBuf,
+    },
+    /// Zapnout zálohu (with the chosen repository) or Vypnout zálohu in the
+    /// detail of a project (`github/R3`, `github/R9`, `github/R10`).
+    Backup {
+        folder: std::path::PathBuf,
+        on: bool,
+        existing: Option<String>,
+    },
+    /// Přidat a protected file from GitHub the user saw (`github/R11`).
+    AddWithheld {
+        folder: std::path::PathBuf,
+        path: String,
+        sha: String,
+    },
+    /// Změny a verze in the detail: read the status, or carry out `op`
+    /// (`github/R15`).
+    #[cfg(feature = "mcp")]
+    GitView {
+        folder: std::path::PathBuf,
+        op: Option<crate::git_changes::Op>,
+    },
+    /// Záloha nastavení: write now, after a change of its setup or Zkusit
+    /// znovu (`backup/R6`).
+    SettingsBackupNow,
+    /// Stáhnout projekty: repositories the user chose (`github/R6`).
+    Download(Vec<String>),
+    /// Progress of the download, to the window.
+    #[cfg(feature = "mcp")]
+    Downloads(Vec<crate::downloads::Progress>),
+    /// Zamítnout an agent's request for a backup (`github/R10`).
+    DenyBackup {
+        folder: std::path::PathBuf,
+    },
+    /// Projects whose agent asks for a backup, to the window.
+    BackupRequests(Vec<std::path::PathBuf>),
+    /// Zkontrolovat, že vše funguje (`ui/R5`).
+    RunDiagnostics,
+    /// The user closed the check (U-40).
+    StopDiagnostics,
+    /// The test page was opened in the user's browser now (`ui/R10`).
+    DiagnosticsPageOpened,
+    /// Progress of the diagnostics, to the window and to `--test`.
+    Diagnostics(crate::diagnostics::Report),
+    /// The user removed an agent's access to a project: all its grants.
+    RevokeGrants {
+        project_id: String,
+        /// The name the window shows (`agents::display_name`).
+        agent: String,
     },
     /// The user turned a published server off.
     Unpublish {
@@ -103,7 +194,7 @@ pub enum Message {
 /// The running core; the lock is held until the value is dropped.
 #[derive(Debug)]
 pub struct Primary {
-    _lock: File,
+    lock: File,
     dir: PathBuf,
 }
 
@@ -136,7 +227,7 @@ pub fn acquire(dir: &Path) -> Result<Option<Primary>, String> {
         _ => {}
     }
     Ok(Some(Primary {
-        _lock: lock,
+        lock,
         dir: dir.to_path_buf(),
     }))
 }
@@ -147,6 +238,9 @@ impl Drop for Primary {
         let _ = std::fs::remove_file(self.dir.join(ENDPOINT_FILE));
         #[cfg(unix)]
         let _ = std::fs::remove_file(self.dir.join(SOCKET_DIR).join("core.sock"));
+        // Closing the file is not enough: a process being started right now
+        // holds a copy of it until it executes its program.
+        let _ = self.lock.unlock();
     }
 }
 
@@ -439,6 +533,23 @@ mod tests {
         let dir = TempDir::new("lock");
         let first = acquire(&dir.0).unwrap().unwrap();
         assert!(acquire(&dir.0).unwrap().is_none());
+        drop(first);
+        // Another test may fork a child while the lock is open; the child
+        // keeps it only until its exec, so allow a moment.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while acquire(&dir.0).unwrap().is_none() {
+            assert!(std::time::Instant::now() < deadline, "lock not released");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    /// A process being started holds copies of the open files until it executes
+    /// its program; a copy of the lock must not keep it held.
+    #[test]
+    fn lock_is_released_even_with_a_copy_of_its_file_open() {
+        let dir = TempDir::new("copy");
+        let first = acquire(&dir.0).unwrap().unwrap();
+        let _copy = first.lock.try_clone().unwrap();
         drop(first);
         assert!(acquire(&dir.0).unwrap().is_some());
     }

@@ -1,0 +1,329 @@
+//! Diagnostics "Zkontrolovat, že vše funguje" (spec features/app/diagnostics.md,
+//! ui/R5, ui/R10). The order of steps, what depends on what and the text for
+//! AI are here and testable without Linux; the steps themselves are a
+//! [`Probe`] (the real one in the core).
+
+use std::future::Future;
+use std::pin::Pin;
+
+use serde::{Deserialize, Serialize};
+
+use crate::i18n::tr;
+
+/// Detail of a browser step nobody finished; shown as skipped.
+pub const NOT_CLICKED: &str = "the test page was not opened";
+/// Detail of the agent step before any agent connected; shown as skipped.
+pub const NOT_CONNECTED: &str = "no agent has connected yet";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Step {
+    Linux,
+    Files,
+    Command,
+    WebServer,
+    Internet,
+    AllowedDomain,
+    DeniedDomain,
+    UserBrowser,
+    Agent,
+}
+
+pub const STEPS: [Step; 9] = [
+    Step::Linux,
+    Step::Files,
+    Step::Command,
+    Step::WebServer,
+    Step::Internet,
+    Step::AllowedDomain,
+    Step::DeniedDomain,
+    Step::UserBrowser,
+    Step::Agent,
+];
+
+impl Step {
+    pub fn name(self) -> String {
+        match self {
+            Self::Linux => tr("diag-step-linux"),
+            Self::Files => tr("diag-step-files"),
+            Self::Command => tr("diag-step-command"),
+            Self::WebServer => tr("diag-step-web"),
+            Self::Internet => tr("diag-step-internet"),
+            Self::AllowedDomain => tr("diag-step-allowed"),
+            Self::DeniedDomain => tr("diag-step-denied"),
+            Self::UserBrowser => tr("diag-step-browser"),
+            Self::Agent => tr("diag-step-agent"),
+        }
+    }
+
+    /// What the user does when the step fails.
+    pub fn advice(self) -> String {
+        match self {
+            Self::Linux => tr("diag-advice-linux"),
+            Self::Files => tr("diag-advice-files"),
+            Self::Command => tr("diag-advice-command"),
+            Self::WebServer => tr("diag-advice-web"),
+            Self::Internet => tr("diag-advice-internet"),
+            Self::AllowedDomain => tr("diag-advice-allowed"),
+            Self::DeniedDomain => tr("diag-advice-denied"),
+            Self::UserBrowser => tr("diag-advice-browser"),
+            Self::Agent => tr("diag-advice-agent"),
+        }
+    }
+
+    /// The step that must succeed before this one.
+    fn needs(self) -> Option<Step> {
+        match self {
+            Self::Linux | Self::Internet | Self::Agent => None,
+            Self::AllowedDomain => Some(Self::Internet),
+            Self::UserBrowser => Some(Self::WebServer),
+            _ => Some(Self::Linux),
+        }
+    }
+}
+
+/// What a failed step tells the user.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Failure {
+    /// Czech, what to do.
+    pub advice: String,
+    /// Technical detail for the advanced mode and the text for AI.
+    pub detail: String,
+}
+
+impl Failure {
+    pub fn new(step: Step, detail: impl Into<String>) -> Self {
+        Self {
+            advice: step.advice(),
+            detail: detail.into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Outcome {
+    Running,
+    Ok,
+    Failed(Failure),
+    /// Skipped for a failed earlier step, or not finished (no click).
+    Skipped(String),
+}
+
+pub type Pending<'a> = Pin<Box<dyn Future<Output = Result<(), Failure>> + Send + 'a>>;
+
+/// The work of each step.
+pub trait Probe: Send + Sync {
+    fn step(&self, step: Step) -> Pending<'_>;
+}
+
+/// Runs every step in order; `report` gets each change at once.
+pub async fn run(probe: &dyn Probe, mut report: impl FnMut(Step, Outcome) + Send) -> bool {
+    let mut done: Vec<(Step, bool)> = Vec::new();
+    for step in STEPS {
+        if let Some(needed) = step.needs()
+            && done.iter().any(|(s, ok)| *s == needed && !ok)
+        {
+            let why = crate::i18n::tr_args("diag-skipped", &[("step", needed.name().into())]);
+            report(step, Outcome::Skipped(why));
+            done.push((step, false));
+            continue;
+        }
+        report(step, Outcome::Running);
+        let result = probe.step(step).await;
+        let ok = result.is_ok();
+        report(
+            step,
+            match result {
+                Ok(()) => Outcome::Ok,
+                Err(f) if f.detail == NOT_CLICKED => {
+                    Outcome::Skipped(tr("diag-browser-not-clicked"))
+                }
+                Err(f) if f.detail == NOT_CONNECTED => Outcome::Skipped(tr("diag-advice-agent")),
+                Err(f) => Outcome::Failed(f),
+            },
+        );
+        done.push((step, ok));
+    }
+    // A skipped browser step (nobody clicked) and no agent yet are not
+    // failures of a healthy computer (criterion 1).
+    done.iter()
+        .all(|(step, ok)| *ok || matches!(step, Step::UserBrowser | Step::Agent))
+}
+
+/// The progress the window shows.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Report {
+    pub results: Vec<(Step, Outcome)>,
+    /// Address of the test page for Otevřít zkušební stránku.
+    pub url: Option<String>,
+    /// `Some(all passed)` at the end.
+    pub finished: Option<bool>,
+    /// Text for AI, when something failed.
+    pub ai_text: Option<String>,
+}
+
+impl Report {
+    pub fn set(&mut self, step: Step, outcome: Outcome) {
+        match self.results.iter_mut().find(|(s, _)| *s == step) {
+            Some(found) => found.1 = outcome,
+            None => self.results.push((step, outcome)),
+        }
+    }
+
+    pub fn running(&self) -> bool {
+        !self.results.is_empty() && self.finished.is_none()
+    }
+}
+
+/// What the text for AI says about the computer.
+#[derive(Debug, Clone, Default)]
+pub struct Environment {
+    pub app_version: String,
+    pub system: String,
+    pub memory_mb: u64,
+    pub cpus: usize,
+    pub antivirus: Option<String>,
+    /// The user profile, replaced by `%USERPROFILE%` (`ui/R10`).
+    pub profile: Option<String>,
+    /// The user name, never in the text.
+    pub user: Option<String>,
+}
+
+/// Text for AI: failed steps, versions, memory, antivirus; never secrets,
+/// tokens, names of projects, the user name or content of files.
+pub fn ai_text(results: &[(Step, Outcome)], env: &Environment) -> String {
+    let mut out = String::from("BoxMyBot diagnostics failed.\n");
+    out.push_str(&format!(
+        "App {}; system {}; memory of Linux {} MB; {} CPU cores; antivirus {}\n",
+        env.app_version,
+        env.system,
+        env.memory_mb,
+        env.cpus,
+        env.antivirus.as_deref().unwrap_or("unknown")
+    ));
+    for (step, outcome) in results {
+        let line = match outcome {
+            Outcome::Ok => "ok".to_owned(),
+            Outcome::Running => "not finished".to_owned(),
+            Outcome::Skipped(why) => format!("skipped: {why}"),
+            Outcome::Failed(f) => format!("FAILED: {} ({})", f.advice, f.detail),
+        };
+        out.push_str(&format!("- {step:?}: {line}\n"));
+    }
+    clean(&out, env)
+}
+
+fn clean(text: &str, env: &Environment) -> String {
+    let mut text = text.to_owned();
+    if let Some(profile) = env.profile.as_deref().filter(|p| !p.is_empty()) {
+        text = text.replace(profile, "%USERPROFILE%");
+        text = text.replace(&profile.replace('\\', "/"), "%USERPROFILE%");
+    }
+    if let Some(user) = env.user.as_deref().filter(|u| u.len() >= 2) {
+        text = text.replace(user, "<user>");
+    }
+    text
+}
+
+/// Line for `--test`.
+pub fn console_line(step: Step, outcome: &Outcome, advanced: bool) -> Option<String> {
+    let name = step.name();
+    Some(match outcome {
+        Outcome::Running => return None,
+        Outcome::Ok => format!("[ OK ] {name}"),
+        Outcome::Skipped(why) => format!("[ -- ] {name}: {why}"),
+        Outcome::Failed(f) if advanced => {
+            format!("[CHYBA] {name}: {}\n        {}", f.advice, f.detail)
+        }
+        Outcome::Failed(f) => format!("[CHYBA] {name}: {}", f.advice),
+    })
+}
+
+#[cfg(feature = "mcp")]
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    struct Fake(HashMap<Step, Result<(), Failure>>);
+
+    impl Probe for Fake {
+        fn step(&self, step: Step) -> Pending<'_> {
+            let result = self.0.get(&step).cloned().unwrap_or(Ok(()));
+            Box::pin(async move { result })
+        }
+    }
+
+    fn finished(fake: Fake) -> (bool, Vec<(Step, Outcome)>) {
+        let mut seen = Vec::new();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let ok = rt.block_on(run(&fake, |s, o| {
+            if o != Outcome::Running {
+                seen.push((s, o));
+            }
+        }));
+        (ok, seen)
+    }
+
+    #[test]
+    fn healthy_computer_passes_every_step() {
+        // Criterion 1.
+        let (ok, seen) = finished(Fake(HashMap::new()));
+        assert!(ok);
+        assert_eq!(seen.len(), STEPS.len());
+        assert!(seen.iter().all(|(_, o)| *o == Outcome::Ok));
+    }
+
+    #[test]
+    fn without_internet_allowed_domain_is_skipped_others_finish() {
+        // Criterion 2.
+        let fail = Failure::new(Step::Internet, "connect: timed out");
+        let (ok, seen) = finished(Fake(HashMap::from([(Step::Internet, Err(fail))])));
+        assert!(!ok);
+        let of = |s| seen.iter().find(|(x, _)| *x == s).unwrap().1.clone();
+        assert!(matches!(of(Step::Internet), Outcome::Failed(f) if f.advice.contains("internet")));
+        assert!(matches!(of(Step::AllowedDomain), Outcome::Skipped(_)));
+        assert_eq!(of(Step::DeniedDomain), Outcome::Ok);
+        assert_eq!(of(Step::Agent), Outcome::Ok);
+    }
+
+    #[test]
+    fn failed_linux_skips_what_needs_it() {
+        let fail = Failure::new(Step::Linux, "qemu: exit 1");
+        let (_, seen) = finished(Fake(HashMap::from([(Step::Linux, Err(fail))])));
+        for step in [
+            Step::Files,
+            Step::Command,
+            Step::WebServer,
+            Step::UserBrowser,
+        ] {
+            assert!(
+                seen.iter()
+                    .any(|(s, o)| *s == step && matches!(o, Outcome::Skipped(_)))
+            );
+        }
+        assert!(
+            seen.iter()
+                .any(|(s, o)| *s == Step::Internet && *o == Outcome::Ok)
+        );
+    }
+
+    #[test]
+    fn text_for_ai_hides_the_user() {
+        // Criterion 4.
+        let env = Environment {
+            app_version: "0.1.0".into(),
+            system: "Windows 11".into(),
+            profile: Some(r"C:\Users\novakova".into()),
+            user: Some("novakova".into()),
+            ..Default::default()
+        };
+        let fail = Failure::new(Step::Files, r"cannot read C:\Users\novakova\AppData\x");
+        let text = ai_text(&[(Step::Files, Outcome::Failed(fail))], &env);
+        assert!(text.contains(r"%USERPROFILE%\AppData"), "{text}");
+        assert!(!text.contains("novakova"), "{text}");
+    }
+}

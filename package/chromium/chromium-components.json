@@ -1,0 +1,4553 @@
+{
+ "commit": "4108dafc533a1211907d7c23661e2362e4a2580d",
+ "components": [
+  {
+   "path": "third_party/fft2d",
+   "name": "2-dim General Purpose FFT (Fast Fourier/Cosine/Sine Transform) Package",
+   "version": "2006/12/28",
+   "url": "http://www.kurims.kyoto-u.ac.jp/~ooura/fft.html",
+   "license": "FFT2D"
+  },
+  {
+   "path": "third_party/abseil-cpp",
+   "name": "Abseil",
+   "version": "N/A",
+   "url": "https://github.com/abseil/abseil-cpp",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/adler2/v2",
+   "name": "adler2",
+   "version": "2.0.1",
+   "url": "https://crates.io/crates/adler2",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/aho_corasick/v1",
+   "name": "aho-corasick",
+   "version": "1.1.5",
+   "url": "https://crates.io/crates/aho-corasick",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/libaom",
+   "name": "Alliance for Open Media Video Codec",
+   "version": "N/A",
+   "url": "https://aomedia.googlesource.com/aom/",
+   "license": "Alliance-for-Open-Media-Patent, BSD-2-Clause"
+  },
+  {
+   "path": "third_party/rust/alloc_no_stdlib/v3",
+   "name": "alloc-no-stdlib",
+   "version": "3.0.0",
+   "url": "https://crates.io/crates/alloc-no-stdlib",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/alloc_stdlib/v0_3",
+   "name": "alloc-stdlib",
+   "version": "0.3.0",
+   "url": "https://crates.io/crates/alloc-stdlib",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/android_system_properties/v0_1",
+   "name": "android_system_properties",
+   "version": "0.1.6",
+   "url": "https://crates.io/crates/android_system_properties",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/angle",
+   "name": "ANGLE",
+   "version": "N/A",
+   "url": "http://angleproject.org",
+   "license": "BSD-3-Clause",
+   "repository": "https://chromium.googlesource.com/angle/angle.git",
+   "revision": "1e2fafa5dc006313408f7366dab74f29b40638fa"
+  },
+  {
+   "path": "third_party/anonymous_tokens",
+   "name": "Anonymous Tokens",
+   "version": "N/A",
+   "url": "https://github.com/google/anonymous-tokens",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/antlr4rust/v0_6",
+   "name": "antlr4rust",
+   "version": "0.6.0",
+   "url": "https://crates.io/crates/antlr4rust",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/anyhow/v1",
+   "name": "anyhow",
+   "version": "1.0.104",
+   "url": "https://crates.io/crates/anyhow",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/neon_2_sse",
+   "name": "ARM_NEON_2_x86_SSE",
+   "version": "N/A",
+   "url": "https://github.com/intel/ARM_NEON_2_x86_SSE",
+   "license": "BSD-Source-Code"
+  },
+  {
+   "path": "third_party/rust/array_init/v2",
+   "name": "array-init",
+   "version": "2.1.0",
+   "url": "https://crates.io/crates/array-init",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/libunwindstack/art",
+   "name": "ART libdexfile and libartbase",
+   "version": "android-17.0.0_r1",
+   "url": "https://android.googlesource.com/platform/art",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/autocfg/v1",
+   "name": "autocfg",
+   "version": "1.5.1",
+   "url": "https://crates.io/crates/autocfg",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/axe-core",
+   "name": "AXE-CORE Accessibility Audit",
+   "version": "3.3.2",
+   "url": "https://github.com/dequelabs/axe-core/",
+   "license": "MPL-2.0"
+  },
+  {
+   "path": "third_party/rust/base64/v0_23",
+   "name": "base64",
+   "version": "0.23.1",
+   "url": "https://crates.io/crates/base64",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/bit_set/v0_11",
+   "name": "bit-set",
+   "version": "0.11.1",
+   "url": "https://crates.io/crates/bit-set",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/bit_vec/v0_10",
+   "name": "bit-vec",
+   "version": "0.10.2",
+   "url": "https://crates.io/crates/bit-vec",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/bitflags/v2",
+   "name": "bitflags",
+   "version": "2.13.2",
+   "url": "https://crates.io/crates/bitflags",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/decklink",
+   "name": "Blackmagic DeckLink SDK - Mac",
+   "version": "10.7.0",
+   "url": "http://software.blackmagicdesign.com/DeckLink/v10.7/Blackmagic_DeckLink_SDK_10.7.zip",
+   "license": "BSL-1.0"
+  },
+  {
+   "path": "third_party/boringssl",
+   "name": "BoringSSL",
+   "version": "N/A",
+   "url": "https://boringssl.googlesource.com/boringssl",
+   "license": "Apache-2.0, BSD-3-Clause"
+  },
+  {
+   "path": "third_party/brotli",
+   "name": "Brotli",
+   "version": "N/A",
+   "url": "https://github.com/google/brotli",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/rust/brotli_decompressor/v6",
+   "name": "brotli-decompressor",
+   "version": "6.3.2",
+   "url": "https://crates.io/crates/brotli-decompressor",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/bytemuck/v1",
+   "name": "bytemuck",
+   "version": "1.25.2",
+   "url": "https://crates.io/crates/bytemuck",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/bytemuck_derive/v1",
+   "name": "bytemuck_derive",
+   "version": "1.12.1",
+   "url": "https://crates.io/crates/bytemuck_derive",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/byteorder/v1",
+   "name": "byteorder",
+   "version": "1.5.0",
+   "url": "https://crates.io/crates/byteorder",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/rust/byteorder_lite/v0_1",
+   "name": "byteorder-lite",
+   "version": "0.1.0",
+   "url": "https://crates.io/crates/byteorder-lite",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/rust/bytes/v1",
+   "name": "bytes",
+   "version": "1.12.2",
+   "url": "https://crates.io/crates/bytes",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/zxcvbn-cpp",
+   "name": "C++ port of zxcvbn, an advanced password strength estimation library.",
+   "version": "N/A",
+   "url": "https://thelig.ht/code/zxcvbn-cpp",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/rust/calendrical_calculations/v0_2",
+   "name": "calendrical_calculations",
+   "version": "0.2.4",
+   "url": "https://crates.io/crates/calendrical_calculations",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/cardboard",
+   "name": "Cardboard SDK",
+   "version": "N/A",
+   "url": "https://github.com/googlevr/cardboard",
+   "license": "Unity-Companion-License-1.3, Apache-2.0"
+  },
+  {
+   "path": "third_party/cast_core",
+   "name": "CastCore Publics",
+   "version": "N/A",
+   "url": "https://chromium.googlesource.com/cast_core/public",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/cfg_if/v1",
+   "name": "cfg-if",
+   "version": "1.0.5",
+   "url": "https://crates.io/crates/cfg-if",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/cfg_aliases/v0_2",
+   "name": "cfg_aliases",
+   "version": "0.2.2",
+   "url": "https://crates.io/crates/cfg_aliases",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/win_build_output",
+   "name": "Checked in build outputs generated on Windows.",
+   "version": "N/A",
+   "url": "https://source.chromium.org/chromium/chromium/src/+/main:third_party/win_build_output/",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/chromevox",
+   "name": "ChromeVox",
+   "version": "1.31.4",
+   "url": "This is the canonical public repository",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/updater",
+   "name": "ChromiumUpdater",
+   "version": "N/A",
+   "url": "Internal",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/chrono/v0_4",
+   "name": "chrono",
+   "version": "0.4.45",
+   "url": "https://crates.io/crates/chrono",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "base/third_party/cityhash",
+   "name": "CityHash",
+   "version": "1.1.1",
+   "url": "https://github.com/google/cityhash",
+   "license": "MIT"
+  },
+  {
+   "path": "base/third_party/cityhash_v103",
+   "name": "CityHash",
+   "version": "1.0.3",
+   "url": "https://github.com/google/cityhash",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/google_input_tools/third_party/closure_library",
+   "name": "Closure Library",
+   "version": "N/A",
+   "url": "https://github.com/google/closure-library",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/codespan_reporting/v0_13",
+   "name": "codespan-reporting",
+   "version": "0.13.1",
+   "url": "https://crates.io/crates/codespan-reporting",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/ced",
+   "name": "Compact Encoding Detection",
+   "version": "N/A",
+   "url": "https://github.com/google/compact_enc_det",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/cld_3",
+   "name": "Compact Language Detector v3",
+   "version": "N/A",
+   "url": "https://github.com/google/cld3",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/compiler-rt",
+   "name": "compiler-rt",
+   "version": "N/A",
+   "url": "https://compiler-rt.llvm.org/",
+   "license": "NCSA, Apache-with-LLVM-Exception, MIT"
+  },
+  {
+   "path": "third_party/coremltools",
+   "name": "Core ML Tools",
+   "version": "9.0",
+   "url": "https://github.com/apple/coremltools",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/core_foundation_sys/v0_8",
+   "name": "core-foundation-sys",
+   "version": "0.8.7",
+   "url": "https://crates.io/crates/core-foundation-sys",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/core_maths/v0_1",
+   "name": "core_maths",
+   "version": "0.1.1",
+   "url": "https://crates.io/crates/core_maths",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/cpu_features",
+   "name": "cpu_features",
+   "version": "v0.11.0",
+   "url": "https://github.com/google/cpu_features",
+   "license": "BSD-2-Clause, Apache-2.0"
+  },
+  {
+   "path": "third_party/cpuinfo",
+   "name": "cpuinfo",
+   "version": "N/A",
+   "url": "https://github.com/pytorch/cpuinfo",
+   "license": "BSD-2-Clause"
+  },
+  {
+   "path": "third_party/crabbyavif",
+   "name": "CrabbyAvif - Library for decoding AVIF files.",
+   "version": "N/A",
+   "url": "https://github.com/webmproject/CrabbyAvif",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/crashpad",
+   "name": "Crashpad",
+   "version": "N/A",
+   "url": "https://chromium.googlesource.com/crashpad/crashpad",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/crc32c",
+   "name": "CRC32C",
+   "version": "1.0.7.git-5998f8451548244de8cde7fab387a550e7c4497d",
+   "url": "https://github.com/google/crc32c",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/crc32fast/v1",
+   "name": "crc32fast",
+   "version": "1.5.5",
+   "url": "https://crates.io/crates/crc32fast",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/cxx/v1",
+   "name": "cxx",
+   "version": "1.0.205",
+   "url": "https://crates.io/crates/cxx",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/cxxbridge_flags/v1",
+   "name": "cxxbridge-flags",
+   "version": "1.0.205",
+   "url": "https://crates.io/crates/cxxbridge-flags",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/cxxbridge_macro/v1",
+   "name": "cxxbridge-macro",
+   "version": "1.0.205",
+   "url": "https://crates.io/crates/cxxbridge-macro",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/d3",
+   "name": "d3",
+   "version": "7.8.4",
+   "url": "https://www.npmjs.com/package/d3",
+   "license": "ISC"
+  },
+  {
+   "path": "base/allocator/partition_allocator/src/partition_alloc/third_party/apple_apsl",
+   "name": "Darwin",
+   "version": "409.40.6",
+   "url": "https://github.com/apple-oss-distributions/libmalloc",
+   "license": "APSL-2.0"
+  },
+  {
+   "path": "third_party/apple_apsl",
+   "name": "Darwin configd",
+   "version": "1061.0.2",
+   "url": "https://github.com/apple-oss-distributions/configd",
+   "license": "APSL-2.0"
+  },
+  {
+   "path": "third_party/dav1d",
+   "name": "dav1d is an AV1 decoder :)",
+   "version": "master",
+   "url": "https://code.videolan.org/videolan/dav1d",
+   "license": "BSD-2-Clause"
+  },
+  {
+   "path": "third_party/dav2d",
+   "name": "dav2d is an AV2 decoder :)",
+   "version": "0.0.1",
+   "url": "https://code.videolan.org/videolan/dav2d",
+   "license": "BSD-2-Clause"
+  },
+  {
+   "path": "third_party/dawn",
+   "name": "Dawn",
+   "version": "N/A",
+   "url": "https://dawn.googlesource.com/dawn",
+   "license": "BSD-3-Clause",
+   "repository": "https://dawn.googlesource.com/dawn.git",
+   "revision": "eb6d7c84c59d90d08af283785d43d4fdb9a644d9"
+  },
+  {
+   "path": "third_party/rust/derivre/v0_3",
+   "name": "derivre",
+   "version": "0.3.13",
+   "url": "https://crates.io/crates/derivre",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/devtools-frontend",
+   "name": "Devtools-Frontend",
+   "version": "N/A",
+   "url": "https://chromium.googlesource.com/devtools/devtools-frontend",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/devtools-frontend/src",
+   "name": "Devtools-Frontend",
+   "version": "N/A",
+   "url": "This is the canonical public repository",
+   "license": "BSD-3-Clause",
+   "repository": "https://chromium.googlesource.com/devtools/devtools-frontend",
+   "revision": "676d2f7eda03472c86f257098eca0ea76493fb31"
+  },
+  {
+   "path": "third_party/rust/diplomat/v0_16",
+   "name": "diplomat",
+   "version": "0.16.1",
+   "url": "https://crates.io/crates/diplomat",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/diplomat/v0_17",
+   "name": "diplomat",
+   "version": "0.17.0",
+   "url": "https://crates.io/crates/diplomat",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/diplomat_runtime/v0_16",
+   "name": "diplomat-runtime",
+   "version": "0.16.1",
+   "url": "https://crates.io/crates/diplomat-runtime",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/diplomat_core/v0_16",
+   "name": "diplomat_core",
+   "version": "0.16.1",
+   "url": "https://crates.io/crates/diplomat_core",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/diplomat_core/v0_17",
+   "name": "diplomat_core",
+   "version": "0.17.0",
+   "url": "https://crates.io/crates/diplomat_core",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/displaydoc/v0_2",
+   "name": "displaydoc",
+   "version": "0.2.7",
+   "url": "https://crates.io/crates/displaydoc",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/dragonbox",
+   "name": "dragonbox",
+   "version": "N/A",
+   "url": "https://github.com/jk-jeon/dragonbox",
+   "license": "Apache-with-LLVM-Exception, BSL-1.0"
+  },
+  {
+   "path": "third_party/subresource-filter-ruleset",
+   "name": "EasyList",
+   "version": "202611111714",
+   "url": "https://easylist.to/easylist/easylist.txt",
+   "license": "CC-BY-SA-3.0"
+  },
+  {
+   "path": "third_party/eigen3",
+   "name": "Eigen",
+   "version": "N/A",
+   "url": "https://gitlab.com/libeigen/eigen",
+   "license": "MPL-2.0"
+  },
+  {
+   "path": "third_party/rust/either/v1",
+   "name": "either",
+   "version": "1.19.0",
+   "url": "https://crates.io/crates/either",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/emoji-segmenter",
+   "name": "Emoji Segmenter",
+   "version": "0.3.0",
+   "url": "https://github.com/googlei18n/emoji-segmenter",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/emoji-metadata",
+   "name": "emoji-metadata",
+   "version": "N/A",
+   "url": "https://github.com/googlefonts/emoji-metadata",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/equivalent/v1",
+   "name": "equivalent",
+   "version": "1.0.3",
+   "url": "https://crates.io/crates/equivalent",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/expat",
+   "name": "Expat XML Parser",
+   "version": "R_2_9_0",
+   "url": "https://github.com/libexpat/libexpat",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/rust/extended/v0_1",
+   "name": "extended",
+   "version": "0.1.0",
+   "url": "https://crates.io/crates/extended",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/farmhash",
+   "name": "FarmHash",
+   "version": "N/A",
+   "url": "https://github.com/google/farmhash",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/fast_float",
+   "name": "fast_float",
+   "version": "upstream/v9.0.0",
+   "url": "https://github.com/fastfloat/fast_float",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/rust/fdeflate/v0_3",
+   "name": "fdeflate",
+   "version": "0.3.7",
+   "url": "https://crates.io/crates/fdeflate",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/federated_compute",
+   "name": "federated-compute",
+   "version": "N/A",
+   "url": "https://github.com/google-parfait/federated-compute/",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/fend_core/v1",
+   "name": "fend-core",
+   "version": "1.5.9",
+   "url": "https://crates.io/crates/fend-core",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/ffmpeg",
+   "name": "ffmpeg",
+   "version": "N/A",
+   "url": "https://git.ffmpeg.org/ffmpeg.git",
+   "license": "bsd-2-clause, bsd-3-clause, isc, lgpl-2.1, mit",
+   "repository": "https://chromium.googlesource.com/chromium/third_party/ffmpeg.git",
+   "revision": "6c7ee778ffcc6c587806677d7d6b7e1c901409d9"
+  },
+  {
+   "path": "third_party/rust/fixed_decimal/v0_7",
+   "name": "fixed_decimal",
+   "version": "0.7.3",
+   "url": "https://crates.io/crates/fixed_decimal",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/flac",
+   "name": "flac",
+   "version": "1.4.2",
+   "url": "https://github.com/xiph/flac.git",
+   "license": "BSD-3-Clause",
+   "repository": "https://chromium.googlesource.com/chromium/deps/flac.git",
+   "revision": "e7108e2ed031547c3759217819a032065c820d73"
+  },
+  {
+   "path": "third_party/flatbuffers",
+   "name": "FlatBuffers",
+   "version": "N/A",
+   "url": "https://github.com/google/flatbuffers",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/flate2/v1",
+   "name": "flate2",
+   "version": "1.1.11",
+   "url": "https://crates.io/crates/flate2",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/foldhash/v0_2",
+   "name": "foldhash",
+   "version": "0.2.0",
+   "url": "https://crates.io/crates/foldhash",
+   "license": "Zlib"
+  },
+  {
+   "path": "third_party/rust/font_types/v0_12",
+   "name": "font-types",
+   "version": "0.12.7",
+   "url": "https://crates.io/crates/font-types",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/fp16",
+   "name": "FP16",
+   "version": "N/A",
+   "url": "https://github.com/Maratyszcza/FP16",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/freetype",
+   "name": "FreeType",
+   "version": "VER-2-15-0-48-gbc3f61f41",
+   "url": "http://www.freetype.org/",
+   "license": "FTL"
+  },
+  {
+   "path": "third_party/fusejs",
+   "name": "Fuse.js",
+   "version": "v7.5.0",
+   "url": "https://fusejs.io",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/fxdiv",
+   "name": "FXDiv",
+   "version": "N/A",
+   "url": "https://github.com/Maratyszcza/FXdiv",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/gemma4",
+   "name": "Gemma 4",
+   "version": "N/A",
+   "url": "https://deepmind.google/models/gemma/",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/gemmlowp",
+   "name": "gemmlowp",
+   "version": "N/A",
+   "url": "https://github.com/google/gemmlowp",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/getrandom/v0_4",
+   "name": "getrandom",
+   "version": "0.4.3",
+   "url": "https://crates.io/crates/getrandom",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/content_analysis_sdk",
+   "name": "Google Chrome Content Analysis Connector Agent SDK",
+   "version": "N/A",
+   "url": "https://github.com/chromium/content_analysis_sdk",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/google-closure-library",
+   "name": "Google Closure Library",
+   "version": "20230802.0.0",
+   "url": "https://github.com/google/closure-library",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "base/third_party/double_conversion",
+   "name": "Google Double Conversion",
+   "version": "v3.4.0",
+   "url": "https://github.com/google/double-conversion",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/google_input_tools",
+   "name": "Google Input Tools",
+   "version": "1.0.4.7",
+   "url": "https://github.com/googlei18n/google-input-tools.git",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "base/third_party/symbolize",
+   "name": "google-glog's symbolization library",
+   "version": "N/A",
+   "url": "https://github.com/google/glog",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/federated_compute/third_party/googleapis",
+   "name": "googleapis",
+   "version": "N/A",
+   "url": "https://github.com/googleapis/googleapis",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/grpc",
+   "name": "grpc",
+   "version": "v1.71.0-dev",
+   "url": "https://github.com/grpc/grpc",
+   "license": "BSD-3-Clause, Apache-2.0, MPL-2.0"
+  },
+  {
+   "path": "third_party/harfbuzz",
+   "name": "harfbuzz",
+   "version": "15.1.0-269",
+   "url": "http://harfbuzz.org",
+   "license": "MIT-Modern-Variant"
+  },
+  {
+   "path": "third_party/rust/harfrust/v0_16",
+   "name": "harfrust",
+   "version": "0.16.2",
+   "url": "https://crates.io/crates/harfrust",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/rust/harfrust_capi/v0_16",
+   "name": "harfrust_capi",
+   "version": "0.16.2",
+   "url": "https://crates.io/crates/harfrust_capi",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/rust/hashbrown/v0_17",
+   "name": "hashbrown",
+   "version": "0.17.2",
+   "url": "https://crates.io/crates/hashbrown",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/microsoft_dxheaders",
+   "name": "Headers for DirectX APIs.",
+   "version": "N/A",
+   "url": "https://github.com/microsoft/directx-headers",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/microsoft_webauthn",
+   "name": "Headers for the Windows WebAuthn API (webauthn.dll)",
+   "version": "N/A",
+   "url": "https://github.com/Microsoft/webauthn/",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/windows_app_sdk_headers",
+   "name": "Headers for WindowsAppsSDK",
+   "version": "2.7.0",
+   "url": "https://github.com/microsoft/WindowsAppSDK",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/rust/heck/v0_5",
+   "name": "heck",
+   "version": "0.5.0",
+   "url": "https://crates.io/crates/heck",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/highway",
+   "name": "Highway: C++ library for SIMD",
+   "version": "1.4.0",
+   "url": "https://github.com/google/highway",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/hmac_sha256/v1",
+   "name": "hmac-sha256",
+   "version": "1.1.15",
+   "url": "https://crates.io/crates/hmac-sha256",
+   "license": "ISC"
+  },
+  {
+   "path": "third_party/hunspell",
+   "name": "hunspell",
+   "version": "v1.7.6",
+   "url": "http://hunspell.sourceforge.net/",
+   "license": "MPL-1.1"
+  },
+  {
+   "path": "third_party/hunspell_dictionaries",
+   "name": "hunspell dictionaries",
+   "version": "N/A",
+   "url": "http://bgoffice.sourceforge.net/",
+   "license": "Apache-2.0, GPL-3.0, LGPL-2.1, LGPL-3.0, MIT, MPL-1.1, CC-BY-4.0, CLARIN-PUB-BY",
+   "repository": "https://chromium.googlesource.com/chromium/deps/hunspell_dictionaries.git",
+   "revision": "7829d0c2864eb4a17d3d28e09160621ed1f76728"
+  },
+  {
+   "path": "third_party/hyphenation-patterns",
+   "name": "hyphenation-patterns",
+   "version": "N/A",
+   "url": "https://android.googlesource.com/platform/external/hyphenation-patterns/",
+   "license": "BSD-3-Clause, CC-BY-3.0, FSFAP, LGPL-2.1, MIT, MPL-1.1, MPL-2.0, Unicode-DFS-2015, Unlicense"
+  },
+  {
+   "path": "third_party/iaccessible2",
+   "name": "IAccessible2 COM interfaces for accessibility",
+   "version": "1.3",
+   "url": "https://github.com/LinuxA11y/IAccessible2",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/iamf_tools",
+   "name": "iamf_tools",
+   "version": "v3.0.0",
+   "url": "https://github.com/AOMediaCodec/iamf-tools",
+   "license": "Apache-2.0, BSD-3-Clause, BSD-3-Clause-Clear-with-Alliance-for-Open-Media-Patent"
+  },
+  {
+   "path": "third_party/rust/iana_time_zone/v0_1",
+   "name": "iana-time-zone",
+   "version": "0.1.65",
+   "url": "https://crates.io/crates/iana-time-zone",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/icu",
+   "name": "icu",
+   "version": "78-2",
+   "url": "https://github.com/unicode-org/icu",
+   "license": "MIT, BSD-2-Clause, BSD-3-Clause, HPND-sell-variant, ICU, MIT-0, NAIST-2003, Unicode-3.0",
+   "repository": "https://chromium.googlesource.com/chromium/deps/icu.git",
+   "revision": "d3c612f4414600bd06a68db89944df130b5bc248"
+  },
+  {
+   "path": "third_party/rust/icu4x_data",
+   "name": "icu4x_data",
+   "version": "2.4.0",
+   "url": "https://github.com/unicode-org/icu4x",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/icu_calendar/v2",
+   "name": "icu_calendar",
+   "version": "2.4.0",
+   "url": "https://crates.io/crates/icu_calendar",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/icu_capi/v2",
+   "name": "icu_capi",
+   "version": "2.4.0",
+   "url": "https://crates.io/crates/icu_capi",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/icu_casemap/v2",
+   "name": "icu_casemap",
+   "version": "2.4.0",
+   "url": "https://crates.io/crates/icu_casemap",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/icu_collections/v2",
+   "name": "icu_collections",
+   "version": "2.4.0",
+   "url": "https://crates.io/crates/icu_collections",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/icu_decimal/v2",
+   "name": "icu_decimal",
+   "version": "2.4.0",
+   "url": "https://crates.io/crates/icu_decimal",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/icu_experimental/v0_7",
+   "name": "icu_experimental",
+   "version": "0.7.0",
+   "url": "https://crates.io/crates/icu_experimental",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/icu_list/v2",
+   "name": "icu_list",
+   "version": "2.4.0",
+   "url": "https://crates.io/crates/icu_list",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/icu_locale/v2",
+   "name": "icu_locale",
+   "version": "2.4.0",
+   "url": "https://crates.io/crates/icu_locale",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/icu_locale_core/v2",
+   "name": "icu_locale_core",
+   "version": "2.4.0",
+   "url": "https://crates.io/crates/icu_locale_core",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/icu_locale_fallback/v2",
+   "name": "icu_locale_fallback",
+   "version": "2.4.0",
+   "url": "https://crates.io/crates/icu_locale_fallback",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/icu_normalizer/v2",
+   "name": "icu_normalizer",
+   "version": "2.4.0",
+   "url": "https://crates.io/crates/icu_normalizer",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/icu_pattern/v0_5",
+   "name": "icu_pattern",
+   "version": "0.5.1",
+   "url": "https://crates.io/crates/icu_pattern",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/icu_plurals/v2",
+   "name": "icu_plurals",
+   "version": "2.4.0",
+   "url": "https://crates.io/crates/icu_plurals",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/icu_properties/v2",
+   "name": "icu_properties",
+   "version": "2.4.0",
+   "url": "https://crates.io/crates/icu_properties",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/icu_provider/v2",
+   "name": "icu_provider",
+   "version": "2.4.0",
+   "url": "https://crates.io/crates/icu_provider",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/icu_provider_adapters/v2",
+   "name": "icu_provider_adapters",
+   "version": "2.4.0",
+   "url": "https://crates.io/crates/icu_provider_adapters",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/image/v0_25",
+   "name": "image",
+   "version": "0.25.10",
+   "url": "https://crates.io/crates/image",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/chromium-bidi",
+   "name": "Implementation of WebDriver BiDi standard",
+   "version": "17.0.2",
+   "url": "https://github.com/GoogleChromeLabs/chromium-bidi",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/incremental_font_transfer/v0_11",
+   "name": "incremental-font-transfer",
+   "version": "0.11.0",
+   "url": "https://crates.io/crates/incremental-font-transfer",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/indexmap/v2",
+   "name": "indexmap",
+   "version": "2.14.2",
+   "url": "https://crates.io/crates/indexmap",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/ink",
+   "name": "Ink",
+   "version": "N/A",
+   "url": "https://github.com/google/ink.git",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/inspector_protocol",
+   "name": "inspector protocol",
+   "version": "N/A",
+   "url": "https://chromium.googlesource.com/deps/inspector_protocol/",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/libphonenumber",
+   "name": "International Phone Number Library",
+   "version": "N/A",
+   "url": "https://github.com/googlei18n/libphonenumber/",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/ipcz",
+   "name": "ipcz",
+   "version": "N/A",
+   "url": "This is the canonical public repository",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/isimpledom",
+   "name": "ISimpleDOM COM interfaces for accessibility",
+   "version": "N/A",
+   "url": "https://github.com/mozilla/gecko-dev",
+   "license": "MPL-1.1"
+  },
+  {
+   "path": "third_party/rust/itertools/v0_15",
+   "name": "itertools",
+   "version": "0.15.0",
+   "url": "https://crates.io/crates/itertools",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/itoa/v1",
+   "name": "itoa",
+   "version": "1.0.19",
+   "url": "https://crates.io/crates/itoa",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/ixdtf/v0_6",
+   "name": "ixdtf",
+   "version": "0.6.7",
+   "url": "https://crates.io/crates/ixdtf",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/jni_zero",
+   "name": "JNI Zero",
+   "version": "N/A",
+   "url": "This is the canonical repository",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/jpeg_encoder/v0_7",
+   "name": "jpeg-encoder",
+   "version": "0.7.1",
+   "url": "https://crates.io/crates/jpeg-encoder",
+   "license": "Apache-2.0, IJG"
+  },
+  {
+   "path": "third_party/nlohmann_json",
+   "name": "JSON for Modern C++",
+   "version": "N/A",
+   "url": "https://github.com/nlohmann/json",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/jsoncpp",
+   "name": "jsoncpp",
+   "version": "N/A",
+   "url": "https://github.com/open-source-parsers/jsoncpp",
+   "license": "JsonCPP"
+  },
+  {
+   "path": "third_party/rust/jxl/v0_8",
+   "name": "jxl",
+   "version": "0.8.0",
+   "url": "https://crates.io/crates/jxl",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/jxl_gainmap/v0_8",
+   "name": "jxl-gainmap",
+   "version": "0.8.0",
+   "url": "https://crates.io/crates/jxl-gainmap",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/jxl_macros/v0_8",
+   "name": "jxl_macros",
+   "version": "0.8.0",
+   "url": "https://crates.io/crates/jxl_macros",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/jxl_simd/v0_8",
+   "name": "jxl_simd",
+   "version": "0.8.0",
+   "url": "https://crates.io/crates/jxl_simd",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/jxl_transforms/v0_8",
+   "name": "jxl_transforms",
+   "version": "0.8.0",
+   "url": "https://crates.io/crates/jxl_transforms",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/lazy_static/v1",
+   "name": "lazy_static",
+   "version": "1.5.1",
+   "url": "https://crates.io/crates/lazy_static",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/lens_server_proto",
+   "name": "Lens Protos",
+   "version": "992387292",
+   "url": "This is the canonical public repository",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/leveldatabase",
+   "name": "LevelDB: A Fast Persistent Key-Value Store",
+   "version": "1.23",
+   "url": "https://github.com/google/leveldb.git",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/libaddressinput",
+   "name": "libaddressinput",
+   "version": "N/A",
+   "url": "https://github.com/google/libaddressinput",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/libunwindstack/libbase",
+   "name": "libbase",
+   "version": "android-17.0.0_r1",
+   "url": "https://android.googlesource.com/platform/system/libbase",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/libc/v0_2",
+   "name": "libc",
+   "version": "0.2.191",
+   "url": "https://crates.io/crates/libc",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/libc++",
+   "name": "libcxx",
+   "version": "N/A",
+   "url": "https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libcxx.git",
+   "license": "NCSA, Apache-with-LLVM-Exception, MIT"
+  },
+  {
+   "path": "third_party/libc++abi",
+   "name": "libcxxabi",
+   "version": "N/A",
+   "url": "http://libcxxabi.llvm.org/",
+   "license": "NCSA, Apache-with-LLVM-Exception, MIT"
+  },
+  {
+   "path": "third_party/libei",
+   "name": "libei",
+   "version": "1.6.0",
+   "url": "https://gitlab.freedesktop.org/libinput/libei",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/libgav1",
+   "name": "libgav1",
+   "version": "N/A",
+   "url": "https://chromium.googlesource.com/codecs/libgav1/",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/libipp",
+   "name": "libipp",
+   "version": "N/A",
+   "url": "https://chromium.googlesource.com/chromiumos/platform2/libipp",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/libjingle_xmpp",
+   "name": "libjingle XMPP and xmllite libraries",
+   "version": "5493b8a59deb16cf0481e24707a0ed72d19047dc",
+   "url": "https://chromium.googlesource.com/external/webrtc",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/libjpeg_turbo",
+   "name": "libjpeg-turbo",
+   "version": "3.1.0",
+   "url": "https://github.com/libjpeg-turbo/libjpeg-turbo/",
+   "license": "IJG, BSD-3-Clause",
+   "repository": "https://chromium.googlesource.com/chromium/deps/libjpeg_turbo.git",
+   "revision": "640f254ad0fa03f6b1f29f89b7dd9366f2f6e533"
+  },
+  {
+   "path": "third_party/rust/libm/v0_2",
+   "name": "libm",
+   "version": "0.2.16",
+   "url": "https://crates.io/crates/libm",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/libunwindstack/libprocinfo",
+   "name": "libprocinfo",
+   "version": "android-17.0.0_r1",
+   "url": "https://android.googlesource.com/platform/system/libprocinfo",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/libprotobuf-mutator",
+   "name": "libprotobuf-mutator",
+   "version": "N/A",
+   "url": "https://github.com/google/libprotobuf-mutator",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/libsrtp",
+   "name": "libsrtp",
+   "version": "24b3bf8f19b6f5ab4cd2bcceb4f4064efca (v⒉.8.0)",
+   "url": "https://github.com/cisco/libsrtp",
+   "license": "BSD-3-Clause",
+   "repository": "https://chromium.googlesource.com/chromium/deps/libsrtp.git",
+   "revision": "cd5d177bf1fde755ddb4c7f0d9ff7693f8b49e5e"
+  },
+  {
+   "path": "third_party/libtess2",
+   "name": "Libtess2",
+   "version": "1.0.3",
+   "url": "https://github.com/memononen/libtess2",
+   "license": "SGI-B-2.0"
+  },
+  {
+   "path": "third_party/libunwind",
+   "name": "libunwind",
+   "version": "N/A",
+   "url": "https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libunwind.git",
+   "license": "NCSA, Apache-with-LLVM-Exception, MIT"
+  },
+  {
+   "path": "third_party/libunwindstack/unwinding",
+   "name": "libunwindstack",
+   "version": "android-17.0.0_r1",
+   "url": "https://android.googlesource.com/platform/system/unwinding",
+   "license": "Apache-2.0, BSD-2-Clause"
+  },
+  {
+   "path": "third_party/utf",
+   "name": "libutf",
+   "version": "ee5074db68f498a5c802dc9f1645f396c219938a",
+   "url": "https://github.com/cls/libutf",
+   "license": "Unicode-DFS-2015, MIT"
+  },
+  {
+   "path": "third_party/libvpx",
+   "name": "libvpx",
+   "version": "N/A",
+   "url": "https://chromium.googlesource.com/webm/libvpx",
+   "license": "BSD-3-Clause, WebM-Project-Patent"
+  },
+  {
+   "path": "third_party/libx11",
+   "name": "libx11",
+   "version": "9f9c5365816bdd036fd80d54b22e86764ea4b7a7",
+   "url": "https://gitlab.freedesktop.org/xorg/lib/libx11",
+   "license": "X11"
+  },
+  {
+   "path": "third_party/libxcb-keysyms",
+   "name": "libxcb-keysyms",
+   "version": "691515491a4a3c119adc6c769c29de264b3f3806",
+   "url": "https://gitlab.freedesktop.org/xorg/lib/libxcb-keysyms",
+   "license": "X11"
+  },
+  {
+   "path": "third_party/libxml",
+   "name": "libxml",
+   "version": "81c05bafd4d7df6da91ccf8eab8f539cc78421d8",
+   "url": "http://xmlsoft.org",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/libxslt",
+   "name": "libxslt",
+   "version": "35323d6a15f6e63c9919ddbc0abe64c90a0dd88a",
+   "url": "http://xmlsoft.org/XSLT",
+   "license": "X11"
+  },
+  {
+   "path": "third_party/libyuv",
+   "name": "libyuv",
+   "version": "1992",
+   "url": "https://chromium.googlesource.com/libyuv/libyuv/",
+   "license": "BSD-3-Clause",
+   "repository": "https://chromium.googlesource.com/libyuv/libyuv.git",
+   "revision": "f489f8e1633b636e10c0e2adca2f16d3b5e47abf"
+  },
+  {
+   "path": "third_party/rust/libz_rs_sys/v0_6",
+   "name": "libz-rs-sys",
+   "version": "0.6.9",
+   "url": "https://crates.io/crates/libz-rs-sys",
+   "license": "Zlib"
+  },
+  {
+   "path": "third_party/libzip",
+   "name": "libzip",
+   "version": "N/A",
+   "url": "https://github.com/nih-at/libzip",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/lit",
+   "name": "Lit",
+   "version": "3.0.2",
+   "url": "https://lit.dev",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/litemap/v0_8",
+   "name": "litemap",
+   "version": "0.8.3",
+   "url": "https://crates.io/crates/litemap",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/litert",
+   "name": "LiteRT",
+   "version": "N/A",
+   "url": "https://github.com/google-ai-edge/LiteRT",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/llguidance/v1",
+   "name": "llguidance",
+   "version": "1.9.1",
+   "url": "https://crates.io/crates/llguidance",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/llvm-libc",
+   "name": "llvm-libc",
+   "version": "N/A",
+   "url": "https://libc.llvm.org/",
+   "license": "Apache-with-LLVM-Exception, NCSA"
+  },
+  {
+   "path": "third_party/rust/lock_api/v0_4",
+   "name": "lock_api",
+   "version": "0.4.14",
+   "url": "https://crates.io/crates/lock_api",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/log/v0_4",
+   "name": "log",
+   "version": "0.4.35",
+   "url": "https://crates.io/crates/log",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/lottie",
+   "name": "Lottie Web",
+   "version": "v5.13.0",
+   "url": "https://github.com/airbnb/lottie-web",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/rust/lz4_flex/v0_14",
+   "name": "lz4_flex",
+   "version": "0.14.2",
+   "url": "https://crates.io/crates/lz4_flex",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/lzma_sdk",
+   "name": "LZMA SDK",
+   "version": "26.03",
+   "url": "http://www.7-zip.org/sdk.html",
+   "license": "LZMA-SDK-9.22"
+  },
+  {
+   "path": "third_party/material_color_utilities",
+   "name": "Material color utilities",
+   "version": "N/A",
+   "url": "https://github.com/material-foundation/material-color-utilities",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/material_web_components",
+   "name": "Material Web Components",
+   "version": "0.20.0",
+   "url": "https://github.com/material-components/material-components-web-components",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/mediapipe",
+   "name": "MediaPipe",
+   "version": "51dbb36fe1b4037b64bc90a44f60432b7d55fc85",
+   "url": "https://github.com/google/mediapipe",
+   "license": "Apache-2.0, dtoa"
+  },
+  {
+   "path": "third_party/rust/memchr/v2",
+   "name": "memchr",
+   "version": "2.8.3",
+   "url": "https://crates.io/crates/memchr",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/metrics_proto",
+   "name": "Metrics Protos",
+   "version": "1030804942",
+   "url": "This is the canonical public repository",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/webview2",
+   "name": "Microsoft Edge WebView2 SDK",
+   "version": "1.0.3856.49",
+   "url": "https://www.nuget.org/packages/Microsoft.Web.WebView2",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/minigbm",
+   "name": "minigbm",
+   "version": "N/A",
+   "url": "https://chromium.googlesource.com/chromiumos/platform/minigbm",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/minijinja/v3",
+   "name": "minijinja",
+   "version": "3.1.0",
+   "url": "https://crates.io/crates/minijinja",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/miniz_oxide/v0_8",
+   "name": "miniz_oxide",
+   "version": "0.8.9",
+   "url": "https://crates.io/crates/miniz_oxide",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/miniz_oxide/v0_9",
+   "name": "miniz_oxide",
+   "version": "0.9.1",
+   "url": "https://crates.io/crates/miniz_oxide",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/ml_drift",
+   "name": "ML Drift",
+   "version": "N/A",
+   "url": "https://github.com/google-ai-edge/ml-drift",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/ml_dtypes",
+   "name": "ml_dtypes",
+   "version": "v0.7.0",
+   "url": "https://github.com/jax-ml/ml_dtypes",
+   "license": "Apache-2.0, BSD-3-Clause"
+  },
+  {
+   "path": "third_party/modp_b64",
+   "name": "modp base64 decoder",
+   "version": "2.0.0",
+   "url": "https://github.com/client9/stringencoders",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/moxcms/v0_8",
+   "name": "moxcms",
+   "version": "0.8.1",
+   "url": "https://crates.io/crates/moxcms",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "net/third_party/mozilla_security_manager",
+   "name": "Mozilla Personal Security Manager",
+   "version": "Mozilla 1.9.2",
+   "url": "https://dxr.mozilla.org/mozilla1.9.2/source/security/manager/",
+   "license": "MPL-1.1"
+  },
+  {
+   "path": "net/third_party/mozilla_win",
+   "name": "Mozilla Windows Cert code",
+   "version": "N/A",
+   "url": "https://searchfox.org/mozilla-central/rev/0fec57c05d3996cc00c55a66f20dd5793a9bfb5d/security/manager/ssl/EnterpriseRoots.cpp",
+   "license": "MPL-2.0"
+  },
+  {
+   "path": "third_party/microsoft_multimedia_redirection",
+   "name": "Multimedia Redirection API",
+   "version": "N/A",
+   "url": "https://github.com/microsoft/multimedia-redirection",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/rust/murmur3/v0_4",
+   "name": "murmur3",
+   "version": "0.4.1",
+   "url": "https://crates.io/crates/murmur3",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/nearby",
+   "name": "Nearby Connections Library",
+   "version": "N/A",
+   "url": "https://github.com/google/nearby",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "base/third_party/nspr",
+   "name": "Netscape Portable Runtime (NSPR)",
+   "version": "4.38.2",
+   "url": "https://github.com/mozilla/nspr",
+   "license": "MPL-2.0"
+  },
+  {
+   "path": "third_party/rust/num_bigint/v0_4",
+   "name": "num-bigint",
+   "version": "0.4.8",
+   "url": "https://crates.io/crates/num-bigint",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/num_complex/v0_4",
+   "name": "num-complex",
+   "version": "0.4.6",
+   "url": "https://crates.io/crates/num-complex",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/num_derive/v0_4",
+   "name": "num-derive",
+   "version": "0.4.2",
+   "url": "https://crates.io/crates/num-derive",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/num_integer/v0_1",
+   "name": "num-integer",
+   "version": "0.1.47",
+   "url": "https://crates.io/crates/num-integer",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/num_rational/v0_4",
+   "name": "num-rational",
+   "version": "0.4.2",
+   "url": "https://crates.io/crates/num-rational",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/num_traits/v0_2",
+   "name": "num-traits",
+   "version": "0.2.19",
+   "url": "https://crates.io/crates/num-traits",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/oak",
+   "name": "oak",
+   "version": "N/A",
+   "url": "https://github.com/project-oak/oak/",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/omnibox_proto",
+   "name": "Omnibox Protos",
+   "version": "1040304088",
+   "url": "This is the canonical public repository",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/once_cell/v1",
+   "name": "once_cell",
+   "version": "1.21.4",
+   "url": "https://crates.io/crates/once_cell",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/one_euro_filter",
+   "name": "One Euro Filter",
+   "version": "N/A",
+   "url": "https://github.com/casiez/OneEuroFilter",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/openscreen",
+   "name": "Open Screen Protocol Library",
+   "version": "N/A",
+   "url": "https://chromium.googlesource.com/openscreen",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/openh264",
+   "name": "OpenH264",
+   "version": "v2.7.0",
+   "url": "http://www.openh264.org/",
+   "license": "BSD-2-Clause"
+  },
+  {
+   "path": "third_party/openh264rs",
+   "name": "OpenH264rs",
+   "version": "N/A",
+   "url": "https://chromium.googlesource.com/chromium/third_party/openh264rs",
+   "license": "BSD-3-Clause, BSD-2-Clause"
+  },
+  {
+   "path": "third_party/openxr",
+   "name": "OpenXR SDK",
+   "version": "1.1.62",
+   "url": "https://github.com/KhronosGroup/OpenXR-SDK",
+   "license": "Apache-2.0, BSD-3-Clause, BSL-1.0, CC-BY-4.0, CC0-1.0, MIT"
+  },
+  {
+   "path": "third_party/opus",
+   "name": "opus",
+   "version": "v1.6.1",
+   "url": "https://gitlab.xiph.org/xiph/opus",
+   "license": "Opus-Patent-BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/ordered_float/v5",
+   "name": "ordered-float",
+   "version": "5.5.1",
+   "url": "https://crates.io/crates/ordered-float",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/ots",
+   "name": "OTS (OpenType Sanitizer)",
+   "version": "N/A",
+   "url": "https://github.com/khaledhosny/ots.git",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/parking_lot/v0_12",
+   "name": "parking_lot",
+   "version": "0.12.5",
+   "url": "https://crates.io/crates/parking_lot",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/parking_lot_core/v0_9",
+   "name": "parking_lot_core",
+   "version": "0.9.12",
+   "url": "https://crates.io/crates/parking_lot_core",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "base/third_party/superfasthash",
+   "name": "Paul Hsieh's SuperFastHash",
+   "version": "N/A",
+   "url": "http://www.azillionmonkeys.com/qed/hash.html",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/perfetto",
+   "name": "Perfetto",
+   "version": "N/A",
+   "url": "https://github.com/google/perfetto/",
+   "license": "blessing, BSD-3-Clause, Apache-2.0",
+   "repository": "https://chromium.googlesource.com/external/github.com/google/perfetto.git",
+   "revision": "9f8ad07b47360da22d4d41a6d78c0e5263382710"
+  },
+  {
+   "path": "third_party/pffft",
+   "name": "PFFFT: a pretty fast FFT.",
+   "version": "v1.0.0",
+   "url": "https://bitbucket.org/jpommier/pffft/",
+   "license": "pffft"
+  },
+  {
+   "path": "third_party/rust/png/v0_18",
+   "name": "png",
+   "version": "0.18.1",
+   "url": "https://crates.io/crates/png",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/polymer",
+   "name": "Polymer",
+   "version": "3.5.0",
+   "url": "https://github.com/Polymer/polymer.git",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/potential_utf/v0_1",
+   "name": "potential_utf",
+   "version": "0.1.6",
+   "url": "https://crates.io/crates/potential_utf",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "tools/mac/power/protos/third_party/pprof",
+   "name": "pprof",
+   "version": "44fc4e887b6b0cfb196973bcdb1fab95f0b3a75b",
+   "url": "https://github.com/google/pprof/tree/master/proto",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/primal_check/v0_3",
+   "name": "primal-check",
+   "version": "0.3.4",
+   "url": "https://crates.io/crates/primal-check",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/private-join-and-compute",
+   "name": "Private Join and Compute subset",
+   "version": "N/A",
+   "url": "https://github.com/google/private-join-and-compute",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/proc_macro2/v1",
+   "name": "proc-macro2",
+   "version": "1.0.107",
+   "url": "https://crates.io/crates/proc-macro2",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/libva_protected_content",
+   "name": "Protected Content Interface for libva",
+   "version": "2.9.0",
+   "url": "https://github.com/intel/libva",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/protobuf",
+   "name": "Protocol Buffers",
+   "version": "37.0",
+   "url": "https://github.com/google/protobuf",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/protobuf-javascript",
+   "name": "Protocol Buffers (javascript)",
+   "version": "4.0.3",
+   "url": "https://github.com/protocolbuffers/protobuf-javascript",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/federated_compute/third_party/protodatastore-cpp",
+   "name": "protodatastore-cpp",
+   "version": "N/A",
+   "url": "https://github.com/google/protodatastore-cpp",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/private_membership",
+   "name": "PSM (Private Set Membership) client side",
+   "version": "N/A",
+   "url": "Google Internal",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/pthreadpool",
+   "name": "pthreadpool",
+   "version": "N/A",
+   "url": "https://github.com/google/pthreadpool",
+   "license": "BSD-2-Clause"
+  },
+  {
+   "path": "third_party/puffin",
+   "name": "Puffin deterministic deflate recompressor",
+   "version": "1.0.0",
+   "url": "https://android.googlesource.com/platform/external/puffin",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/pxfm/v0_1",
+   "name": "pxfm",
+   "version": "0.1.30",
+   "url": "https://crates.io/crates/pxfm",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/qr_code/v2",
+   "name": "qr_code",
+   "version": "2.0.0",
+   "url": "https://crates.io/crates/qr_code",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "net/third_party/quiche",
+   "name": "QUICHE",
+   "version": "git",
+   "url": "https://quiche.googlesource.com/quiche",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/quote/v1",
+   "name": "quote",
+   "version": "1.0.47",
+   "url": "https://crates.io/crates/quote",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rapidhash",
+   "name": "rapidhash",
+   "version": "N/A",
+   "url": "https://github.com/Nicoshev/rapidhash/blob/master/rapidhash.h",
+   "license": "BSD-2-Clause"
+  },
+  {
+   "path": "third_party/re2",
+   "name": "re2 - an efficient, principled regular expression library",
+   "version": "N/A",
+   "url": "https://github.com/google/re2",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/read_fonts/v0_47",
+   "name": "read-fonts",
+   "version": "0.47.0",
+   "url": "https://crates.io/crates/read-fonts",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/readability",
+   "name": "readability",
+   "version": "0.6.0",
+   "url": "https://github.com/mozilla/readability",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rnnoise",
+   "name": "Recurrent neural network for audio noise reduction",
+   "version": "N/A",
+   "url": "https://github.com/xiph/rnnoise",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/ref_cast/v1",
+   "name": "ref-cast",
+   "version": "1.0.27",
+   "url": "https://crates.io/crates/ref-cast",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/ref_cast_impl/v1",
+   "name": "ref-cast-impl",
+   "version": "1.0.27",
+   "url": "https://crates.io/crates/ref-cast-impl",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/regex_automata/v0_4",
+   "name": "regex-automata",
+   "version": "0.4.19",
+   "url": "https://crates.io/crates/regex-automata",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/regex_lite/v0_1",
+   "name": "regex-lite",
+   "version": "0.1.9",
+   "url": "https://crates.io/crates/regex-lite",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/regex_syntax/v0_8",
+   "name": "regex-syntax",
+   "version": "0.8.12",
+   "url": "https://crates.io/crates/regex-syntax",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/resb/v0_1",
+   "name": "resb",
+   "version": "0.1.2",
+   "url": "https://crates.io/crates/resb",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rjsmin",
+   "name": "rjsmin",
+   "version": "1.0.12",
+   "url": "https://github.com/ndparker/rjsmin",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/rustfft/v6",
+   "name": "rustfft",
+   "version": "6.4.1",
+   "url": "https://crates.io/crates/rustfft",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/rustversion/v1",
+   "name": "rustversion",
+   "version": "1.0.23",
+   "url": "https://crates.io/crates/rustversion",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/ryu/v1",
+   "name": "ryu",
+   "version": "1.0.23",
+   "url": "https://crates.io/crates/ryu",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/safeint",
+   "name": "SafeInt",
+   "version": "N/A",
+   "url": "https://github.com/dcleblanc/safeint",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/rust/scopeguard/v1",
+   "name": "scopeguard",
+   "version": "1.2.0",
+   "url": "https://crates.io/crates/scopeguard",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/screen-ai",
+   "name": "ScreenAI Library",
+   "version": "153.11",
+   "url": "https://source.corp.google.com/piper///depot/google3/chrome/accessibility/machine_intelligence/chrome_screen_ai",
+   "license": "Apache-2.0,Apache-with-LLVM-Exception,BSD-2-Clause,BSD-3-Clause,BSD-3-Clause-Attribution,BSD-3-Clause-Open-MPI,BSD-4-Clause,BSD-4-Clause-UC,BSD-4.3TAHOE,BSD-Source-Code,BSL-1.0,Beerware,Boehm-GC,CC-BY-3.0,CC-BY-4.0,CC0-1.0,GPL-2.0,GPL-2.0-with-autoconf-exception,GPL-3.0-with-autoconf-exception,HPND,HPND-sell-variant,ICU,IJG,ISC,Info-ZIP,Libpng,LicenseRef-Apple-ICC-P3,LicenseRef-BLAS,LicenseRef-FFT2D,LicenseRef-IBM-DHCP,LicenseRef-PngSuite,LicenseRef-Public-Domain-Gutenberg,LicenseRef-Public-Domain-MD5,LicenseRef-Punycode,LicenseRef-WebM-Project-Patent,LicenseRef-opensift,MIT,MIT-Khronos-old,MPL-2.0,Minpack,NAIST-2003,NCSA,SGI-B-2.0,SunPro,Unicode-3.0,Unicode-DFS-2015,Unicode-TOU,X11,Zlib,bcrypt-Solar-Designer,bzip2-1.0.6,dtoa,libpng-2.0,libtiff"
+  },
+  {
+   "path": "third_party/search_engines_data",
+   "name": "Search Engines resources",
+   "version": "N/A",
+   "url": "This is the canonical public repository",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/securemessage",
+   "name": "Secure Message",
+   "version": "N/A",
+   "url": "https://github.com/google/securemessage",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/selenium-atoms",
+   "name": "Selenium Atoms",
+   "version": "N/A",
+   "url": "https://github.com/SeleniumHQ/selenium",
+   "license": "Apache-2.0, MIT"
+  },
+  {
+   "path": "third_party/sentencepiece",
+   "name": "Sentencepiece",
+   "version": "v0.2.3",
+   "url": "https://github.com/google/sentencepiece",
+   "license": "BSD-3-Clause, Apache-2.0, MIT"
+  },
+  {
+   "path": "third_party/rust/serde/v1",
+   "name": "serde",
+   "version": "1.0.229",
+   "url": "https://crates.io/crates/serde",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/serde_core/v1",
+   "name": "serde_core",
+   "version": "1.0.229",
+   "url": "https://crates.io/crates/serde_core",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/serde_derive/v1",
+   "name": "serde_derive",
+   "version": "1.0.229",
+   "url": "https://crates.io/crates/serde_derive",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/serde_json/v1",
+   "name": "serde_json",
+   "version": "1.0.154",
+   "url": "https://crates.io/crates/serde_json",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/serde_json_lenient/v0_2",
+   "name": "serde_json_lenient",
+   "version": "0.2.4",
+   "url": "https://crates.io/crates/serde_json_lenient",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/sframe",
+   "name": "Sframe",
+   "version": "N/A",
+   "url": "https://github.com/cisco/sframe",
+   "license": "BSD-2-Clause, MIT"
+  },
+  {
+   "path": "third_party/rust/sfv/v0_16",
+   "name": "sfv",
+   "version": "0.16.1",
+   "url": "https://crates.io/crates/sfv",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/shared_brotli_patch_decoder/v0_1",
+   "name": "shared-brotli-patch-decoder",
+   "version": "0.1.7",
+   "url": "https://crates.io/crates/shared-brotli-patch-decoder",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/simd_adler32/v0_3",
+   "name": "simd-adler32",
+   "version": "0.3.10",
+   "url": "https://crates.io/crates/simd-adler32",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/simdutf",
+   "name": "simdutf unicode transcoder",
+   "version": "7.7.0",
+   "url": "https://github.com/simdutf/simdutf",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/shell-encryption",
+   "name": "Simple Homomorphic Encryption Library with Lattices",
+   "version": "N/A",
+   "url": "https://github.com/google/shell-encryption",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/skera/v0_10",
+   "name": "skera",
+   "version": "0.10.0",
+   "url": "https://crates.io/crates/skera",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/skia",
+   "name": "Skia",
+   "version": "N/A",
+   "url": "This is the canonical public repository",
+   "license": "BSD-3-Clause",
+   "repository": "https://skia.googlesource.com/skia.git",
+   "revision": "fe4aaabb3deae04881f91bbd0141f91537411ee1"
+  },
+  {
+   "path": "third_party/rust/skrifa/v0_50",
+   "name": "skrifa",
+   "version": "0.50.0",
+   "url": "https://crates.io/crates/skrifa",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/smallvec/v1",
+   "name": "smallvec",
+   "version": "1.16.6",
+   "url": "https://crates.io/crates/smallvec",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/smhasher",
+   "name": "SMHasher",
+   "version": "N/A",
+   "url": "https://github.com/aappleby/smhasher",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/snappy",
+   "name": "Snappy: A fast compressor/decompressor",
+   "version": "1.3.1",
+   "url": "http://google.github.io/snappy/",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/chromevox/third_party/sre",
+   "name": "Speech Rule Engine",
+   "version": "v4.1.6",
+   "url": "https://github.com/zorkow/speech-rule-engine",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/spirv-headers",
+   "name": "SPIR-V Headers",
+   "version": "N/A",
+   "url": "https://github.com/KhronosGroup/SPIRV-Headers.git",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/spirv-tools",
+   "name": "SPIR-V Tools",
+   "version": "N/A",
+   "url": "https://github.com/KhronosGroup/SPIRV-Tools.git",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/sqlite",
+   "name": "sqlite",
+   "version": "3.54.1",
+   "url": "https://github.com/sqlite/sqlite",
+   "license": "blessing"
+  },
+  {
+   "path": "third_party/rust/stable_deref_trait/v1",
+   "name": "stable_deref_trait",
+   "version": "1.2.1",
+   "url": "https://crates.io/crates/stable_deref_trait",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/static_assertions/v1",
+   "name": "static_assertions",
+   "version": "1.1.0",
+   "url": "https://crates.io/crates/static_assertions",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/strck/v1",
+   "name": "strck",
+   "version": "1.0.0",
+   "url": "https://crates.io/crates/strck",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/rust/strength_reduce/v0_2",
+   "name": "strength_reduce",
+   "version": "0.2.4",
+   "url": "https://crates.io/crates/strength_reduce",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/strum/v0_28",
+   "name": "strum",
+   "version": "0.28.0",
+   "url": "https://crates.io/crates/strum",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/rust/strum_macros/v0_28",
+   "name": "strum_macros",
+   "version": "0.28.0",
+   "url": "https://crates.io/crates/strum_macros",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/rust/subtle/v2",
+   "name": "subtle",
+   "version": "2.6.1",
+   "url": "https://crates.io/crates/subtle",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/swiftshader",
+   "name": "SwiftShader",
+   "version": "N/A",
+   "url": "https://swiftshader.googlesource.com/SwiftShader",
+   "license": "Apache-2.0",
+   "repository": "https://swiftshader.googlesource.com/SwiftShader.git",
+   "revision": "391ec386e00f0918de2aff8841419bda24cdbf71"
+  },
+  {
+   "path": "third_party/rust/symphonia/v0_6",
+   "name": "symphonia",
+   "version": "0.6.1",
+   "url": "https://crates.io/crates/symphonia",
+   "license": "MPL-2.0"
+  },
+  {
+   "path": "third_party/rust/symphonia_bundle_flac/v0_6",
+   "name": "symphonia-bundle-flac",
+   "version": "0.6.1",
+   "url": "https://crates.io/crates/symphonia-bundle-flac",
+   "license": "MPL-2.0"
+  },
+  {
+   "path": "third_party/rust/symphonia_bundle_mp3/v0_6",
+   "name": "symphonia-bundle-mp3",
+   "version": "0.6.1",
+   "url": "https://crates.io/crates/symphonia-bundle-mp3",
+   "license": "MPL-2.0"
+  },
+  {
+   "path": "third_party/rust/symphonia_codec_pcm/v0_6",
+   "name": "symphonia-codec-pcm",
+   "version": "0.6.1",
+   "url": "https://crates.io/crates/symphonia-codec-pcm",
+   "license": "MPL-2.0"
+  },
+  {
+   "path": "third_party/rust/symphonia_codec_vorbis/v0_6",
+   "name": "symphonia-codec-vorbis",
+   "version": "0.6.1",
+   "url": "https://crates.io/crates/symphonia-codec-vorbis",
+   "license": "MPL-2.0"
+  },
+  {
+   "path": "third_party/rust/symphonia_common/v0_6",
+   "name": "symphonia-common",
+   "version": "0.6.1",
+   "url": "https://crates.io/crates/symphonia-common",
+   "license": "MPL-2.0"
+  },
+  {
+   "path": "third_party/rust/symphonia_core/v0_6",
+   "name": "symphonia-core",
+   "version": "0.6.1",
+   "url": "https://crates.io/crates/symphonia-core",
+   "license": "MPL-2.0"
+  },
+  {
+   "path": "third_party/rust/symphonia_format_isomp4/v0_6",
+   "name": "symphonia-format-isomp4",
+   "version": "0.6.1",
+   "url": "https://crates.io/crates/symphonia-format-isomp4",
+   "license": "MPL-2.0"
+  },
+  {
+   "path": "third_party/rust/symphonia_format_mkv/v0_6",
+   "name": "symphonia-format-mkv",
+   "version": "0.6.1",
+   "url": "https://crates.io/crates/symphonia-format-mkv",
+   "license": "MPL-2.0"
+  },
+  {
+   "path": "third_party/rust/symphonia_format_ogg/v0_6",
+   "name": "symphonia-format-ogg",
+   "version": "0.6.1",
+   "url": "https://crates.io/crates/symphonia-format-ogg",
+   "license": "MPL-2.0"
+  },
+  {
+   "path": "third_party/rust/symphonia_format_riff/v0_6",
+   "name": "symphonia-format-riff",
+   "version": "0.6.1",
+   "url": "https://crates.io/crates/symphonia-format-riff",
+   "license": "MPL-2.0"
+  },
+  {
+   "path": "third_party/rust/symphonia_metadata/v0_6",
+   "name": "symphonia-metadata",
+   "version": "0.6.1",
+   "url": "https://crates.io/crates/symphonia-metadata",
+   "license": "MPL-2.0"
+  },
+  {
+   "path": "third_party/rust/syn/v2",
+   "name": "syn",
+   "version": "2.0.119",
+   "url": "https://crates.io/crates/syn",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/syn/v3",
+   "name": "syn",
+   "version": "3.0.10",
+   "url": "https://crates.io/crates/syn",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/synstructure/v0_14",
+   "name": "synstructure",
+   "version": "0.14.0",
+   "url": "https://crates.io/crates/synstructure",
+   "license": "MIT"
+  },
+  {
+   "path": "chrome/browser/resources/chromeos/accessibility/chromevox/mv2/background/third_party/tamachiyomi",
+   "name": "Tamachiyomi",
+   "version": "N/A",
+   "url": "Google Internal",
+   "license": "MIT"
+  },
+  {
+   "path": "chrome/browser/resources/chromeos/accessibility/chromevox/mv3/third_party/tamachiyomi",
+   "name": "Tamachiyomi",
+   "version": "N/A",
+   "url": "Google Internal",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/rust/temporal_capi/v0_2",
+   "name": "temporal_capi",
+   "version": "0.2.6",
+   "url": "https://crates.io/crates/temporal_capi",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/temporal_rs/v0_2",
+   "name": "temporal_rs",
+   "version": "0.2.6",
+   "url": "https://crates.io/crates/temporal_rs",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/tflite",
+   "name": "TensorFlow Lite",
+   "version": "7bd4522d2cd8b1bd53bbf218e179c0c0448b0bb1",
+   "url": "https://github.com/tensorflow/tensorflow",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/tflite_support",
+   "name": "TensorFlow Lite Support",
+   "version": "522a02b47444e6016d5a0d4d1388b522bc2529f2",
+   "url": "https://github.com/tensorflow/tflite-support",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/tensorflow_models",
+   "name": "TensorFlow Models",
+   "version": "5bad7493ed8a56ad67bbadad80194d7206efac86",
+   "url": "https://github.com/tensorflow/models",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/tensorflow-text",
+   "name": "TensorFlow Text",
+   "version": "N/A",
+   "url": "https://github.com/tensorflow/text.git",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/federated_compute/third_party/tensorflow-federated",
+   "name": "tensorflow-federated",
+   "version": "N/A",
+   "url": "https://github.com/google-parfait/tensorflow-federated",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/termcolor/v1",
+   "name": "termcolor",
+   "version": "1.4.1",
+   "url": "https://crates.io/crates/termcolor",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/text-fragments-polyfill",
+   "name": "Text Fragments Polyfill",
+   "version": "v6.8.0",
+   "url": "https://github.com/GoogleChromeLabs/text-fragments-polyfill",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/ruy",
+   "name": "The ruy matrix multiplication library",
+   "version": "N/A",
+   "url": "https://github.com/google/ruy",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/usb_ids",
+   "name": "The USB ID Repository",
+   "version": "2026.06.26-1",
+   "url": "http://www.linux-usb.org/usb-ids.html",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/thiserror/v2",
+   "name": "thiserror",
+   "version": "2.0.21",
+   "url": "https://crates.io/crates/thiserror",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/thiserror_impl/v2",
+   "name": "thiserror-impl",
+   "version": "2.0.21",
+   "url": "https://crates.io/crates/thiserror-impl",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/timezone_provider/v0_2",
+   "name": "timezone_provider",
+   "version": "0.2.6",
+   "url": "https://crates.io/crates/timezone_provider",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/tink",
+   "name": "Tink C++",
+   "version": "N/A",
+   "url": "https://github.com/tink-crypto/tink-cc",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/tinystr/v0_8",
+   "name": "tinystr",
+   "version": "0.8.5",
+   "url": "https://crates.io/crates/tinystr",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/toktrie/v1",
+   "name": "toktrie",
+   "version": "1.9.1",
+   "url": "https://crates.io/crates/toktrie",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/rust/transpose/v0_2",
+   "name": "transpose",
+   "version": "0.2.3",
+   "url": "https://crates.io/crates/transpose",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/typed_arena/v2",
+   "name": "typed-arena",
+   "version": "2.0.2",
+   "url": "https://crates.io/crates/typed-arena",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/rust/typed_path/v0_12",
+   "name": "typed-path",
+   "version": "0.12.4",
+   "url": "https://crates.io/crates/typed-path",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/ukey2",
+   "name": "UKey2",
+   "version": "N/A",
+   "url": "https://github.com/google/ukey2",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/cldr",
+   "name": "Unicode Common Locale Data Repository",
+   "version": "44-0.1",
+   "url": "https://github.com/unicode-org/cldr",
+   "license": "Unicode-DFS-2016"
+  },
+  {
+   "path": "third_party/rust/unicode_ident/v1",
+   "name": "unicode-ident",
+   "version": "1.0.27",
+   "url": "https://crates.io/crates/unicode-ident",
+   "license": "Apache-2.0, Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/unicode_width/v0_2",
+   "name": "unicode-width",
+   "version": "0.2.3",
+   "url": "https://crates.io/crates/unicode-width",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/unrar",
+   "name": "UnRAR source for decompressing .RAR and other files.",
+   "version": "7.21.1",
+   "url": "https://www.rarlab.com/rar/unrarsrc-7.2.5.tar.gz",
+   "license": "UnRAR"
+  },
+  {
+   "path": "chrome/browser/resources/chromeos/network_ui/third_party",
+   "name": "uPlot: A small, fast chart for time series, lines, areas, ohlc & bars",
+   "version": "1.6.31",
+   "url": "https://github.com/leeoniya/uPlot/blob/master/dist",
+   "license": "MIT"
+  },
+  {
+   "path": "net/third_party/uri_template",
+   "name": "URI Template Parser",
+   "version": "N/A",
+   "url": "https://github.com/google/google-api-cpp-client/",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/liburlpattern",
+   "name": "URL Pattern Library",
+   "version": "N/A",
+   "url": "This is the canonical public repository",
+   "license": "MIT"
+  },
+  {
+   "path": "url/third_party/mozilla",
+   "name": "url_parse",
+   "version": "N/A",
+   "url": "https://github.com/mozilla-firefox/firefox.git",
+   "license": "BSD-3-Clause, MPL-1.1"
+  },
+  {
+   "path": "third_party/rust/utf16_iter/v1",
+   "name": "utf16_iter",
+   "version": "1.1.0",
+   "url": "https://crates.io/crates/utf16_iter",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/utf8_iter/v1",
+   "name": "utf8_iter",
+   "version": "1.1.0",
+   "url": "https://crates.io/crates/utf8_iter",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/utf_types/v1",
+   "name": "utf_types",
+   "version": "1.0.0",
+   "url": "https://crates.io/crates/utf_types",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/uuid/v1",
+   "name": "uuid",
+   "version": "1.29.3",
+   "url": "https://crates.io/crates/uuid",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/fdlibm",
+   "name": "V8 fork of fdlibm",
+   "version": "N/A",
+   "url": "https://source.chromium.org/chromium/chromium/src/+/master:v8/src/base/ieee754.cc",
+   "license": "SunPro"
+  },
+  {
+   "path": "components/variations/proto",
+   "name": "Variations Protos",
+   "version": "1036414313",
+   "url": "This is the canonical public repository",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/vulkan-headers",
+   "name": "Vulkan API headers",
+   "version": "N/A",
+   "url": "https://github.com/KhronosGroup/Vulkan-Headers",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/vulkan-deps",
+   "name": "Vulkan Deps",
+   "version": "N/A",
+   "url": "https://chromium.googlesource.com/vulkan-deps/",
+   "license": "BSD-3-Clause",
+   "repository": "https://chromium.googlesource.com/vulkan-deps",
+   "revision": "6626570f0ffa30da0ee62904d461aad51d16cf70"
+  },
+  {
+   "path": "third_party/vulkan-loader",
+   "name": "Vulkan Loader Components",
+   "version": "N/A",
+   "url": "https://github.com/KhronosGroup/Vulkan-Loader",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/vulkan_memory_allocator",
+   "name": "VulkanMemoryAllocator",
+   "version": "309fa0e613c6db0231df03d0d7ac0c166dbee1d1",
+   "url": "https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator",
+   "license": "MIT",
+   "repository": "https://chromium.googlesource.com/external/github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git",
+   "revision": "82a9d47e4f9d91f0e32d2b6acd9714fcee1933a0"
+  },
+  {
+   "path": "third_party/libwebm",
+   "name": "WebM container parser and writer.",
+   "version": "N/A",
+   "url": "https://chromium.googlesource.com/webm/libwebm",
+   "license": "WebM-Project-Patent, BSD-3-Clause"
+  },
+  {
+   "path": "third_party/libwebp",
+   "name": "WebP image encoder/decoder",
+   "version": "N/A",
+   "url": "https://chromium.googlesource.com/webm/libwebp",
+   "license": "BSD-3-Clause, WebM-Project-Patent"
+  },
+  {
+   "path": "third_party/webrtc",
+   "name": "WebRTC",
+   "version": "DEPS",
+   "url": "This is the canonical repository",
+   "license": "BSD-3-Clause",
+   "repository": "https://webrtc.googlesource.com/src.git",
+   "revision": "4c41299c47cc7b0a4e969e1b7e1c44beb9532910"
+  },
+  {
+   "path": "third_party/webrtc_overrides",
+   "name": "WebRTC",
+   "version": "N/A",
+   "url": "This is the canonical public repository",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/widevine",
+   "name": "Widevine Content Decryption Module",
+   "version": "N/A",
+   "url": "https://chrome-internal.googlesource.com/chrome/deps/widevine/scripts.git",
+   "license": "Commercial"
+  },
+  {
+   "path": "third_party/rust/winapi_util/v0_1",
+   "name": "winapi-util",
+   "version": "0.1.11",
+   "url": "https://crates.io/crates/winapi-util",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/wtl",
+   "name": "Windows Template Library (WTL)",
+   "version": "10.1.0",
+   "url": "https://www.nuget.org/packages/wtl/",
+   "license": "MS-PL"
+  },
+  {
+   "path": "third_party/rust/windows_link/v0_2",
+   "name": "windows-link",
+   "version": "0.2.1",
+   "url": "https://crates.io/crates/windows-link",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/windows_sys/v0_52",
+   "name": "windows-sys",
+   "version": "0.52.0",
+   "url": "https://crates.io/crates/windows-sys",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/windows_targets/v0_52",
+   "name": "windows-targets",
+   "version": "0.52.6",
+   "url": "https://crates.io/crates/windows-targets",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/windows_aarch64_msvc/v0_52",
+   "name": "windows_aarch64_msvc",
+   "version": "0.52.6",
+   "url": "https://crates.io/crates/windows_aarch64_msvc",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/windows_i686_msvc/v0_52",
+   "name": "windows_i686_msvc",
+   "version": "0.52.6",
+   "url": "https://crates.io/crates/windows_i686_msvc",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/windows_x86_64_msvc/v0_52",
+   "name": "windows_x86_64_msvc",
+   "version": "0.52.6",
+   "url": "https://crates.io/crates/windows_x86_64_msvc",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/woff2",
+   "name": "woff2",
+   "version": "N/A",
+   "url": "https://github.com/google/woff2",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/rust/write_fonts/v0_56",
+   "name": "write-fonts",
+   "version": "0.56.0",
+   "url": "https://crates.io/crates/write-fonts",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/write16/v1",
+   "name": "write16",
+   "version": "1.0.0",
+   "url": "https://crates.io/crates/write16",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/writeable/v0_6",
+   "name": "writeable",
+   "version": "0.6.4",
+   "url": "https://crates.io/crates/writeable",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/wuffs",
+   "name": "Wuffs (Wrangling Untrusted File Formats Safely)",
+   "version": "v0.3.6",
+   "url": "https://github.com/google/wuffs-mirror-release-c",
+   "license": "MIT, Apache-2.0"
+  },
+  {
+   "path": "third_party/x11proto",
+   "name": "x11proto",
+   "version": "0657164905c607e1b2b1dbac2707b06460a9e2f4",
+   "url": "https://gitlab.freedesktop.org/xorg/proto/xproto/",
+   "license": "X11, MIT"
+  },
+  {
+   "path": "base/third_party/xdg_user_dirs",
+   "name": "xdg-user-dirs",
+   "version": "v0.20",
+   "url": "https://gitlab.freedesktop.org/xdg/xdg-user-dirs",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/rust/xml/v1",
+   "name": "xml",
+   "version": "1.4.0",
+   "url": "https://crates.io/crates/xml",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/xnnpack",
+   "name": "XNNPACK",
+   "version": "N/A",
+   "url": "https://github.com/google/xnnpack",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/yoke/v0_8",
+   "name": "yoke",
+   "version": "0.8.4",
+   "url": "https://crates.io/crates/yoke",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/yoke_derive/v0_8",
+   "name": "yoke-derive",
+   "version": "0.8.4",
+   "url": "https://crates.io/crates/yoke-derive",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/zerofrom/v0_1",
+   "name": "zerofrom",
+   "version": "0.1.8",
+   "url": "https://crates.io/crates/zerofrom",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/zerofrom_derive/v0_1",
+   "name": "zerofrom-derive",
+   "version": "0.1.8",
+   "url": "https://crates.io/crates/zerofrom-derive",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/zeroize/v1",
+   "name": "zeroize",
+   "version": "1.9.2",
+   "url": "https://crates.io/crates/zeroize",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/zeroize_derive/v1",
+   "name": "zeroize_derive",
+   "version": "1.5.0",
+   "url": "https://crates.io/crates/zeroize_derive",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/zerotrie/v0_2",
+   "name": "zerotrie",
+   "version": "0.2.5",
+   "url": "https://crates.io/crates/zerotrie",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/zerovec/v0_11",
+   "name": "zerovec",
+   "version": "0.11.9",
+   "url": "https://crates.io/crates/zerovec",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/zerovec_derive/v0_11",
+   "name": "zerovec-derive",
+   "version": "0.11.7",
+   "url": "https://crates.io/crates/zerovec-derive",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/rust/zip/v8",
+   "name": "zip",
+   "version": "8.6.0",
+   "url": "https://crates.io/crates/zip",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/minizip",
+   "name": "ZIP file API for reading file entries in a ZIP archive",
+   "version": "1.4",
+   "url": "https://github.com/madler/zlib/tree/master/contrib/minizip",
+   "license": "Zlib, Info-ZIP"
+  },
+  {
+   "path": "third_party/zlib",
+   "name": "zlib",
+   "version": "1.4",
+   "url": "https://github.com/madler/zlib",
+   "license": "Zlib"
+  },
+  {
+   "path": "third_party/rust/zlib_rs/v0_6",
+   "name": "zlib-rs",
+   "version": "0.6.9",
+   "url": "https://crates.io/crates/zlib-rs",
+   "license": "Zlib"
+  },
+  {
+   "path": "third_party/rust/zmij/v1",
+   "name": "zmij",
+   "version": "1.0.23",
+   "url": "https://crates.io/crates/zmij",
+   "license": "MIT"
+  },
+  {
+   "path": "third_party/rust/zoneinfo64/v0_3",
+   "name": "zoneinfo64",
+   "version": "0.3.0",
+   "url": "https://crates.io/crates/zoneinfo64",
+   "license": "Unicode-3.0"
+  },
+  {
+   "path": "third_party/zstd",
+   "name": "Zstandard",
+   "version": "v1.6.0",
+   "url": "https://github.com/facebook/zstd",
+   "license": "BSD-3-Clause"
+  },
+  {
+   "path": "third_party/rust/zune_core/v0_5",
+   "name": "zune-core",
+   "version": "0.5.3",
+   "url": "https://crates.io/crates/zune-core",
+   "license": "Apache-2.0"
+  },
+  {
+   "path": "third_party/rust/zune_jpeg/v0_5",
+   "name": "zune-jpeg",
+   "version": "0.5.16-rc2",
+   "url": "https://crates.io/crates/zune-jpeg",
+   "license": "Apache-2.0"
+  }
+ ],
+ "excluded": [
+  {
+   "path": "chromeos/ash/resources/internal",
+   "reason": "only ChromeOS"
+  },
+  {
+   "path": "chromeos/assistant/internal",
+   "reason": "only ChromeOS"
+  },
+  {
+   "path": "ios/third_party/blink",
+   "reason": "only iOS"
+  },
+  {
+   "path": "ios/third_party/earl_grey2",
+   "reason": "only iOS"
+  },
+  {
+   "path": "ios/third_party/edo",
+   "reason": "only iOS"
+  },
+  {
+   "path": "ios/third_party/fishhook",
+   "reason": "only iOS"
+  },
+  {
+   "path": "ios/third_party/gtx",
+   "reason": "only iOS"
+  },
+  {
+   "path": "ios/third_party/lottie",
+   "reason": "only iOS"
+  },
+  {
+   "path": "ios/third_party/swift_cxxstdlib",
+   "reason": "only iOS"
+  },
+  {
+   "path": "ios/third_party/webkit",
+   "reason": "only iOS"
+  },
+  {
+   "path": "third_party/android_build_tools",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_build_tools/aapt2",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_build_tools/bazel_tools",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_build_tools/bundletool",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_build_tools/error_prone",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_build_tools/error_prone_javac",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_build_tools/gradle_wrapper",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_build_tools/json",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_build_tools/lint",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_build_tools/manifest_merger",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_build_tools/protoc",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_build_tools/signflinger",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_airbnb_android_lottie",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_android_extensions_xr_extensions_xr",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_github_ben_manes_caffeine_caffeine",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_github_kevinstern_software_and_algorithms",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_apps_common_testing_accessibility_framework_accessibility_test_framework",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_datatransport_transport_api",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_datatransport_transport_backend_cct",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_datatransport_transport_runtime",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_gms_play_services_auth",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_gms_play_services_auth_api_phone",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_gms_play_services_auth_base",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_gms_play_services_auth_blockstore",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_gms_play_services_base",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_gms_play_services_basement",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_gms_play_services_cast",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_gms_play_services_cast_framework",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_gms_play_services_clearcut",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_gms_play_services_cloud_messaging",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_gms_play_services_fido",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_gms_play_services_flags",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_gms_play_services_gcm",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_gms_play_services_identity_credentials",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_gms_play_services_iid",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_gms_play_services_instantapps",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_gms_play_services_location",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_gms_play_services_phenotype",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_gms_play_services_stats",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_gms_play_services_tasks",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_gms_play_services_time",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_gms_play_services_vision",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_gms_play_services_vision_common",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_libraries_identity_googleid_googleid",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_material_material",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_play_app_update",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_play_core_common",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_play_feature_delivery",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_android_play_review",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_ar_impress",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_auto_auto_common",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_auto_service_auto_service_annotations",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_auto_value_auto_value_annotations",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_code_findbugs_jsr305",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_errorprone_error_prone_annotations",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_errorprone_error_prone_check_api",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_errorprone_error_prone_test_helpers",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_firebase_firebase_annotations",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_firebase_firebase_common",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_firebase_firebase_components",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_firebase_firebase_datatransport",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_firebase_firebase_encoders",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_firebase_firebase_encoders_json",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_firebase_firebase_encoders_proto",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_firebase_firebase_iid_interop",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_firebase_firebase_installations",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_firebase_firebase_installations_interop",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_firebase_firebase_measurement_connector",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_firebase_firebase_messaging",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_googlejavaformat_google_java_format",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_guava_failureaccess",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_guava_guava",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_j2objc_j2objc_annotations",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_jimfs_jimfs",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_mlkit_common",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_mlkit_genai_common",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_mlkit_genai_prompt",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_mlkit_genai_schema",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_protobuf_protobuf_javalite",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_testing_compile_compile_testing",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_testparameterinjector_test_parameter_injector",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_google_truth_truth",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_googlecode_java_diff_utils_diffutils",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_squareup_curtains_curtains",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_squareup_leakcanary_leakcanary_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_squareup_leakcanary_leakcanary_android_core",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_squareup_leakcanary_leakcanary_android_instrumentation",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_squareup_leakcanary_leakcanary_android_test",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_squareup_leakcanary_leakcanary_android_utils",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_squareup_leakcanary_leakcanary_core",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_squareup_leakcanary_leakcanary_gc",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_squareup_leakcanary_leakcanary_object_watcher",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_squareup_leakcanary_leakcanary_object_watcher_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_squareup_leakcanary_leakcanary_object_watcher_android_androidx",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_squareup_leakcanary_leakcanary_object_watcher_android_core",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_squareup_leakcanary_leakcanary_test_core",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_squareup_leakcanary_plumber_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_squareup_leakcanary_plumber_android_core",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_squareup_leakcanary_shark",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_squareup_leakcanary_shark_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_squareup_leakcanary_shark_graph",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_squareup_leakcanary_shark_hprof",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_squareup_leakcanary_shark_log",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_squareup_moshi_moshi",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_squareup_okio_okio_jvm",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/com_squareup_wire_wire_runtime_jvm",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/io_github_eisop_dataflow_errorprone",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/io_github_java_diff_utils_java_diff_utils",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/io_grpc_grpc_api",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/io_grpc_grpc_stub",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/io_reactivex_rxjava2_rxandroid",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/io_reactivex_rxjava2_rxjava",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/javax_annotation_javax_annotation_api",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/javax_inject_javax_inject",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/net_bytebuddy_byte_buddy",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/net_bytebuddy_byte_buddy_agent",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_bouncycastle_bcprov_jdk18on",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_ccil_cowan_tagsoup_tagsoup",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_checkerframework_checker_qual",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_checkerframework_checker_util",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_codehaus_mojo_animal_sniffer_annotations",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_commonmark_commonmark",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_commonmark_commonmark_ext_gfm_tables",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_conscrypt_conscrypt_openjdk_uber",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_jetbrains_annotations",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_jetbrains_kotlin_kotlin_parcelize_runtime",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_jetbrains_kotlin_kotlin_stdlib",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_jetbrains_kotlinx_atomicfu_jvm",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_jetbrains_kotlinx_kotlinx_coroutines_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_jetbrains_kotlinx_kotlinx_coroutines_core_jvm",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_jetbrains_kotlinx_kotlinx_coroutines_guava",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_jetbrains_kotlinx_kotlinx_coroutines_play_services",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_jetbrains_kotlinx_kotlinx_coroutines_test_jvm",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_jetbrains_kotlinx_kotlinx_serialization_core_jvm",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_jetbrains_kotlinx_kotlinx_serialization_json_jvm",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_jsoup_jsoup",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_jspecify_jspecify",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_mockito_mockito_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_mockito_mockito_core",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_mockito_mockito_subclass",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_objenesis_objenesis",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_ow2_asm_asm",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_ow2_asm_asm_analysis",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_ow2_asm_asm_commons",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_ow2_asm_asm_tree",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_reactivestreams_reactive_streams",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_robolectric_annotations",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_robolectric_junit",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_robolectric_nativeruntime",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_robolectric_pluginapi",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_robolectric_plugins_maven_dependency_resolver",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_robolectric_resources",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_robolectric_robolectric",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_robolectric_sandbox",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_robolectric_shadowapi",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_robolectric_shadows_framework",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_robolectric_utils",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_robolectric_utils_reflector",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_safere_safere",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_deps/committed/libs/org_yaml_snakeyaml",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_opengl",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_platform",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_prebuilts",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_provider",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_sdk",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_swipe_refresh",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_system_sdk",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/android_toolchain",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_activity_activity",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_activity_activity_compose",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_activity_activity_ktx",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_annotation_annotation_experimental",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_annotation_annotation_jvm",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_appcompat_appcompat",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_appcompat_appcompat_resources",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_appsearch_appsearch",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_appsearch_appsearch_builtin_types",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_appsearch_appsearch_platform_storage",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_arch_core_core_common",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_arch_core_core_runtime",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_asynclayoutinflater_asynclayoutinflater",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_autofill_autofill",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_benchmark_benchmark_common",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_benchmark_benchmark_junit4",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_benchmark_benchmark_macro",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_benchmark_benchmark_macro_junit4",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_benchmark_benchmark_traceprocessor_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_biometric_biometric",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_browser_browser",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_car_app_app",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_cardview_cardview",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_collection_collection_jvm",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_collection_collection_ktx",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_compose_animation_animation_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_compose_animation_animation_core_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_compose_foundation_foundation_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_compose_foundation_foundation_layout_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_compose_material3_material3_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_compose_material3_material3_ripple_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_compose_material_material_ripple_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_compose_runtime_runtime_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_compose_runtime_runtime_annotation_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_compose_runtime_runtime_retain_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_compose_runtime_runtime_saveable_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_compose_ui_ui_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_compose_ui_ui_geometry_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_compose_ui_ui_graphics_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_compose_ui_ui_test_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_compose_ui_ui_test_junit4_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_compose_ui_ui_test_manifest",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_compose_ui_ui_text_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_compose_ui_ui_text_google_fonts",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_compose_ui_ui_unit_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_compose_ui_ui_util_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_concurrent_concurrent_futures",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_concurrent_concurrent_futures_ktx",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_constraintlayout_constraintlayout",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_constraintlayout_constraintlayout_core",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_coordinatorlayout_coordinatorlayout",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_core_core",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_core_core_animation",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_core_core_animation_testing",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_core_core_ktx",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_core_core_pip",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_core_core_viewtree",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_credentials_credentials",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_credentials_credentials_play_services_auth",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_credentials_registry_registry_provider",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_credentials_registry_registry_provider_play_services",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_cursoradapter_cursoradapter",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_customview_customview",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_customview_customview_poolingcontainer",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_datastore_datastore_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_datastore_datastore_core_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_datastore_datastore_core_okio_jvm",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_datastore_datastore_guava",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_datastore_datastore_preferences_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_datastore_datastore_preferences_core_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_datastore_datastore_preferences_external_protobuf",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_datastore_datastore_preferences_proto",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_documentfile_documentfile",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_drawerlayout_drawerlayout",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_dynamicanimation_dynamicanimation",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_emoji2_emoji2",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_emoji2_emoji2_views_helper",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_emoji_emoji",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_exifinterface_exifinterface",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_fragment_fragment",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_fragment_fragment_compose",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_fragment_fragment_ktx",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_fragment_fragment_testing",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_fragment_fragment_testing_manifest",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_graphics_graphics_core",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_graphics_graphics_path",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_graphics_graphics_shapes_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_gridlayout_gridlayout",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_ink_ink_authoring_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_ink_ink_brush_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_ink_ink_geometry_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_ink_ink_nativeloader_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_ink_ink_rendering_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_ink_ink_strokes_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_input_input_motionprediction",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_interpolator_interpolator",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_leanback_leanback",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_leanback_leanback_grid",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_leanback_leanback_preference",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_legacy_legacy_support_core_ui",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_legacy_legacy_support_core_utils",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_legacy_legacy_support_v4",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_lifecycle_lifecycle_common_java8",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_lifecycle_lifecycle_common_jvm",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_lifecycle_lifecycle_livedata",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_lifecycle_lifecycle_livedata_core",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_lifecycle_lifecycle_livedata_core_ktx",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_lifecycle_lifecycle_livedata_ktx",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_lifecycle_lifecycle_process",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_lifecycle_lifecycle_runtime_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_lifecycle_lifecycle_runtime_compose_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_lifecycle_lifecycle_runtime_ktx_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_lifecycle_lifecycle_service",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_lifecycle_lifecycle_viewmodel_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_lifecycle_lifecycle_viewmodel_compose_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_lifecycle_lifecycle_viewmodel_ktx",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_lifecycle_lifecycle_viewmodel_savedstate_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_loader_loader",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_localbroadcastmanager_localbroadcastmanager",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_media3_media3_common",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_media3_media3_container",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_media3_media3_database",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_media3_media3_datasource",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_media3_media3_decoder",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_media3_media3_exoplayer",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_media3_media3_extractor",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_media3_media3_session",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_media3_media3_ui",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_media_media",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_mediarouter_mediarouter",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_multidex_multidex",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_navigation_navigation_common_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_navigation_navigation_compose_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_navigation_navigation_runtime_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_navigationevent_navigationevent_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_navigationevent_navigationevent_compose_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_paging_paging_common_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_paging_paging_common_ktx",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_paging_paging_compose_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_paging_paging_runtime",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_palette_palette",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_pdf_pdf_core",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_pdf_pdf_document_service",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_pdf_pdf_ink",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_pdf_pdf_viewer",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_pdf_pdf_viewer_fragment",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_preference_preference",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_print_print",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_privacysandbox_ads_ads_adservices",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_privacysandbox_ads_ads_adservices_java",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_profileinstaller_profileinstaller",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_recyclerview_recyclerview",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_resourceinspection_resourceinspection_annotation",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_room_room_common_jvm",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_room_room_runtime_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_savedstate_savedstate_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_savedstate_savedstate_compose_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_savedstate_savedstate_ktx",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_slidingpanelayout_slidingpanelayout",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_sqlite_sqlite_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_sqlite_sqlite_framework_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_startup_startup_runtime",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_swiperefreshlayout_swiperefreshlayout",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_test_annotation",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_test_core",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_test_espresso_espresso_contrib",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_test_espresso_espresso_core",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_test_espresso_espresso_idling_resource",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_test_espresso_espresso_intents",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_test_espresso_espresso_web",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_test_ext_junit",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_test_ext_truth",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_test_monitor",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_test_rules",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_test_runner",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_test_services_storage",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_test_uiautomator_uiautomator",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_test_uiautomator_uiautomator_shell_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_tracing_tracing_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_tracing_tracing_ktx",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_tracing_tracing_perfetto",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_tracing_tracing_perfetto_binary",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_tracing_tracing_perfetto_handshake",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_transition_transition",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_tvprovider_tvprovider",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_vectordrawable_vectordrawable",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_vectordrawable_vectordrawable_animated",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_versionedparcelable_versionedparcelable",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_viewpager2_viewpager2",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_viewpager_viewpager",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_web_web",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_webkit_webkit",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_window_sidecar_sidecar",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_window_window",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_window_window_core_android",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_window_window_extensions",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_work_work_multiprocess",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_work_work_runtime",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_xr_arcore_arcore",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_xr_arcore_arcore_openxr",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_xr_arcore_arcore_projected",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_xr_arcore_arcore_runtime",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_xr_arcore_arcore_testing",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_xr_runtime_runtime",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_xr_runtime_runtime_interfaces",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_xr_runtime_runtime_manifest",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_xr_runtime_runtime_openxr",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_xr_runtime_runtime_testing",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_xr_scenecore_scenecore",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_xr_scenecore_scenecore_runtime",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_xr_scenecore_scenecore_spatial_core",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_xr_scenecore_scenecore_spatial_rendering",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/committed/libs/androidx_xr_scenecore_scenecore_testing",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx/third_party/ink",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/androidx_javascriptengine",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/arcore-android-sdk",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/arcore-android-sdk-client",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/cros-components",
+   "reason": "only ChromeOS"
+  },
+  {
+   "path": "third_party/cros-components/src",
+   "reason": "only ChromeOS"
+  },
+  {
+   "path": "third_party/crossbench",
+   "reason": "only ChromeOS"
+  },
+  {
+   "path": "third_party/crossbench-web-tests",
+   "reason": "only ChromeOS"
+  },
+  {
+   "path": "third_party/fuchsia-gn-sdk",
+   "reason": "only Fuchsia"
+  },
+  {
+   "path": "third_party/fuchsia-sdk",
+   "reason": "only Fuchsia"
+  },
+  {
+   "path": "third_party/kotlinc",
+   "reason": "only Android"
+  },
+  {
+   "path": "third_party/libbrlapi",
+   "reason": "Braille on Linux and ChromeOS"
+  },
+  {
+   "path": "third_party/liblouis",
+   "reason": "Braille on ChromeOS"
+  },
+  {
+   "path": "third_party/libusb",
+   "reason": "USB on Linux (Windows uses the system API)"
+  },
+  {
+   "path": "third_party/robolectric",
+   "reason": "Android tests"
+  },
+  {
+   "path": "third_party/speech-dispatcher",
+   "reason": "speech on Linux"
+  },
+  {
+   "path": "third_party/wayland",
+   "reason": "Linux display server"
+  },
+  {
+   "path": "third_party/wayland-protocols",
+   "reason": "Linux display server"
+  },
+  {
+   "path": "third_party/wayland-protocols/gtk",
+   "reason": "Linux display server"
+  },
+  {
+   "path": "third_party/wayland-protocols/kde",
+   "reason": "Linux display server"
+  }
+ ]
+}

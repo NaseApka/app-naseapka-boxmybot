@@ -2,7 +2,7 @@
 
 use std::process::Command;
 
-const APP: &str = env!("CARGO_BIN_EXE_naseapka-mcp-buddy");
+const APP: &str = env!("CARGO_BIN_EXE_boxmybot");
 
 #[test]
 fn version_flag_prints_name_and_version() {

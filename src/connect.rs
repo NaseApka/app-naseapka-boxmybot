@@ -408,14 +408,23 @@ mod tests {
 
     impl Core {
         fn start(dir: &Path) -> Self {
-            let primary = ipc::acquire(dir).unwrap().unwrap();
+            // A process started by a parallel test may hold the released lock
+            // for a moment (between fork and exec), so try again like the app.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            let primary = loop {
+                if let Some(primary) = ipc::acquire(dir).unwrap() {
+                    break primary;
+                }
+                assert!(std::time::Instant::now() < deadline, "the lock is held");
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            };
             let root = dir.join("root");
             let tools = Tools::new(
                 Arc::new(move || Ok(root.clone())),
                 dir.join("state.yaml"),
                 crate::linux::Linux::without_image(dir),
             );
-            let host = Arc::new(Host::start(tools).unwrap());
+            let host = Arc::new(Host::start(tools).unwrap().without_setup_check());
             let h = host.clone();
             ipc::serve(&primary, move |_, event| {
                 if let ConnEvent::Connector(connector) = event {

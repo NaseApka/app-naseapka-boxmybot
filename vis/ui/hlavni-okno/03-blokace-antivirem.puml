@@ -4,11 +4,11 @@
 @startsalt
 {
 {^"<b>Část appky nejspíš zablokoval antivirus</b>"
-  Něco se nespustilo a příčinou je
-  pravděpodobně antivirus.
+  Něco se nespustilo a příčinou je pravděpodobně
+  antivirus.
   Zkopírovaný text popíše, co selhalo,
   jaký antivirus máte a kde appka leží.
-  AI pak poradí, jak povolit jen MCP Buddy.
+  AI pak poradí, jak povolit jen BoxMyBot.
   Celý antivirus se nevypíná.
   [Zkopírovat text pro AI]
 }

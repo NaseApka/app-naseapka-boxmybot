@@ -1,0 +1,54 @@
+#!/bin/sh
+# update_locks.sh <work dir>: `make update-locks`, writes the locks of packages
+# with the current versions (spec features/app/distribution.md §Obnova zámků
+# balíčků): Alpine of the same release for the image and QEMU of Ubuntu, MSYS2
+# for QEMU of Windows. The signatures of all are checked; the old locks stay
+# when anything fails.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+mkdir -p "$1"
+cache=$(cd "$1" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+value() { sed -n "s/^$1=//p" "$here/build.sh"; }
+mirror=https://dl-cdn.alpinelinux.org/alpine/$(value branch)
+cd "$work"
+curl -fsSO "$mirror/releases/x86_64/$(value minirootfs)"
+echo "$(value minirootfs_sha)  $(value minirootfs)" | sha256sum -c - >/dev/null
+mkdir base packages locks
+tar xzf "$(value minirootfs)" -C base ./etc/apk/keys ./sbin/apk ./lib ./usr/lib
+printf '%s\n' "$mirror/main" "$mirror/community" > repositories
+apk() {
+    base/lib/ld-musl-x86_64.so.1 --library-path base/lib:base/usr/lib base/sbin/apk \
+        --keys-dir "$work/base/etc/apk/keys" "$@"
+}
+resolve() { # <root> <packages...>
+    root=$1; shift
+    mkdir -p "$root/etc/apk"
+    cp -r base/etc/apk/keys "$root/etc/apk/"
+    apk --root "$root" --usermode --initdb --arch x86_64 --repositories-file "$work/repositories" \
+        --no-scripts --no-chown --no-progress --quiet add "$@"
+}
+# shellcheck disable=SC2046
+resolve image $(cat "$here/packages")
+resolve qemu qemu-system-x86_64 qemu-img
+for root in image qemu; do
+    find $root -path '*/db/installed' -exec awk '/^P:/{p=substr($0,3)} /^V:/{print p "-" substr($0,3)}' {} +
+done | sort -u > names
+while read -r name; do
+    for repo in main community; do
+        if curl -fsSo "packages/$name.apk" "$mirror/$repo/x86_64/$name.apk" 2>/dev/null; then
+            echo $repo > "packages/$name.repo"
+            break
+        fi
+    done
+    [ -f "packages/$name.repo" ] || { echo "$name is not on the mirror" >&2; exit 1; }
+    apk verify "packages/$name.apk" >/dev/null || { echo "$name: wrong signature" >&2; exit 1; }
+done < names
+python3 -I "$here/alpine.py" lock image qemu packages locks
+python3 "$here/msys2.py" lock "$cache" locks/qemu-msys2.lock
+for lock in image-alpine qemu-alpine qemu-msys2; do
+    echo "$lock.lock:"
+    python3 -I "$here/lock_changes.py" "$here/../$lock.lock" "locks/$lock.lock"
+done
+cp locks/*.lock "$here/../"

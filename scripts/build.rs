@@ -9,17 +9,40 @@ use std::process::Command;
 fn main() {
     release_settings();
     core_process();
+    macos_dock();
     windows_icon();
 }
 
 /// `cfg(core_process)`: the `tray` feature on a system where the core
-/// process exists (Windows and Linux; macOS not yet).
+/// process exists.
 fn core_process() {
     println!("cargo::rustc-check-cfg=cfg(core_process)");
     let os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
-    if env::var_os("CARGO_FEATURE_TRAY").is_some() && matches!(os.as_str(), "windows" | "linux") {
+    if env::var_os("CARGO_FEATURE_TRAY").is_some()
+        && matches!(os.as_str(), "windows" | "linux" | "macos")
+    {
         println!("cargo::rustc-cfg=core_process");
     }
+}
+
+/// `LSUIElement` in Info.plist hides the core from the Dock; without the core
+/// it would hide the window too (SPEC.md §Běh na pozadí s ikonou).
+fn macos_dock() {
+    println!("cargo::rerun-if-changed=installer/Info.plist");
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos")
+        || env::var("PROFILE").as_deref() != Ok("release")
+    {
+        return;
+    }
+    let plist: String = fs::read_to_string("installer/Info.plist")
+        .expect("installer/Info.plist is readable")
+        .split_whitespace()
+        .collect();
+    let tray = env::var_os("CARGO_FEATURE_TRAY").is_some();
+    assert!(
+        plist.contains("<key>LSUIElement</key><true/>") == tray,
+        "installer/Info.plist: LSUIElement must be <true/> with the tray feature and missing without it"
+    );
 }
 
 /// `UPDATE_URL` for src/update.rs from `[package.metadata.release]` in
@@ -76,14 +99,14 @@ fn metadata_value(toml: &str, section: &str, key: &str) -> Option<String> {
 fn windows_icon() {
     println!("cargo::rerun-if-changed=scripts/build.rs");
     println!("cargo::rerun-if-changed=scripts/make_icon.py");
-    println!("cargo::rerun-if-changed=assets/app.png");
+    println!("cargo::rerun-if-changed=assets/media/app.png");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
     let out = PathBuf::from(env::var("OUT_DIR").expect("cargo sets OUT_DIR"));
     let arch = env::var("CARGO_CFG_TARGET_ARCH").expect("cargo sets the processor");
     run(Command::new("python3")
-        .args(["scripts/make_icon.py", "assets/app.png"])
+        .args(["scripts/make_icon.py", "assets/media/app.png"])
         .arg(out.join("app.ico")));
     // Windows shows the icon with the lowest number as the icon of the file.
     fs::write(out.join("app.rc"), "1 ICON \"app.ico\"\n").expect("OUT_DIR is writable");

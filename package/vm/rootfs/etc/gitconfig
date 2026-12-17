@@ -1,0 +1,13 @@
+# Git of projects (spec features/github/backup.md §Cesta k GitHubu, §Autor):
+# read-only for the agent, outside the project folder and the home.
+[user]
+	name = BoxMyBot user
+	email = user@boxmybot.invalid
+[init]
+	defaultBranch = main
+# Only the repository in ~/project: Windows keeps neither modes nor links.
+[includeIf "gitdir:~/project/"]
+	path = /etc/boxmybot/project.gitconfig
+# Author and backup of each project, written by project-git.
+[include]
+	path = /etc/boxmybot/users.gitconfig

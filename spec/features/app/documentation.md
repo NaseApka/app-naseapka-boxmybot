@@ -1,6 +1,6 @@
 # Dokumentace
 
-Složka `doc/mcp-buddy/`, v `cml_metadata.yaml` exportovaná jako artefakt `doc_mcp_buddy` (`path: doc/mcp-buddy/`, `kind: directory`). Je pro uživatele a pro toho, kdo s appkou učí, ne pro vývojáře; čte ji i editor školení, který z repa nevidí nic jiného (`documentation/R1`). Píše ji implementátor vedle dokumentů `doc/` podle architektury; nenahrazuje je ani návod ke stažení (`distribution.md`).
+Složka `doc/boxmybot/`, v `cml_metadata.yaml` exportovaná jako artefakt `doc_boxmybot` (`path: doc/boxmybot/`, `kind: directory`). Je pro uživatele a pro toho, kdo s appkou učí, ne pro vývojáře; čte ji i editor školení, který z repa nevidí nic jiného (`documentation/R1`). Píše ji implementátor vedle dokumentů `doc/` podle architektury; nenahrazuje je ani návod ke stažení (`distribution.md`).
 
 ## Pravidla
 
@@ -15,15 +15,15 @@ Složka `doc/mcp-buddy/`, v `cml_metadata.yaml` exportovaná jako artefakt `doc_
 | Soubor | Obsah |
 |---|---|
 | `README.md` | verze appky, rozcestník, slovník; jaký problém appka řeší (agent na běžném počítači, bezpečnost dat, oddělení od zbytku systému), pro koho je, čím se práce liší od agenta pracujícího přímo v systému (`documentation/R3`, `purpose/R3`) |
-| `capabilities.md` | co appka dělá, na co se dá spolehnout (jen složka projektu, příkazy v odděleném Linuxu, internet jen na povolené domény, tajemství), co nedělá a nezaručuje včetně hranice odpovědnosti (`documentation/R4`, `constraints/R4`, `non-goals/R1`, `non-goals/R2`) |
-| `installation.md` | zvlášť pro každý podporovaný systém (`platform/R1`), krok za krokem: požadavky a jak je zjistit, otevření terminálu a instalační příkaz, úvodní obrazovka, varování nebo blokace systémem, nová verze, odinstalace a co po ní zůstane (`documentation/R5`) |
+| `capabilities.md` | co appka dělá, na co se dá spolehnout (jen složka projektu, příkazy v odděleném Linuxu, internet jen na povolené domény, tajemství), co nedělá a nezaručuje včetně toho, že hlídá jen práci agenta přes ni (`mcp/R20`), a hranice odpovědnosti (`documentation/R4`, `constraints/R4`, `non-goals/R1`, `non-goals/R3`) |
+| `installation.md` | zvlášť pro každý podporovaný systém (`platform/R1`), krok za krokem: požadavky a jak je zjistit, otevření terminálu a instalační příkaz, úvodní obrazovka, varování nebo blokace systémem; u Linuxu ověřený systém Ubuntu 26.04 LTS a výzva dát NašíApce vědět kvůli jinému systému nebo pomoci s ověřením (`platform/R1`); nová verze, odinstalace a co po ní zůstane (`documentation/R5`) |
 | `separate-account.md` | samostatný účet počítače pro každý systém: proč, založení účtu bez práv správce, nepřihlašovat se v něm k vlastním cloudovým úložištím a účtům, heslo správce nezadávat bez jasného důvodu, přepínání mezi účty; co oddělení nechrání (sdílené složky, externí disky, služby běžící na počítači) a že agentní aplikaci i GitHub je v novém účtu potřeba nastavit znovu (`documentation/R9`, `ui/R11`) |
 | `project-templates.md` | jak vyrobit šablonu projektu: obsah zipu, název, popis, autor, verze, licence, nastavení projektu, úvodní prompt, co appka odmítne, a úplný malý příklad, který jde rovnou použít; obsah podle specifikace šablon projektů (`documentation/R10`) |
-| `connecting-agents.md` | zvlášť Claude a Codex, zvlášť pro každý systém, na kterém agent běží: propojení, bezpečné nastavení a proč je potřeba, ověření spojení, co dělat, když se agent nepřipojí, odebrání propojení (`documentation/R6`); obsah podle `features/mcp/connection.md`, `macos.md` a `ubuntu.md` |
+| `connecting-agents.md` | zvlášť Claude a Codex, zvlášť pro každý systém, na kterém agent běží: propojení, nepovinný text do pokynů projektu (`mcp/R23`), ověření spojení, co dělat, když se agent nepřipojí, odebrání propojení (`documentation/R6`); obsah podle `features/mcp/connection.md`, `macos.md` a `ubuntu.md` |
 | `mcp-interface.md` | úplné rozhraní MCP, viz níže (`documentation/R7`) |
 | `limitations.md` | omezení a známé problémy s dopadem na uživatele a případným řešením (`documentation/R8`) |
 
-`limitations.md` obsahuje všechny známé limity pojmenované v `req/` a `spec/`, nejméně: soubory mimo historii gitu appka před změnou nechrání, do projektu patří kopie, ne jediné originály (`projects/R18`); Windows 10 jen s ESU a nejdéle do 12. 10. 2027 (`platform/R1`); programy téhož uživatele se nerozlišují (`mcp/R5`), oddělení povolených projektů jen uživateli Linuxu (`sandbox/R8`), nepodepsané verze (`platform/R3`, `platform/R7`), nepodporované Macy a neověřené distribuce Linuxu (`non-goals/R1`, `platform/R1`), pomalý softwarový režim bez KVM na Ubuntu (`sandbox/R2`), neohlášený dvoujádrový procesor se čtyřmi vlákny (`distribution.md`), jen protokoly HTTPS, HTTP, SSH/SFTP, FTPS a TCP, bez UDP (`features/network/domains.md`), pomalý zápis mnoha malých souborů (`runtime.md`), symlinky ve složce projektu (`projects/R14`). Technické limity v `doc/operations.md` a zde si nesmějí odporovat.
+`limitations.md` obsahuje všechny známé limity pojmenované v `req/` a `spec/`, nejméně: soubory mimo historii gitu appka před změnou nechrání, do projektu patří kopie, ne jediné originály (`projects/R18`); Windows 10 jen s ESU a nejdéle do 12. 10. 2027 (`platform/R1`); programy téhož uživatele se nerozlišují (`mcp/R5`), oddělení povolených projektů jen uživateli Linuxu (`sandbox/R8`), nepodepsané balíčky bez ověřeného vydavatele a možné varování nebo blokace systémem (`platform/R3`, `platform/R7`, `non-goals/R3`), nepodporované Macy a Linux ověřený jen na Ubuntu 26.04 LTS (`non-goals/R1`, `platform/R1`), pomalý softwarový režim bez KVM na Ubuntu (`sandbox/R2`), neohlášený dvoujádrový procesor se čtyřmi vlákny (`distribution.md`), jen protokoly HTTPS, HTTP, SSH/SFTP, FTPS a TCP, bez UDP (`features/network/domains.md`), pomalý zápis mnoha malých souborů (`runtime.md`), symlinky ve složce projektu (`projects/R14`), na Macu zákaz spouštění po přihlášení v Nastavení systému, který appka nevidí, a pád nové verze po aktualizaci, který appka nepozná (`macos.md`). Technické limity v `doc/operations.md` a zde si nesmějí odporovat.
 
 ## Rozhraní MCP
 
@@ -33,7 +33,7 @@ Následují typické úlohy, každá s příkladem volání a odpovědi: zjišt�
 
 ## Akceptační kritéria
 
-1. `doc/mcp-buddy/` obsahuje všechny soubory z tabulky a `cml_metadata.yaml` artefakt `doc_mcp_buddy` (`documentation/R1`).
+1. `doc/boxmybot/` obsahuje všechny soubory z tabulky a `cml_metadata.yaml` artefakt `doc_boxmybot` (`documentation/R1`).
 2. Automatický test porovná nadpisy nástrojů v `mcp-interface.md` s `tools/list` a názvy parametrů každého nástroje s jeho schématem; chybějící i přebývající je chyba. Nástroj z tabulky „Zatím nefunguje“ v `tools/list` být nesmí (`documentation/R2`, `documentation/R7`).
 3. Automatický test ověří, že verze v `README.md` odpovídá verzi appky a že odkazy nevedou mimo složku (`documentation/R2`).
 4. Postupy instalace, propojení a odinstalace se před vydáním projdou podle dokumentace při ruční kontrole (`distribution.md`) na systémech, pro které se vydává (`documentation/R5`, `documentation/R6`).

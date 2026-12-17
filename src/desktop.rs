@@ -117,7 +117,7 @@ pub mod system {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let describe = |path: &std::path::Path, e: io::Error| format!("{}: {e}", path.display());
         let icon = icon_file()?;
-        write(&icon, include_bytes!("../assets/app.png")).map_err(|e| describe(&icon, e))?;
+        write(&icon, include_bytes!("../assets/media/app.png")).map_err(|e| describe(&icon, e))?;
         let entry = app_list_file()?;
         write(&entry, super::entry(&exe, &[], false).as_bytes()).map_err(|e| describe(&entry, e))
     }

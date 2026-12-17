@@ -4,6 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::cleanup::Left;
+
 /// Linux: `~/.local/lib/<app-id>/<app-id>` gives the directory. A binary
 /// anywhere else (a build, an unpacked archive) is not installed.
 pub fn linux_dir(exe: &Path, home: &Path) -> Option<PathBuf> {
@@ -12,19 +14,33 @@ pub fn linux_dir(exe: &Path, home: &Path) -> Option<PathBuf> {
     (exe.file_name()? == crate::APP_NAME && dir == expected).then(|| dir.to_path_buf())
 }
 
-/// macOS: `…/<Name>.app/Contents/MacOS/<app-id>` gives the bundle. A bundle
-/// run from the disk image or from a translocated copy is not installed.
-pub fn macos_bundle(exe: &Path) -> Option<PathBuf> {
+/// macOS: `…/<Name>.app/Contents/MacOS/<app-id>` gives the bundle.
+fn bundle_of(exe: &Path) -> Option<&Path> {
     let macos = exe.parent()?;
     let contents = macos.parent()?;
     let bundle = contents.parent()?;
-    let installed = exe.file_name()? == crate::APP_NAME
+    (exe.file_name()? == crate::APP_NAME
         && macos.file_name()? == "MacOS"
         && contents.file_name()? == "Contents"
-        && bundle.extension()? == "app"
-        && !bundle.starts_with("/Volumes")
-        && !bundle.to_string_lossy().contains("/AppTranslocation/");
-    installed.then(|| bundle.to_path_buf())
+        && bundle.extension()? == "app")
+        .then_some(bundle)
+}
+
+/// The installed bundle: in `~/Applications` (install script) or in
+/// `/Applications` (dragged there from the disk image).
+pub fn macos_bundle(exe: &Path, home: &Path) -> Option<PathBuf> {
+    let bundle = bundle_of(exe)?;
+    let dir = bundle.parent()?;
+    (dir == home.join("Applications") || dir == Path::new("/Applications"))
+        .then(|| bundle.to_path_buf())
+}
+
+/// A bundle run right from the disk image, or from the temporary place macOS
+/// moves a downloaded app to (App Translocation). It must not run there.
+pub fn macos_misplaced(exe: &Path) -> bool {
+    bundle_of(exe).is_some_and(|bundle| {
+        bundle.starts_with("/Volumes") || bundle.to_string_lossy().contains("/AppTranslocation/")
+    })
 }
 
 /// What the uninstall removes as the program: the directory on Linux, the
@@ -34,7 +50,7 @@ pub fn program_dir() -> Option<PathBuf> {
     if cfg!(target_os = "linux") {
         linux_dir(&exe, directories::BaseDirs::new()?.home_dir())
     } else if cfg!(target_os = "macos") {
-        macos_bundle(&exe)
+        macos_bundle(&exe, directories::BaseDirs::new()?.home_dir())
     } else {
         None
     }
@@ -57,33 +73,123 @@ fn remove_dir(path: &Path) -> Result<(), String> {
     }
 }
 
-/// Unpacks `archive` (the Linux `.tar.gz` of a release) next to `dir` and
-/// swaps the directories; the previous version stays in `<dir>.old` until
-/// the new one starts. On failure `dir` is as before. Returns the new binary.
-pub fn replace(dir: &Path, archive: &Path) -> Result<PathBuf, String> {
+fn run(program: &str, args: &[&std::ffi::OsStr]) -> Result<(), String> {
+    let status = std::process::Command::new(program)
+        .args(args)
+        .status()
+        .map_err(|e| format!("{program}: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{program}: {status}"))
+    }
+}
+
+/// Linux: the `.tar.gz` of a release into `new`.
+fn unpack_archive(archive: &Path, new: &Path) -> Result<(), String> {
+    std::fs::create_dir(new).map_err(|e| format!("{}: {e}", new.display()))?;
+    run(
+        "tar",
+        &[
+            "-xzf".as_ref(),
+            archive.as_ref(),
+            "-C".as_ref(),
+            new.as_ref(),
+            "--strip-components=1".as_ref(),
+            "--no-same-owner".as_ref(),
+        ],
+    )
+}
+
+/// macOS: the bundle from the `.dmg` of a release into `new`, with its
+/// signature checked.
+fn unpack_image(image: &Path, new: &Path) -> Result<(), String> {
+    let mount = sibling(image, "mnt");
+    std::fs::create_dir_all(&mount).map_err(|e| format!("{}: {e}", mount.display()))?;
+    run(
+        "hdiutil",
+        &[
+            "attach".as_ref(),
+            "-nobrowse".as_ref(),
+            "-readonly".as_ref(),
+            "-quiet".as_ref(),
+            "-mountpoint".as_ref(),
+            mount.as_ref(),
+            image.as_ref(),
+        ],
+    )?;
+    let bundle = mount.join(format!("{}.app", crate::APP_NAME));
+    let copied = run("ditto", &[bundle.as_ref(), new.as_ref()]);
+    if let Err(e) = run(
+        "hdiutil",
+        &["detach".as_ref(), "-quiet".as_ref(), mount.as_ref()],
+    ) {
+        eprintln!("cannot detach the disk image: {e}");
+    }
+    copied?;
+    run(
+        "codesign",
+        &[
+            "--verify".as_ref(),
+            "--deep".as_ref(),
+            "--strict".as_ref(),
+            new.as_ref(),
+        ],
+    )
+}
+
+/// Puts the version from `package` (`.tar.gz` on Linux, `.dmg` on macOS) in
+/// place of `dir`; the previous one stays in `<dir>.old` until the new one
+/// starts. On failure `dir` is as before. Returns the new binary.
+pub fn replace(dir: &Path, package: &Path) -> Result<PathBuf, String> {
+    if cfg!(target_os = "macos") {
+        let exe = Path::new("Contents/MacOS").join(crate::APP_NAME);
+        replace_with(dir, &exe, |new| unpack_image(package, new))
+    } else {
+        let exe = Path::new(crate::APP_NAME);
+        replace_with(dir, exe, |new| unpack_archive(package, new))
+    }
+}
+
+fn replace_with(
+    dir: &Path,
+    exe: &Path,
+    unpack: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<PathBuf, String> {
     let (new, old) = (sibling(dir, "new"), sibling(dir, "old"));
     remove_dir(&new)?;
     remove_dir(&old)?;
-    std::fs::create_dir(&new).map_err(|e| format!("{}: {e}", new.display()))?;
-    let unpacked = std::process::Command::new("tar")
-        .arg("-xzf")
-        .arg(archive)
-        .arg("-C")
-        .arg(&new)
-        .args(["--strip-components=1", "--no-same-owner"])
-        .status()
-        .map_err(|e| format!("tar: {e}"))?;
-    let exe = new.join(crate::APP_NAME);
-    if !unpacked.success() || !exe.is_file() {
+    let unpacked = unpack(&new).and_then(|()| {
+        let exe = new.join(exe);
+        if exe.is_file() {
+            Ok(())
+        } else {
+            Err(format!("{} missing", exe.display()))
+        }
+    });
+    if let Err(e) = unpacked {
         let _ = std::fs::remove_dir_all(&new);
-        return Err(format!("tar: {unpacked}, {} missing", exe.display()));
+        return Err(e);
     }
-    std::fs::rename(dir, &old).map_err(|e| format!("{}: {e}", dir.display()))?;
+    std::fs::rename(dir, &old).map_err(|e| {
+        let _ = std::fs::remove_dir_all(&new);
+        format!("{}: {e}", dir.display())
+    })?;
     if let Err(e) = std::fs::rename(&new, dir) {
         let back = std::fs::rename(&old, dir);
         return Err(format!("{}: {e} (back: {back:?})", dir.display()));
     }
-    Ok(dir.join(crate::APP_NAME))
+    Ok(dir.join(exe))
+}
+
+/// Puts back the previous version left by `replace` when the new one cannot
+/// be started.
+pub fn restore(dir: &Path) -> Result<(), String> {
+    let (new, old) = (sibling(dir, "new"), sibling(dir, "old"));
+    let failed = |e: std::io::Error| format!("{}: {e}", dir.display());
+    std::fs::rename(dir, &new).map_err(failed)?;
+    std::fs::rename(&old, dir).map_err(failed)?;
+    remove_dir(&new)
 }
 
 /// Removes the previous version left by `replace`; the new one calls it
@@ -96,38 +202,59 @@ pub fn remove_previous() {
     }
 }
 
+/// Bytes the user's data take on the disk: the directories that `uninstall`
+/// deletes with the data. Disks of Linux are sparse, so allocated blocks count.
+pub fn user_data_size() -> u64 {
+    use crate::paths::{self, Kind};
+    let mut dirs: Vec<PathBuf> = vec![];
+    for kind in [Kind::Config, Kind::Data, Kind::LocalData, Kind::Cache] {
+        if let Ok(dir) = paths::dir(kind)
+            && !dirs.contains(&dir)
+        {
+            dirs.push(dir);
+        }
+    }
+    dirs.iter().map(|dir| allocated(dir)).sum()
+}
+
+#[cfg(unix)]
+fn allocated(path: &Path) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return 0;
+    };
+    let inside = if meta.is_dir() {
+        std::fs::read_dir(path)
+            .map(|entries| entries.flatten().map(|e| allocated(&e.path())).sum())
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    meta.blocks() * 512 + inside
+}
+
 /// Uninstall from the window (Linux and macOS, SPEC.md §Instalace na Linuxu
 /// a macOS): the same clean-up as the Windows uninstaller, the app list
 /// entry, the program and, when chosen, the user's data. The caller has
 /// already stopped the running app. Goes on after a failed item and reports
 /// all of them.
-pub fn uninstall(delete_data: bool) -> Result<(), String> {
+pub fn uninstall(delete_data: bool) -> Result<Left, String> {
     let program = program_dir().ok_or_else(|| crate::i18n::tr("uninstall-not-installed"))?;
-    let mut failed = vec![];
-    if let Err(e) = crate::cleanup::run(delete_data) {
-        failed.push(e);
-    }
+    let mut left = crate::cleanup::clean(delete_data);
     #[cfg(target_os = "linux")]
-    if let Err(e) = crate::desktop::system::unregister() {
-        failed.push(e);
-    }
-    if let Err(e) = remove_dir(&program) {
-        failed.push(e);
-    }
+    left.others
+        .extend(crate::desktop::system::unregister().err());
+    left.others.extend(remove_dir(&program).err());
     if delete_data {
         use crate::paths::{self, Kind};
         for kind in [Kind::Config, Kind::Data, Kind::LocalData, Kind::Cache] {
             match paths::dir(kind) {
-                Ok(dir) => failed.extend(remove_dir(&dir).err()),
-                Err(e) => failed.push(e.to_string()),
+                Ok(dir) => left.others.extend(remove_dir(&dir).err()),
+                Err(e) => left.others.push(e.to_string()),
             }
         }
     }
-    if failed.is_empty() {
-        Ok(())
-    } else {
-        Err(failed.join("\n"))
-    }
+    Ok(left)
 }
 
 #[cfg(test)]
@@ -135,6 +262,19 @@ mod tests {
     use super::*;
 
     const APP: &str = crate::APP_NAME;
+
+    #[cfg(unix)]
+    #[test]
+    fn size_counts_nested_files_but_not_the_targets_of_links() {
+        let dir = std::env::temp_dir().join(format!("{APP}-size-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("in")).unwrap();
+        std::fs::write(dir.join("in/big"), vec![1u8; 1 << 20]).unwrap();
+        std::os::unix::fs::symlink(dir.join("in"), dir.join("link")).unwrap();
+        let size = allocated(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!((1 << 20..2 << 20).contains(&size), "{size}");
+        assert_eq!(allocated(&dir), 0, "a missing directory takes nothing");
+    }
 
     #[test]
     fn linux_install_is_only_the_agreed_place() {
@@ -146,16 +286,26 @@ mod tests {
     }
 
     #[test]
-    fn macos_bundle_but_not_from_the_disk_image() {
+    fn macos_install_is_only_in_applications() {
+        let home = Path::new("/Users/jan");
         let exe = |bundle: &str| PathBuf::from(format!("{bundle}/Contents/MacOS/{APP}"));
-        let apps = "/Users/jan/Applications/X.app";
-        assert_eq!(macos_bundle(&exe(apps)), Some(PathBuf::from(apps)));
-        assert_eq!(macos_bundle(&exe("/Volumes/X/X.app")), None);
-        assert_eq!(
-            macos_bundle(&exe("/private/var/folders/x/AppTranslocation/1/d/X.app")),
-            None
-        );
-        assert_eq!(macos_bundle(Path::new("/usr/bin/x")), None);
+        for installed in ["/Users/jan/Applications/X.app", "/Applications/X.app"] {
+            let found = macos_bundle(&exe(installed), home);
+            assert_eq!(found, Some(PathBuf::from(installed)));
+            assert!(!macos_misplaced(&exe(installed)));
+        }
+        for misplaced in [
+            "/Volumes/X/X.app",
+            "/private/var/folders/x/AppTranslocation/1/d/X.app",
+        ] {
+            assert_eq!(macos_bundle(&exe(misplaced), home), None);
+            assert!(macos_misplaced(&exe(misplaced)));
+        }
+        // A build runs, but is not installed.
+        let build = exe("/Users/jan/src/dist/X.app");
+        assert_eq!(macos_bundle(&build, home), None);
+        assert!(!macos_misplaced(&build));
+        assert!(!macos_misplaced(Path::new("/Volumes/src/target/debug/x")));
     }
 
     #[test]
@@ -178,7 +328,8 @@ mod tests {
             .unwrap();
         assert!(packed.success());
 
-        let exe = replace(&dir, &archive).unwrap();
+        let unpack = |new: &Path| unpack_archive(&archive, new);
+        let exe = replace_with(&dir, Path::new(APP), unpack).unwrap();
         assert_eq!(std::fs::read_to_string(exe).unwrap(), "new");
         assert_eq!(
             std::fs::read_to_string(sibling(&dir, "old").join(APP)).unwrap(),
@@ -187,9 +338,29 @@ mod tests {
 
         // A broken archive leaves the installed version alone.
         std::fs::write(&archive, "not gzip").unwrap();
-        assert!(replace(&dir, &archive).is_err());
+        assert!(replace_with(&dir, Path::new(APP), unpack).is_err());
         assert_eq!(std::fs::read_to_string(dir.join(APP)).unwrap(), "new");
         assert!(!sibling(&dir, "new").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn restore_brings_the_previous_version_back() {
+        let root = std::env::temp_dir().join(format!("restore-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join(APP);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(APP), "old").unwrap();
+        replace_with(&dir, Path::new(APP), |new| {
+            std::fs::create_dir(new).unwrap();
+            std::fs::write(new.join(APP), "new").map_err(|e| e.to_string())
+        })
+        .unwrap();
+
+        restore(&dir).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join(APP)).unwrap(), "old");
+        assert!(!sibling(&dir, "new").exists());
+        assert!(!sibling(&dir, "old").exists());
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

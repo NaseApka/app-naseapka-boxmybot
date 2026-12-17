@@ -4,16 +4,14 @@
 @startsalt
 {
 {^"<b>ChatGPT / Codex</b>"
-  Jeden text nastavení (propojení i omezení dohromady):
+  Text nastavení pro propojení:
   "  text nastavení …  "
   [Zkopírovat]
   Postup, kam text vložit (ilustrativně)
   "<color:#9e9e9e>░░░░░░░░░░░░░░░░░░░░░░░░</color>"
-  Upozornění: nastavení omezuje agenta, vlastní cestou nespouští
-  příkazy a soubory čte jen ve složce projektu. Platí pro všechny
-  vaše projekty v tomto agentovi a neomezuje jiná rozšíření ani
-  MCP servery.
-  Agent se může ptát na povolení nástrojů MCP Buddy.
+  BoxMyBot hlídá jen to, co agent dělá přes něj.
+  Co smí jinak, se nastavuje přímo v agentovi.
+  Agent se může ptát na povolení nástrojů BoxMyBot.
   Co odpovědět: ilustrativní text z návodu.
 }
 }
