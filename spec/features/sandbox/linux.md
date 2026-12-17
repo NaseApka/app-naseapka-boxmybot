@@ -29,6 +29,7 @@ Linux má spojení a soubory jen u projektů s platným povolením (`features/mc
 - **Start:** první volání nástroje agentem nebo akce uživatele, která Linux potřebuje (`sandbox/R9`). Souběžné požadavky sdílejí jeden start. Pevný limit doby startu není (`sandbox/R10`), limit z prototypu se nepřebírá: první start může zdržet antivirus. Volání, které Linux potřebuje, na start čeká nejvýš 30 s a po naběhnutí se rovnou provede; jinak vrátí `linux_starting` (`features/mcp/interface.md`). Dokud emulátor běží a nic nehlásí chybu, stav zůstává `starting` a uživatel může start ukončit z ikony. Selháním je konec procesu, pád jádra Linuxu nebo chyba hlášená init skriptem. Další požadavek po selhání zkusí start znovu.
 - **Vypnutí:** po 30 minutách bez volání nástroje, když neběží příkaz ani akce appky; příkaz na pozadí vypnutí brání (`sandbox/R11`). Dále ručně z ikony. Nejdřív řádně, po 20 s násilně. Při ukončení appky, odhlášení a aktualizaci platí kratší limit z `runtime.md` §Ukončení; souborový systém to musí přežít.
 - **Neočekávaný konec:** rozpracovaná volání skončí chybou „Linux se neočekávaně ukončil“, další požadavek ho spustí.
+- **Neodpovídá:** pozná a ohlásí `features/app/logging.md` §Pád a nefunkční části (`logging/R5`); stav zůstává `running` a Linux se sám neukončí.
 - Čas v Linuxu se po uspání počítače srovná s hostitelem.
 
 ## Nedostatek paměti (`sandbox/R12`, `platform/R8`)

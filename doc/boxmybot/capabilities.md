@@ -1,5 +1,7 @@
 # Co appka umí a co ne
 
+<a id="what-it-does"></a>
+
 ## Co dělá
 
 - Při prvním spuštění nabídne výběr složky pro projekty a předem ukáže, které
@@ -57,6 +59,8 @@
   udělat, a nabídne text pro AI bez jmen, tajemství a obsahu souborů.
 - Běží dál jako ikona vedle hodin, i když okno zavřete.
 
+<a id="guarantees"></a>
+
 ## Na co se dá spolehnout
 
 - **Agent se přes appku dostane jen do projektů, které mu povolíte.** Bez
@@ -82,12 +86,16 @@
 - **Připojit se smí jen programy, které jste na tomto počítači spustili pod
   svým účtem.** Z internetu, z místní sítě ani z jiného účtu se připojit nejde.
 
+<a id="not-working-yet"></a>
+
 ## Co zatím nefunguje
 
 Tyto části jsou v plánu, v této verzi ale **zatím nefungují**:
 
 - verze pro Mac,
 - verze pro Ubuntu: je připravená, ale na skutečném počítači ještě nevyzkoušená.
+
+<a id="not-guaranteed"></a>
 
 ## Co nedělá a nezaručuje
 
@@ -102,6 +110,8 @@ Tyto části jsou v plánu, v této verzi ale **zatím nefungují**:
 - Nefunguje na Macích s procesorem Intel a v plánu to není.
 - Balíčky pro Windows, Mac ani Linux nejsou digitálně podepsané, systém u nich
   neukáže ověřeného vydavatele.
+
+<a id="responsibility"></a>
 
 ### Kdo za co odpovídá
 

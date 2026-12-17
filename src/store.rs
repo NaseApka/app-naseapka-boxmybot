@@ -72,7 +72,7 @@ pub struct ProjectConfig {
 }
 
 /// Key: full path of the project folder (`projects/R17`).
-type ProjectConfigs = BTreeMap<PathBuf, ProjectConfig>;
+pub type ProjectConfigs = BTreeMap<PathBuf, ProjectConfig>;
 
 /// Whether two paths name the same folder, the way Windows compares them.
 pub fn same_folder(a: &Path, b: &Path) -> bool {
@@ -92,6 +92,10 @@ pub struct ProjectsFile {
     valid: ProjectConfigs,
     error: Option<String>,
 }
+
+/// What this process has written last to each file.
+static OWN: std::sync::Mutex<BTreeMap<PathBuf, ProjectConfigs>> =
+    std::sync::Mutex::new(BTreeMap::new());
 
 impl ProjectsFile {
     pub fn open(path: PathBuf) -> Self {
@@ -113,6 +117,18 @@ impl ProjectsFile {
             }
             Err(e) => self.error = Some(e),
         }
+    }
+
+    pub fn configs(&self) -> &ProjectConfigs {
+        &self.valid
+    }
+
+    /// Whether the app itself wrote this content, not the user by hand.
+    pub fn is_own(&self) -> bool {
+        OWN.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&self.path)
+            .is_some_and(|own| *own == self.valid)
     }
 
     /// Why the file on disk is invalid, with the line.
@@ -157,6 +173,10 @@ impl ProjectsFile {
         let mut next = self.valid.clone();
         change(&mut next);
         if next != self.valid {
+            // Before writing: whoever watches the file sees it at once.
+            OWN.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(self.path.clone(), next.clone());
             write_yaml(&self.path, &next)?;
             self.valid = next;
         }
@@ -529,6 +549,16 @@ impl State {
             last_used_at: now,
         });
         Ok(token)
+    }
+
+    /// The project of a token, also of one that has expired meanwhile.
+    pub fn project_of_token(&self, token: &str) -> Option<&str> {
+        let hash = project_access::token_hash(token);
+        let grant = self
+            .project_grants
+            .iter()
+            .find(|g| g.token_sha256 == hash)?;
+        Some(&grant.project_id)
     }
 
     /// The folder a valid token belongs to. Drops expired grants. Returns

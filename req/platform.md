@@ -23,7 +23,7 @@ Při instalaci příkazem ([[R2]]) se varování systému neočekává; protože
 @schváleno: zákazník
 
 ## R8 · kvalitativní · konzultant
-Appka je použitelná na počítači s 8 GB RAM a 4 jádry procesoru, na kterém zároveň běží agentní appka (např. Claude). V klidu zabírá nejvýš 50 MB, s běžícím Linuxem ([[sandbox/R9]]) nejvýš 700 MB a během snímku stránky ([[browser/R5]]) nejvýš 1 GB. Nestačí-li příkazu ani paměť odložená na disk ([[sandbox/R12]]), agent dostane srozumitelnou chybu. Uživatel může paměť pro Linux v nastavení zvýšit.
+Appka je použitelná na počítači s 8 GB RAM a 4 jádry procesoru, na kterém zároveň běží agentní appka (např. Claude). V klidu zabírá nejvýš 50 MB, s běžícím Linuxem ([[sandbox/R9]]) při běžné práci nejvýš 700 MB, při příkazu, který vyčerpá paměť Linuxu, nejvýš 800 MB a během snímku stránky ([[browser/R5]]) nejvýš 1 GB. Nestačí-li příkazu ani paměť odložená na disk ([[sandbox/R12]]), agent dostane srozumitelnou chybu. Uživatel může paměť pro Linux v nastavení zvýšit.
 @schváleno: zákazník
 
 ## R9 · kvalitativní · konzultant

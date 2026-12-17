@@ -152,9 +152,11 @@ pub fn start_notifications() -> Result<(), String> {
     let answered = RcBlock::new(|granted: Bool, error: *mut NSError| {
         // SAFETY: the system passes null or an error valid during the call.
         if let Some(error) = unsafe { error.as_ref() } {
-            eprintln!("notifications are not allowed: {}", describe(error));
+            crate::events::warning("notifications", "permission-failed")
+                .detail(describe(error))
+                .send();
         } else if !granted.as_bool() {
-            eprintln!("notifications are not allowed by the user");
+            crate::events::warning("notifications", "permission-denied").send();
         }
     });
     center.requestAuthorizationWithOptions_completionHandler(

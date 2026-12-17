@@ -34,9 +34,11 @@ Založit repozitář ve složce projektu proto z Linuxu nejde: `git init`, `git 
 
 Dokud projekt používá Linux, jádro sleduje jeho složku (oznámení od systému, ne opakované procházení).
 
-- **Změněný soubor:** jádro přes řídicí spojení vyvolá v Linuxu událost nad tímto souborem: `chmod` (bez účinku na soubor) a otevřením pro zápis bez vytvoření a bez zápisu. Programy sledující soubory dostanou událost do 1 s. Vlastní změny z Linuxu se takto nevracejí.
+- **Změněný soubor:** jádro spojením projektu, pod jeho uživatelem, vyvolá v Linuxu událost nad tímto souborem: `chmod` (bez účinku na soubor) a otevřením pro zápis bez vytvoření a bez zápisu. Programy sledující soubory dostanou událost do 1 s. Vlastní změny z Linuxu se takto nevracejí.
 - **Hromadná změna nebo přetečení fronty systému:** jádro složku jednou projde a porovná, nic se neztratí.
-- **Nový, smazaný a přejmenovaný soubor:** při výpisu je v Linuxu vidět do 1 s. Jádro navíc přes řídicí spojení provede `chmod` bez účinku na jeho nadřazené složce (u přejmenování mezi složkami na obou), takže ji Vite znovu vypíše. Výpis po tomto dotyku už musí vracet nový stav, ne mezipaměť `sshfs`; ověří prototyp. Jiné sledující programy změnu samy zaznamenat nemusejí. Je to známý limit: patří do `doc/operations.md` a agent má pokyn program restartovat (`features/mcp/interface.md`).
+- **Nový, smazaný a přejmenovaný soubor:** při výpisu je v Linuxu vidět do 1 s. Jádro navíc stejným způsobem (spojením projektu, pod jeho uživatelem) provede `chmod` bez účinku na jeho nadřazené složce (u přejmenování mezi složkami na obou), takže ji Vite znovu vypíše. Výpis po tomto dotyku už musí vracet nový stav, ne mezipaměť `sshfs`. Jiné sledující programy změnu samy zaznamenat nemusejí. Je to známý limit: patří do `doc/operations.md` a agent má pokyn program restartovat (`features/mcp/interface.md`).
+
+Řídicí spojení k vyvolání událostí použít nejde: `~/project` je připojené jen v prostředí projektu a jen pro jeho uživatele, root z řídicího spojení ho nevidí. Názvy souborů se předávají jako data, nikdy jako část příkazu pro shell. Vyvolání události není příkaz agenta, do běžících příkazů ani do činnosti, která brání vypnutí Linuxu, se nepočítá.
 
 ## Akceptační kritéria
 

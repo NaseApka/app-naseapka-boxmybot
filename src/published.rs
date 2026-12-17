@@ -206,7 +206,14 @@ impl Published {
         // A computer without IPv6 has only the first; browsers fall back to it.
         match TcpListener::bind(SocketAddr::from((Ipv6Addr::LOCALHOST, port))).await {
             Ok(v6) => listeners.push(v6),
-            Err(e) => eprintln!("published: ::1 port {port}: {e}"),
+            Err(e) => crate::logbook::warning(
+                crate::logbook::Component::Network,
+                "server_without_ipv6",
+                "network/ipv6_bind",
+            )
+            .os_error(&e)
+            .detail(&e)
+            .log(),
         }
         if let Assignment::New(port) = assignment {
             let folder = folder.to_owned();
@@ -296,7 +303,13 @@ async fn serve(listener: TcpListener, linux: Linux, project: Project, linux_port
             let tunnel = match call.tunnel(&project, linux_port).await {
                 Ok(tunnel) => tunnel,
                 Err(e) => {
-                    eprintln!("published: port {linux_port}: {e}");
+                    crate::logbook::warning(
+                        crate::logbook::Component::Network,
+                        "server_not_reached",
+                        "network/tunnel_failed",
+                    )
+                    .detail(&e)
+                    .log();
                     return;
                 }
             };

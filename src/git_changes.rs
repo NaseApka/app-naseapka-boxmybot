@@ -587,7 +587,13 @@ impl<'a> Changes<'a> {
             .await?;
         // Without it the name comes from the first saved state.
         if let Err(e) = self.git.describe(&branch, name) {
-            eprintln!("git: cannot describe {branch}: {e}");
+            crate::logbook::warning(
+                crate::logbook::Component::Files,
+                "change_name_not_saved",
+                "files/git_describe",
+            )
+            .detail(&e)
+            .log();
         }
         self.answer(json!({"started": branch})).await
     }

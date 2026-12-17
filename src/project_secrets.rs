@@ -110,7 +110,18 @@ impl ProjectSecrets {
     /// The store of the system; `None` where there is none.
     pub fn open() -> Option<Self> {
         crate::vault::open()
-            .inspect_err(|e| eprintln!("secrets: {e}"))
+            .inspect_err(|e| {
+                #[cfg(feature = "vm")]
+                crate::logbook::warning(
+                    crate::logbook::Component::App,
+                    "passwords_not_available",
+                    "app/password_store",
+                )
+                .detail(e)
+                .log();
+                #[cfg(not(feature = "vm"))]
+                let _ = e;
+            })
             .ok()
             .map(Self)
     }

@@ -775,7 +775,13 @@ pub fn serve(state: std::path::PathBuf) -> std::sync::mpsc::Sender<()> {
             let content = match current_content(&state) {
                 Ok(c) => c,
                 Err(e) => {
-                    eprintln!("settings backup: {e}");
+                    crate::logbook::warning(
+                        crate::logbook::Component::SettingsBackup,
+                        "content_not_read",
+                        "settings_backup/read_failed",
+                    )
+                    .detail(&e)
+                    .log();
                     continue;
                 }
             };
@@ -833,15 +839,28 @@ pub fn serve(state: std::path::PathBuf) -> std::sync::mpsc::Sender<()> {
                 Ok(())
             });
             if let Err(e) = saved {
-                eprintln!("settings backup: {e}");
+                crate::logbook::warning(
+                    crate::logbook::Component::SettingsBackup,
+                    "result_not_saved",
+                    "settings_backup/state_write",
+                )
+                .detail(&e)
+                .log();
             }
+            let code = match &result {
+                Ok(_) => Ok(()),
+                Err(CommitError::Gone) => Err("settings_backup/repository_gone"),
+                Err(CommitError::Other(_)) => Err("settings_backup/write_failed"),
+            };
+            crate::logbook::event(crate::logbook::Component::SettingsBackup, "written")
+                .result(code)
+                .log();
             match result {
                 Ok(_) => {
                     failures = 0;
                     dirty_since = None;
                 }
-                Err(e) => {
-                    eprintln!("settings backup: {e:?}");
+                Err(_) => {
                     failures += 1;
                     next_try = now + retry_after(failures);
                 }

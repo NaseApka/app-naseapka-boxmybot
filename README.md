@@ -2,6 +2,9 @@
 
 🇨🇿 **Čeština** · [🇬🇧 English](assets/en/README.md)
 
+[Popis](#description) · Instalace: [Windows](#install-windows), [Mac](#install-macos),
+[Linux](#install-linux) · [Licence](#license) · [Web](https://boxmybot.com)
+
 **Jednotné prostředí pro lidi, kteří chtějí pracovat s AI, ale nejsou programátoři
 ani administrátoři. Chatboti v něm spouštějí potenciálně nebezpečné operace
 odděleně od vašeho počítače a dat a dostanou se jen tam, kam je pustíte.**
@@ -52,22 +55,24 @@ poměrně jednoduše obnoví ze zálohy na GitHubu.
 
 ---
 
-- [Popis](#popis)
-- [Architektura](#architektura)
-    - [Windows](#windows)
-    - [Mac](#mac)
-    - [Linux](#linux)
-- [Instalace](#instalace)
-    - [Windows](#instalace-na-windows)
-    - [Mac](#instalace-na-macu)
-    - [Linux](#instalace-na-linuxu)
-    - [Ověření původu balíčku](#ověření-původu-balíčku)
-    - [Když appku blokuje antivirus](#když-appku-blokuje-antivirus)
-    - [Odinstalace](#odinstalace)
-- [Vývoj](#vývoj)
+- [Popis](#description)
+- [Architektura](#architecture)
+    - [Windows](#architecture-windows)
+    - [Mac](#architecture-macos)
+    - [Linux](#architecture-linux)
+- [Instalace](#install)
+    - [Windows](#install-windows)
+    - [Mac](#install-macos)
+    - [Linux](#install-linux)
+    - [Ověření původu balíčku](#verify-package)
+    - [Když appku blokuje antivirus](#antivirus)
+    - [Odinstalace](#uninstall)
+- [Vývoj](#development)
     - [Build](#build)
-    - [Spuštění a kontroly](#spuštění-a-kontroly)
-- [Licence](#licence)
+    - [Spuštění a kontroly](#run-and-check)
+- [Licence](#license)
+
+<a id="description"></a>
 
 ## Popis
 
@@ -75,6 +80,8 @@ BoxMyBot umožňuje bezpečně používat AI k programování, zpracování dat 
 práci. Chatbot, kterému dál říkáme agent, dostane jen složky, které vyberete,
 a jen ty adresy na internetu, které mu povolíte. O další musí požádat. Příkazy
 spouští v izolovaném prostředí.
+
+<a id="your-part"></a>
 
 ### Co se očekává od vás
 
@@ -91,6 +98,8 @@ Aby vám BoxMyBot pomohl a vaše data zůstala v bezpečí, potřebuje od vás t
 - **Počítejte s tím, že BoxMyBot hlídá jen to, co agent dělá přes něj.** Co smí
   jinak, se nastavuje přímo v agentovi.
 
+<a id="responsibility"></a>
+
 ### Kdo za co odpovídá
 
 Když BoxMyBot používáte podle návodu, appka je navržená tak, aby agent sám
@@ -101,9 +110,13 @@ spustíte či otevřete, co agent vytvořil.
 
 BoxMyBot je otevřený projekt, který dáváme k dispozici zdarma. Děláme, co můžeme,
 aby fungoval spolehlivě a bezpečně, ale poskytujeme ho bez záruky. Podrobnosti
-jsou v [licenci](#licence).
+jsou v [licenci](#license).
+
+<a id="architecture"></a>
 
 ## Architektura
+
+<a id="security-layers"></a>
 
 ### Bezpečnost je jako zlobr… ehm, cibule
 
@@ -122,17 +135,25 @@ může útok zastavit další. BoxMyBot se proto drží těchto zásad:
   k projektu můžete agentovi kdykoli odebrat a po 7 dnech bez použití vyprší sám.
 - **Držet hesla stranou.** Jsou v systémové klíčence, ne v souborech na disku.
 
+<a id="architecture-windows"></a>
+
 ### Windows
 
 ![Vrstvy izolace ve Windows: počítač a v něm můj účet s desktopovou verzí ChatGPT / Claude a mými daty. ChatGPT / Claude je připojený k BoxMyBot přes MCP. Uvnitř BoxMyBot běží v izolaci Windows (AppContainer) virtuální počítač (QEMU) s Linuxem (Alpine). Linux nabízí Python, shell, Git, ImageMagick, curl, jq a standardní linuxové nástroje; projektový uživatel v něm má projektovou složku a spouští příkazy, které pracují s projektovou složkou. Projektová složka vede přes firewall BoxMyBot k projektovým datům uvnitř mých dat a příkazy přes firewall na internet. BoxMyBot vedle virtuálního počítače nabízí prohlížeč (Chromium), Git (GitHub) a kopírování na servery (SFTP, FTPS).](assets/media/isolation-layers-windows.svg)
+
+<a id="architecture-macos"></a>
 
 ### Mac
 
 ![Vrstvy izolace na Macu: počítač a v něm můj účet s desktopovou verzí ChatGPT / Claude a mými daty. ChatGPT / Claude je připojený k BoxMyBot přes MCP. Uvnitř BoxMyBot běží virtuální počítač (Virtualization.framework) s Linuxem (Alpine). Linux nabízí Python, shell, Git, ImageMagick, curl, jq a standardní linuxové nástroje; projektový uživatel v něm má projektovou složku a spouští příkazy, které pracují s projektovou složkou. Projektová složka vede přes firewall BoxMyBot k projektovým datům uvnitř mých dat a příkazy přes firewall na internet. BoxMyBot vedle virtuálního počítače nabízí prohlížeč (Chromium), Git (GitHub) a kopírování na servery (SFTP, FTPS).](assets/media/isolation-layers-macos.svg)
 
+<a id="architecture-linux"></a>
+
 ### Linux
 
 ![Vrstvy izolace v Linuxu: počítač a v něm můj účet s desktopovou verzí ChatGPT / Claude a mými daty. ChatGPT / Claude je připojený k BoxMyBot přes MCP. Uvnitř BoxMyBot běží v izolaci Linuxu (Landlock, seccomp) virtuální počítač (QEMU, KVM) s Linuxem (Alpine). Linux nabízí Python, shell, Git, ImageMagick, curl, jq a standardní linuxové nástroje; projektový uživatel v něm má projektovou složku a spouští příkazy, které pracují s projektovou složkou. Projektová složka vede přes firewall BoxMyBot k projektovým datům uvnitř mých dat a příkazy přes firewall na internet. BoxMyBot vedle virtuálního počítače nabízí prohlížeč (Chromium), Git (GitHub) a kopírování na servery (SFTP, FTPS).](assets/media/isolation-layers-linux.svg)
+
+<a id="install"></a>
 
 ## Instalace
 
@@ -140,6 +161,11 @@ Jestli váš počítač splňuje požadavky, nemusíte zjišťovat sami. Instala
 příkaz ho zkontroluje ještě předtím, než appku stáhne. Když něco nesplňuje,
 vypíše co a zeptá se, zda pokračovat. Na nepodporovaném systému nebo procesoru
 pokračovat nejde.
+
+Když instalace selže, ukáže krok a kód chyby, například „krok download-package,
+kód download-failed“. Opište je a pošlete nám je na podpora@naseapka.cz.
+
+<a id="install-windows"></a>
 
 ### Instalace na Windows
 
@@ -160,6 +186,8 @@ Instalátor ani program nejsou digitálně podepsané, Windows proto může uká
 aktualizacemi (ESU) a nejdéle do 12. 10. 2027. Jak ESU zapnout, popisuje
 [Microsoft](https://learn.microsoft.com/windows/whats-new/extended-security-updates).
 
+<a id="install-macos"></a>
+
 ### Instalace na Macu
 
 Otevřete Terminál a spusťte:
@@ -173,6 +201,8 @@ a 4 logické procesory. Appka se nainstaluje do `~/Applications` bez hesla
 správce.
 
 Pokud macOS appku zablokuje, otevřete **Nastavení systému → Soukromí a zabezpečení**, najděte dole zprávu o této appce a klikněte na **Přesto otevřít**. Mac si může vyžádat heslo správce. Když to nepomůže, napište nám na podpora@naseapka.cz.
+
+<a id="install-linux"></a>
 
 ### Instalace na Linuxu
 
@@ -188,6 +218,8 @@ to nezaručujeme. Pokud ho chcete provozovat na jiném systému
 nebo nám chcete pomoct s ověřením, dejte nám vědět. Appka se nainstaluje do `~/.local/lib/boxmybot/` bez
 práv správce a objeví se v seznamu aplikací.
 
+<a id="verify-package"></a>
+
 ### Ověření původu balíčku
 
 GitHub ke každému balíčku zveřejňuje potvrzení, že vznikl z veřejného zdrojového
@@ -196,6 +228,8 @@ kódu appky. Stažený balíček ověříte nástrojem [GitHub CLI](https://cli.
 ```sh
 gh attestation verify <soubor> --repo NaseApka/app-naseapka-boxmybot
 ```
+
+<a id="antivirus"></a>
 
 ### Když appku blokuje antivirus
 
@@ -215,6 +249,8 @@ v závorkách doplňte:
 Složka je ve Windows `%LOCALAPPDATA%\Programs\boxmybot`, na Macu
 `~/Applications/boxmybot.app` a na Linuxu `~/.local/lib/boxmybot/`.
 
+<a id="uninstall"></a>
+
 ### Odinstalace
 
 - **Windows:** Nastavení → Aplikace → Nainstalované aplikace (ve Windows 10
@@ -233,9 +269,13 @@ Propojení s agentem si odeberte sami:
 - **OpenAI (ChatGPT/Codex):** v souboru `config.toml` (ve Windows
   `%USERPROFILE%\.codex\`, na Macu a Linuxu `~/.codex/`) smažte část `mcp_servers`, která patří BoxMyBot.
 
+<a id="development"></a>
+
 ## Vývoj
 
 Celá appka je napsaná pomocí AI. Lidé určují, co má umět, a kontrolují výsledek.
+
+<a id="build"></a>
 
 ### Build
 
@@ -248,6 +288,8 @@ make windows   # dist/boxmybot-<verze>-x86_64-windows.zip
 Hotové binárky leží v `dist/` v kořeni repa (gitignorované). Verze je
 `version` z `Cargo.toml`.
 
+<a id="run-and-check"></a>
+
 ### Spuštění a kontroly
 
 ```sh
@@ -256,6 +298,8 @@ make check                    # texty, formát, clippy, testy
 python3 scripts/check_docs.py
 python3 scripts/check_reqvis.py
 ```
+
+<a id="license"></a>
 
 ## Licence
 

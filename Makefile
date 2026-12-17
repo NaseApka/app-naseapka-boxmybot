@@ -32,7 +32,7 @@ $(foreach arch,$(WINDOWS_ARCHS),$(if $(WINDOWS_TARGET_$(arch)),,$(error unknown 
 LLVM_MINGW := $(abspath $(TARGET_DIR))/llvm-mingw-$(shell sed -n 's/^version="\(.*\)"/\1/p' scripts/install_llvm_mingw.sh)
 export PATH := $(PATH):$(LLVM_MINGW)/bin
 
-.PHONY: prototype update-locks check check-macos check-unsafe fmt prebuilt linux windows macos dist release-files install-scripts clean-dist toolchain-x86_64 toolchain-aarch64
+.PHONY: site prototype update-locks check check-macos check-unsafe check-events fmt prebuilt linux windows macos dist release-files install-scripts clean-dist toolchain-x86_64 toolchain-aarch64
 
 # `unsafe` may be allowed only in src/win32 and src/macos, a file or a directory
 # (SPEC.md §Volání systému s `unsafe`).
@@ -41,7 +41,13 @@ check-unsafe:
 		| grep -vE '^src/(win32|macos)(\.rs|/)'; then \
 		echo "unsafe_code smí povolit jen src/win32 a src/macos" >&2; exit 1; fi
 
-check: check-unsafe $(addprefix toolchain-,$(WINDOWS_ARCHS))
+# Failures are reported only through src/events.rs (SPEC.md §Hlášení událostí);
+# messages of the command line for the user stay in main.rs and src/bin.
+check-events:
+	@if grep -rnE '\b(eprint|eprintln|dbg)!' --include='*.rs' src | grep -vE '^src/(events|main)\.rs:|^src/bin/'; then \
+		echo "chyby se hlásí jen přes src/events.rs, ne přes eprintln!" >&2; exit 1; fi
+
+check: check-unsafe check-events $(addprefix toolchain-,$(WINDOWS_ARCHS))
 	python3 scripts/check_i18n.py
 	cargo fmt --all -- --check
 	cargo clippy --all-targets --locked -- -D warnings
@@ -151,6 +157,10 @@ dist: linux windows
 
 # Other files of a release, e.g. sources (SPEC.md §Automatická aktualizace):
 # package/release-files.sh <dir> <version> writes them into $(DIST)/release-files/.
+# Public web of the app (spec features/app/website.md), also without publishing.
+site:
+	python3 -B scripts/build_site.py $(DIST)/site
+
 release-files:
 	rm -rf $(DIST)/release-files
 	mkdir -p $(DIST)/release-files

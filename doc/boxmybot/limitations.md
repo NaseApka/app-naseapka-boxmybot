@@ -1,8 +1,10 @@
 # Omezení a známé problémy
 
 Funkce, které v této verzi ještě nejsou, vyjmenovává
-[přehled toho, co zatím nefunguje](capabilities.md#co-zatím-nefunguje). Zde je,
+[přehled toho, co zatím nefunguje](capabilities.md#not-working-yet). Zde je,
 s čím je potřeba počítat u toho, co funguje.
+
+<a id="security"></a>
 
 ## Bezpečnost
 
@@ -17,6 +19,8 @@ s čím je potřeba počítat u toho, co funguje.
   nejde v BoxMyBot vrátit, pokud to není v historii gitu. Do projektu dávejte
   kopie, ne jediné originály, a ukládejte práci do verzí.
 
+<a id="computer-and-installation"></a>
+
 ## Počítač a instalace
 
 - **Windows 10 jen s rozšířenými bezpečnostními aktualizacemi (ESU)
@@ -24,7 +28,7 @@ s čím je potřeba počítat u toho, co funguje.
   zabezpečení.
 - **Balíčky pro Windows, Mac ani Linux nejsou digitálně podepsané.** Systém
   neukáže ověřeného vydavatele a může při instalaci varovat nebo appku
-  zablokovat, ve Windows 11 hlavně funkce Smart App Control. Postup je v [instalaci](installation.md#instalace).
+  zablokovat, ve Windows 11 hlavně funkce Smart App Control. Postup je v [instalaci](installation.md#install-windows).
 - **Instalátor nepozná dvoujádrový procesor se čtyřmi vlákny.** Takový počítač
   požadavky nesplňuje, ale varování se neukáže. Ověřte si počet jader sami.
 - **Macy s procesorem Intel a systém starší než macOS 15 podporované nebudou.**
@@ -38,6 +42,8 @@ s čím je potřeba počítat u toho, co funguje.
 - Zakážete-li spouštění appky ve Správci úloh, okno appky to neukáže.
 - Složka pro projekty nesmí být na síťovém disku.
 
+<a id="speed"></a>
+
 ## Rychlost
 
 - **Příkazy jsou pomalejší než přímo v počítači**, protože Linux běží
@@ -49,6 +55,8 @@ s čím je potřeba počítat u toho, co funguje.
   kontroluje antivirus.
 - Linux se po 30 minutách bez práce vypne a další příkaz chvíli čeká na jeho
   start. Příkazy na pozadí vypnutí brání.
+
+<a id="agent-work"></a>
 
 ## Práce agenta
 
@@ -70,8 +78,9 @@ s čím je potřeba počítat u toho, co funguje.
   něj. Git zakládá nástroj appky.
 - **Autor uložených verzí je `BoxMyBot user`,** dokud agent neuvede jméno
   a e-mail u příkazu. Trvale v projektu nastavit nejdou.
-- **Programy, které sledují změny souborů, nemusí zaznamenat změnu provedenou ve
-  Windows.** Agent je má po takové změně restartovat.
+- **Programy, které sledují změny souborů, nemusí zaznamenat nový, smazaný nebo
+  přejmenovaný soubor**, když změna vznikla ve Windows. Agent je má potom
+  restartovat. Změněný obsah souboru zaznamenají do sekundy.
 - **Po vypnutí Linuxu se zapomenou příkazy na pozadí i jejich výstup.**
 - Nejdelší čekání na jeden příkaz je 200 sekund. Delší práce patří na pozadí.
 - Přejmenovanou nebo přesunutou složku appka do minuty pozná jako chybějící

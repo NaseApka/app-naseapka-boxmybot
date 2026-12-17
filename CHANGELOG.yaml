@@ -1,3 +1,15 @@
+- type: vylepšení
+  title: Srozumitelnější nepovedená instalace
+  text: Když instalace nebo aktualizace selže, hláška řekne krok a kód chyby, které stačí poslat podpoře. Appka si je po dalším spuštění zapíše do záznamů.
+- type: novinka
+  title: Záznamy o činnosti
+  text: Appka si v počítači vede záznamy, podle kterých jde zjistit, co se pokazilo. V Nastavení si je prohlédnete a uložíte do souboru pro podporu nebo svou AI. Hesla, obsah souborů ani výstup příkazů v nich nejsou a nikam se samy neposílají.
+- type: novinka
+  title: Appka pozná, že něco přestalo fungovat
+  text: Když nečekaně skončí Linux, okno nebo celá appka, když Linux neodpovídá nebo se opakuje stejná chyba, BoxMyBot to řekne a nabídne diagnostiku.
+- type: oprava
+  title: Změny souborů se projeví hned
+  text: Když soubor projektu změníte v počítači vy nebo agent, vývojový server a další programy v Linuxu to do sekundy zaznamenají a stránka se obnoví.
 - type: změna
   title: Licence na úvodní obrazovce
   text: Úvodní obrazovka má dvě volby a tlačítko Pokračovat. Řekne, že pokračováním souhlasíte s licencí a že appka je bez záruky, a celou licenci ukáže i bez internetu.

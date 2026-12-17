@@ -13,3 +13,9 @@ Pokrývá: ui/R14, ui/R6
 2. Ukončím appku a spustím z nabídky Start.
 
 Očekávám: stav zastaveno trvá i po restartu, dokud nestisknu Pokračovat.
+
+## S3 Zastavení běžícího příkazu
+Pokrývá: ui/R14, changelog „Zastavit práci ukončí i přenosy“
+1. Agent spustí dlouhý příkaz na popředí a další na pozadí. Stisknu Zastavit práci.
+
+Očekávám: do 5 sekund nic neběží, agent dostane odpověď hned; okno ukáže projekt, začátek příkazu a jak dlouho běžel. Přerušený přenos na server a na GitHub jen s testovacím serverem a účtem.

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use crate::logbook::Actor;
 use crate::project_fs::ProjectFs;
 use crate::project_secrets::ProjectSecrets;
 use crate::remote::{self, Access, Auth, Protocol, RemoteFs, RemoteServer};
@@ -177,10 +178,13 @@ impl Remote {
                 crate::secrets::random_hex().map_err(|e| e.to_string())?[..16].to_owned();
             server.host_keys.clear();
         }
+        let proposed = server.clone();
         file.update(folder, |c| {
             c.remote_servers.retain(|s| s.name != server.name);
             c.remote_servers.push(server);
-        })
+        })?;
+        self.decided("server_proposed", Actor::Agent, folder, &proposed);
+        Ok(())
     }
 
     /// Saves the user's settings and confirms them (the window only).
@@ -189,6 +193,7 @@ impl Remote {
         let mut file = ProjectsFile::open(self.projects.clone());
         let id = server.server_id.clone();
         let fingerprint = server.fingerprint();
+        let confirmed = server.clone();
         file.update(folder, |c| {
             c.remote_servers.retain(|s| s.server_id != id);
             c.remote_servers.push(server);
@@ -198,7 +203,16 @@ impl Remote {
                 .remote_confirmed
                 .insert(id, fingerprint);
             Ok(())
-        })
+        })?;
+        self.decided("server_confirmed", Actor::User, folder, &confirmed);
+        Ok(())
+    }
+
+    fn decided(&self, name: &'static str, actor: Actor, folder: &Path, server: &RemoteServer) {
+        let state = State::load(&self.state).ok();
+        let project = state.as_ref().and_then(|s| s.project(folder));
+        let id = project.map(|p| p.project_id.as_str());
+        crate::decisions::server(name, actor, id, server);
     }
 
     pub fn delete(&self, folder: &Path, server_id: &str) -> Result<(), String> {
@@ -207,6 +221,9 @@ impl Remote {
         file.update(folder, |c| {
             c.remote_servers.retain(|s| s.server_id != server_id)
         })?;
+        if let Some(server) = servers.iter().find(|s| s.server_id == server_id) {
+            self.decided("server_deleted", Actor::User, folder, server);
+        }
         let id = store::change_state(&self.state, |s| {
             let p = s.project_mut(folder)?;
             p.remote_confirmed.remove(server_id);
@@ -330,6 +347,7 @@ impl Remote {
         if !server.host_keys.iter().any(|k| k == fingerprint) {
             server.host_keys.push(fingerprint.to_owned());
         }
+        self.decided("host_key_confirmed", Actor::User, folder, &server);
         self.save_confirmed(folder, server)
     }
 

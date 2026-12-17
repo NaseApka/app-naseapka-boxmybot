@@ -69,7 +69,13 @@ pub fn remove_swap(data: &Path) {
     if let Err(e) = std::fs::remove_file(&swap)
         && e.kind() != std::io::ErrorKind::NotFound
     {
-        eprintln!("linux: cannot delete {}: {e}", swap.display());
+        crate::logbook::warning(
+            crate::logbook::Component::Linux,
+            "swap_not_deleted",
+            "linux/swap_removal",
+        )
+        .detail(&e)
+        .log();
     }
 }
 
@@ -357,7 +363,13 @@ impl Machine {
                     break (process, ports);
                 }
                 Err(NoPort::Stalled(number)) if attempt < ATTEMPTS && !late() => {
-                    eprintln!("linux: emulator stopped at port {number}, starting it again");
+                    crate::logbook::warning(
+                        crate::logbook::Component::Linux,
+                        "emulator_started_again",
+                        "linux/port_stalled",
+                    )
+                    .number("port_number", number as u64)
+                    .log();
                     process.kill();
                     attempt += 1;
                 }
@@ -462,7 +474,13 @@ impl Machine {
     pub fn forget_keys(&self, data: &Path) {
         for name in KEY_FILES {
             if let Err(e) = std::fs::remove_file(data.join(name)) {
-                eprintln!("linux: cannot delete {name}: {e}");
+                crate::logbook::warning(
+                    crate::logbook::Component::Linux,
+                    "keys_not_deleted",
+                    "linux/key_removal",
+                )
+                .detail(&e)
+                .log();
             }
         }
     }
@@ -978,7 +996,13 @@ mod system {
             if let Some(running) = self.running.take()
                 && let Err(e) = running.end()
             {
-                eprintln!("cannot end the emulator: {e}");
+                crate::logbook::warning(
+                    crate::logbook::Component::Linux,
+                    "emulator_not_ended",
+                    "linux/emulator_end",
+                )
+                .detail(&e)
+                .log();
             }
         }
 

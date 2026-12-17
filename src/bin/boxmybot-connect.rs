@@ -4,9 +4,12 @@
 use std::io::BufReader;
 use std::process::ExitCode;
 
-use boxmybot::{cli, connect, i18n, paths};
+use boxmybot::{cli, connect, events, i18n, paths};
 
 fn main() -> ExitCode {
+    // An app with its own log connects it here too: `events::connect(...)`
+    // (SPEC.md §Hlášení událostí). The standard output belongs to the agent.
+
     // The connector does not read the app's settings.
     i18n::apply(None);
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -37,6 +40,9 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("{message}");
+            events::error("connector", "run-failed")
+                .detail(message)
+                .send_printed();
             ExitCode::FAILURE
         }
     }

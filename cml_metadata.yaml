@@ -28,3 +28,8 @@ agent_context:
   - distfiles.alpinelinux.org
   - repo.msys2.org
   - mirror.msys2.org
+- agents:
+  - app-content-editor
+  injected_repos: []
+  allowed_domains:
+  - boxmybot.com

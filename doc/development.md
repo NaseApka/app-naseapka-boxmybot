@@ -75,7 +75,7 @@ Balíček obsahuje binárku bez symbolů. `make windows` si před odstraněním
 symbolů uloží kopii téže binárky do `$CARGO_TARGET_DIR/symbols/<appka>-<verze>-<procesor>.exe`;
 odstranění symbolů kód neposouvá, takže posuny z obou souborů platí stejně.
 Posun pádu je v události Windows (Prohlížeč událostí, Aplikace, Application Error)
-nebo v `crash.log` v místních datech appky (řádek `abort() in native code; offsets: …`).
+nebo v záznamech appky (`logs/`, událost `aborted`, pole `offsets`; `:` je v nich nahrazená `-`).
 Funkci k posunu najdete takto:
 
 ```sh
@@ -109,6 +109,29 @@ Mění se spolu s chováním, které popisuje; co appka ještě neumí, je ozna�
 „Zatím nefunguje“. Testy hlídají, že `mcp-interface.md` popisuje přesně
 nabízené nástroje a jejich parametry, že verze v `README.md` odpovídá
 `Cargo.toml` a že odkazy nevedou mimo složku.
+
+## Web appky
+
+Web `https://boxmybot.com` se celý vyrábí z `doc/boxmybot/` generátorem mdBook.
+Místně ho postaví `make site` do `dist/site/`, stejný příkaz web i zkontroluje.
+
+Každý nadpis druhé a třetí úrovně v `doc/boxmybot/` i v `README.md` má před sebou
+kotvu `<a id="…"></a>`. Vydané adresy a kotvy se nemění ani nemažou; jejich seznam
+je v `doc/site-anchors.txt` a nová do něj patří ve stejné změně.
+
+Web zveřejní `pages.yml`, když člověk zveřejní vydání, a jde spustit i ručně
+(Actions → Web → Run workflow). Bere vždy nejnovější zveřejněné vydání.
+Jednou předem je potřeba na GitHubu nastavit:
+
+1. v nastavení účtu nebo organizace (Settings → Pages) ověřit doménu
+   `boxmybot.com` podle pokynů GitHubu;
+2. u správce domény DNS záznamy pro GitHub Pages: pro `boxmybot.com` adresy
+   z [návodu GitHubu](https://docs.github.com/pages/configuring-a-custom-domain-for-your-github-pages-site),
+   pro `www` záznam CNAME na adresu Pages účtu;
+3. v repozitáři Settings → Pages: zdroj **GitHub Actions**, vlastní doména
+   `boxmybot.com` a **Enforce HTTPS**;
+4. v Settings → Environments → `github-pages` povolit nasazení z větve `main`
+   a z tagů `v*`; výchozí nastavení tagy nepouští.
 
 ## Nové vydání
 

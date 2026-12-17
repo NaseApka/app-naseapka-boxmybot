@@ -140,6 +140,11 @@ pub enum Message {
     RunDiagnostics,
     /// The user closed the check (U-40).
     StopDiagnostics,
+    #[cfg(feature = "mcp")]
+    Problems(Vec<crate::health::Problem>),
+    /// Closed by the user.
+    #[cfg(feature = "mcp")]
+    DismissProblem(crate::health::Problem),
     /// The test page was opened in the user's browser now (`ui/R10`).
     DiagnosticsPageOpened,
     /// Progress of the diagnostics, to the window and to `--test`.
@@ -420,7 +425,9 @@ where
             let stream = match stream {
                 Ok(stream) => stream,
                 Err(e) => {
-                    eprintln!("core: connection failed: {e}");
+                    crate::events::error("ipc", "connection-failed")
+                        .io(&e)
+                        .send();
                     std::thread::sleep(std::time::Duration::from_millis(100));
                     continue;
                 }
@@ -450,7 +457,7 @@ where
                         Ok(Some(message)) => on_event(id, ConnEvent::Message(message)),
                         Ok(None) => break,
                         Err(e) => {
-                            eprintln!("core: invalid message: {e}");
+                            crate::events::error("ipc", "invalid-message").io(&e).send();
                             break;
                         }
                     }

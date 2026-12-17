@@ -24,7 +24,7 @@ Pořadí: ukončit příkazy, odpojit složku, přesunout ji do koše, smazat da
 Jádro porovná složky v kořenovém adresáři, záznamy v `state.yaml` a domovy v Linuxu při spuštění, pak jednou za minutu a vždy před požadavkem agenta na konkrétní projekt. Domovy se porovnávají jen při běžícím Linuxu (seznam uživatelů řídicím spojením); jinak při jeho příštím startu.
 
 - **Chybí domov** u projektu, jehož složka i data existují: vytvoří se prázdný při první práci agenta (stejně jako `projects/R2`). Odpověď prvního volání a `get_environment` nesou `home_recreated: true` a pravidla prostředí v `instructions` (`mcp/R16`) agentovi říkají, ať si v tom případě prostředí nainstaluje znovu. Příznak se smaže prvním úspěšným `run_command` v projektu.
-- **Domov nebo uživatel v Linuxu bez projektu v appce** (žádný záznam v `state.yaml`): jádro ho smaže samo, bez ptaní, a zapíše to do protokolu. Domovy projektů z jiného kořenového adresáře záznam mají, a proto se nemažou.
+- **Domov nebo uživatel v Linuxu bez projektu v appce** (žádný záznam v `state.yaml`): jádro ho smaže samo, bez ptaní, a zapíše to do záznamů (`features/app/logging.md`). Domovy projektů z jiného kořenového adresáře záznam mají, a proto se nemažou.
 - **Zmizí složka projektu s daty:** viz níže.
 
 ## Chybějící složka (`projects/R17`)

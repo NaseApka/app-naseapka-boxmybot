@@ -25,4 +25,4 @@ Očekávám: dialog ukáže velikost dat, varuje před běžícím příkazem (b
 Pokrývá: platform/R13
 1. Klíčenka systému je zamčená nebo neběží. Odinstaluji appku z Nastavení.
 
-Očekávám: ostatní úklid se dokončí a okno řekne, co zbylo a kde.
+Očekávám: ostatní úklid se dokončí a okno řekne, co zbylo a jak to smazat; nezůstanou ani záznamy o činnosti (`logs/`).

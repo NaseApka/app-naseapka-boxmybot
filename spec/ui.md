@@ -95,7 +95,7 @@ Okno má začátečnický a pokročilý režim, výchozí je začátečnický. P
 
 ## Nastavení
 
-Na Macu a Ubuntu přibývá Odinstalovat BoxMyBot (`macos.md` §Odinstalace, `ubuntu.md`). Přibývá i přepínač režimu okna a oddíl Záloha nastavení se stavem, kódem (vytvořit, nový kód, „kód mohl uniknout“) a vypnutím (`features/backup/settings.md`).
+Na Macu a Ubuntu přibývá Odinstalovat BoxMyBot (`macos.md` §Odinstalace, `ubuntu.md`). Přibývá i přepínač režimu okna a oddíl Záloha nastavení se stavem, kódem (vytvořit, nový kód, „kód mohl uniknout“) a vypnutím (`features/backup/settings.md`) a oddíl Záznamy (`features/app/logging.md` §Uložení do souboru).
 
 K volbám šablony přibývá paměť pro Linux s vysvětlením, že se projeví po příštím spuštění Linuxu (`platform/R8`).
 
@@ -118,7 +118,7 @@ Tajemství mají vlastní text výše. Hranici odpovědnosti uvádí i návod k 
 
 ## Chyby (`ui/R4`)
 
-Každá chyba říká, co nefunguje, co to znamená a co udělat; technický detail je rozbalitelný. Při startu jádro ověří jen kořenový adresář. Chybí-li, nabídne Zkusit znovu a Vybrat jiný; projekty agentovi do té doby vracejí chybu.
+Každá chyba říká, co nefunguje, co to znamená a co udělat; technický detail je rozbalitelný. Při startu jádro ověří jen kořenový adresář. Chybí-li, nabídne Zkusit znovu a Vybrat jiný; projekty agentovi do té doby vracejí chybu. Pád části appky, opakované selhání a neodpovídající Linux ukazuje podle `features/app/logging.md` §Pád a nefunkční části, s tlačítkem Spustit diagnostiku (`logging/R5`).
 
 ## Akceptační kritéria
 

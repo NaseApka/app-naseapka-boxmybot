@@ -25,6 +25,7 @@ use crate::domains::{Permission, Protocol};
 use crate::file_tools::{self, FileContent, Lines, Listing, Truncation};
 use crate::git_changes::{self, Changes};
 use crate::linux::{Call, Captured, Command, Linux, NotReady, Project};
+use crate::logbook::{self, Actor, Component};
 use crate::output::{ANSWER_LIMIT, shorten};
 use crate::project_access::{self, InterruptedKind};
 use crate::project_fs::ProjectFs;
@@ -163,6 +164,57 @@ fn refused(reason: impl std::fmt::Display) -> Answer {
 
 /// Told with `home_recreated` (`projects/R17`, `mcp/R16`).
 const HOME_RECREATED_HINT: &str = "the home of this project in Linux was made again empty: installed packages, virtual environments and files outside ~/project are gone; set the environment up again";
+
+/// Name of an offered tool; an agent may ask for anything.
+fn tool_name(name: &str) -> &'static str {
+    static NAMES: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        let tools = Tools::tool_router().list_all();
+        tools
+            .into_iter()
+            .map(|t| &*Box::leak(t.name.into_owned().into_boxed_str()))
+            .collect()
+    });
+    names.iter().find(|n| **n == name).unwrap_or(&"unknown")
+}
+
+/// Code of a refused call for the records; the text itself never goes there.
+fn refusal_code(text: &str) -> &'static str {
+    const BEGINNINGS: [(&str, &str); 9] = [
+        ("user_stopped", "mcp/user_stopped"),
+        ("project_access_required", "mcp/invalid_project_token"),
+        ("unknown_server", "remote/unknown_server"),
+        ("unknown_host_key", "remote/unknown_host_key"),
+        ("the folder of project", "files/project_folder_missing"),
+        ("Linux cannot run", "linux/start_failed"),
+        ("Linux ended unexpectedly", "linux/emulator_ended"),
+        ("git push failed", "github/push_failed"),
+        ("GitHub", "github/failed"),
+    ];
+    const PARTS: [(&str, &str); 6] = [
+        ("outside the project folder", "files/path_outside_project"),
+        ("is protected: programs", "files/protected_file"),
+        ("leads outside of", "remote/path_outside_remote_dir"),
+        ("cannot read secrets", "app/secrets_unreadable"),
+        ("Chromium", "browser/failed"),
+        ("built-in browser", "browser/failed"),
+    ];
+    let begins = BEGINNINGS.iter().find(|(b, _)| text.starts_with(b));
+    let found = begins.or_else(|| PARTS.iter().find(|(p, _)| text.contains(p)));
+    found.map_or("mcp/refused", |(_, code)| code)
+}
+
+/// Refusals that are attempts to cross a boundary (`success-criteria/R2`).
+fn boundary(code: &str) -> Option<(Component, &'static str)> {
+    Some(match code {
+        "mcp/invalid_project_token" => (Component::Mcp, "invalid_project_token"),
+        "files/path_outside_project" => (Component::Files, "path_outside_project"),
+        "files/protected_file" => (Component::Files, "protected_file"),
+        "remote/path_outside_remote_dir" => (Component::Remote, "path_outside_remote_dir"),
+        "remote/unknown_server" => (Component::Remote, "server_of_another_project"),
+        _ => return None,
+    })
+}
 
 fn text(text: impl Into<String>) -> CallToolResult {
     CallToolResult::success(vec![ContentBlock::text(text)])
@@ -783,8 +835,20 @@ impl Tools {
         let saving = tokio::task::spawn_blocking(move || agents::seen(&shared.state, client));
         match saving.await {
             Ok(Ok(())) => {}
-            Ok(Err(e)) => eprintln!("mcp: cannot save the agent: {e}"),
-            Err(e) => eprintln!("mcp: {e}"),
+            Ok(Err(e)) => crate::logbook::warning(
+                crate::logbook::Component::Mcp,
+                "agent_not_saved",
+                "mcp/state_write",
+            )
+            .detail(&e)
+            .log(),
+            Err(e) => crate::logbook::warning(
+                crate::logbook::Component::Mcp,
+                "agent_not_saved",
+                "mcp/task_failed",
+            )
+            .detail(&e)
+            .log(),
         }
     }
 
@@ -796,7 +860,7 @@ impl Tools {
         };
         self.shared
             .activity
-            .connected(&self.connection, &client.name);
+            .connected(&self.connection, &client.name, &client.version);
         {
             let mut recorded = self.shared.recorded.lock().expect("recorded lock");
             recorded.retain(|_, at| at.elapsed() < RECORD_AGAIN);
@@ -806,6 +870,49 @@ impl Tools {
             recorded.insert(client.name.clone(), Instant::now());
         }
         self.record(&client).await;
+    }
+
+    /// The call of a tool for the records, without its parameters
+    /// (`logging/R1`, `logging/R2`).
+    async fn log_call(
+        &self,
+        tool: &'static str,
+        token: Option<String>,
+        started: Instant,
+        answer: &Result<CallToolResponse, ErrorData>,
+    ) {
+        let took = started.elapsed();
+        let refused = match answer {
+            Err(_) => Some("mcp/tool_failed"),
+            Ok(CallToolResponse::Complete(result)) if result.is_error == Some(true) => {
+                let text = result.content.first().and_then(|c| c.as_text());
+                Some(refusal_code(text.map_or("", |t| &t.text)))
+            }
+            Ok(_) => None,
+        };
+        let project = match token {
+            Some(token) => {
+                let state = self.shared.state.clone();
+                let find = move || {
+                    let state = State::load(&state).ok()?;
+                    state.project_of_token(&token).map(str::to_owned)
+                };
+                tokio::task::spawn_blocking(find).await.ok().flatten()
+            }
+            None => None,
+        };
+        if let Some((component, what)) = refused.and_then(boundary) {
+            logbook::rejected(component, what, Actor::Agent)
+                .project(project.as_deref())
+                .log();
+        }
+        logbook::event(Component::Mcp, "tool_called")
+            .project(project.as_deref())
+            .tag("tool", tool)
+            .took(took)
+            .result(refused.map_or(Ok(()), Err))
+            .single()
+            .log();
     }
 
     /// The project for work in Linux; gives it a Linux user on first use.
@@ -845,7 +952,10 @@ impl Tools {
             }
         };
         let folder = project.folder.clone();
+        let linux_work = self.shared.linux.work();
+        let attributed = linux_work.attribute(&folder, logbook::request_id());
         let result = work(call, project).await;
+        drop(attributed);
         let made = self
             .shared
             .linux
@@ -896,11 +1006,23 @@ impl Tools {
         match noted {
             Ok(Ok(recreated)) => recreated,
             Ok(Err(e)) => {
-                eprintln!("state.yaml: {e}");
+                crate::logbook::warning(
+                    crate::logbook::Component::Mcp,
+                    "use_not_saved",
+                    "mcp/state_write",
+                )
+                .detail(&e)
+                .log();
                 false
             }
             Err(e) => {
-                eprintln!("state.yaml: {e}");
+                crate::logbook::warning(
+                    crate::logbook::Component::Mcp,
+                    "use_not_saved",
+                    "mcp/task_failed",
+                )
+                .detail(&e)
+                .log();
                 false
             }
         }
@@ -935,10 +1057,28 @@ impl Tools {
             .start(folder, InterruptedKind::Transfer, target);
         let mut remote = self.shared.remote();
         remote.progress = job.progress.clone();
-        tokio::select! {
+        let started = Instant::now();
+        let result = tokio::select! {
             result = work(remote) => result,
             () = job.stopped() => Err(project_access::USER_STOPPED.to_owned()),
-        }
+        };
+        let (files, bytes) = job.progress.done();
+        let code = match &result {
+            Ok(_) => Ok(()),
+            Err(e) => match refusal_code(e) {
+                "mcp/refused" => Err("remote/transfer_failed"),
+                code => Err(code),
+            },
+        };
+        logbook::event(Component::Remote, "transfer_ended")
+            .project_at(&self.shared.state, folder)
+            .number("files", files)
+            .number("bytes", bytes)
+            .took(started.elapsed())
+            .result(code)
+            .single()
+            .log();
+        result
     }
 
     async fn run(&self, input: RunCommand, cancelled: impl Future<Output = ()>) -> Answer {
@@ -968,7 +1108,29 @@ impl Tools {
                     () = job.stopped() => {}
                 }
             };
-            let done = call.run(&project, &command, limit, ended).await?;
+            let done = call.run(&project, &command, limit, ended).await;
+            let record = logbook::event(Component::Command, "command_ended")
+                .project_at(&shared.state, &project.folder)
+                .program(&command.text)
+                .took(started.elapsed())
+                .single();
+            match &done {
+                Ok(done) => {
+                    let result = match (done.timed_out, done.out_of_memory) {
+                        (true, _) => Err("command/timed_out"),
+                        (_, true) => Err("linux/out_of_memory"),
+                        _ => Ok(()),
+                    };
+                    record
+                        .exit_code(done.exit_code)
+                        .number("stdout_bytes", done.stdout.total)
+                        .number("stderr_bytes", done.stderr.total)
+                        .result(result)
+                        .log();
+                }
+                Err(_) => record.result(Err("command/not_run")).log(),
+            }
+            let done = done?;
             if job.is_stopped() {
                 return Err(project_access::USER_STOPPED.to_owned());
             }
@@ -2445,8 +2607,11 @@ impl Tools {
             crate::backup::first_push(&git, &remote).await?;
             let (state, folder) = (shared.state.clone(), project.folder.clone());
             let at = crate::project_access::now();
-            blocking_value(move || crate::backup::pushed(&state, &folder, at).map(|_| json!(null)))
-                .await?;
+            blocking_value(move || {
+                crate::decisions::project_backup(&state, &folder, true, Actor::Agent);
+                crate::backup::pushed(&state, &folder, at).map(|_| json!(null))
+            })
+            .await?;
             Ok(text("enabled"))
         })
         .await
@@ -2744,17 +2909,28 @@ impl ServerHandler for Tools {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         self.record_from_request(&context).await;
+        let tool = tool_name(&request.name);
+        let token = request.arguments.as_ref().and_then(|a| a.get("token"));
+        let token = token.and_then(|t| t.as_str()).map(str::to_owned);
         let call = ToolCallContext::new(self, request, context);
-        crate::mcp::guard(Self::tool_router().call(call)).await
+        logbook::request(async {
+            let started = Instant::now();
+            let answer = crate::mcp::guard(Self::tool_router().call(call)).await;
+            self.log_call(tool, token, started, &answer).await;
+            answer
+        })
+        .await
     }
 
     async fn on_initialized(&self, context: NotificationContext<RoleServer>) {
         let Some(info) = context.peer.peer_info() else {
             return;
         };
-        self.shared
-            .activity
-            .connected(&self.connection, &info.client_info.name);
+        self.shared.activity.connected(
+            &self.connection,
+            &info.client_info.name,
+            &info.client_info.version,
+        );
         self.record(&info.client_info).await;
     }
 
@@ -2899,6 +3075,38 @@ mod tests {
             api: grant("api"),
         };
         (dir, tools, tokens)
+    }
+
+    #[test]
+    fn refusals_have_codes_for_the_records() {
+        use crate::project_fs::FsError;
+        let server = crate::remote::tests::server(crate::remote::Access::Read);
+        for (text, code) in [
+            (project_access::USER_STOPPED.to_owned(), "mcp/user_stopped"),
+            (
+                project_access::ACCESS_REQUIRED.to_owned(),
+                "mcp/invalid_project_token",
+            ),
+            (FsError::Outside.to_string(), "files/path_outside_project"),
+            (
+                in_project("/etc/passwd", None).unwrap_err(),
+                "files/path_outside_project",
+            ),
+            (
+                FsError::Protected(".mcp.json".into()).to_string(),
+                "files/protected_file",
+            ),
+            (
+                crate::remote::remote_path(&server, "../x").unwrap_err(),
+                "remote/path_outside_remote_dir",
+            ),
+            (crate::backup::NOT_CONNECTED.to_owned(), "github/failed"),
+            ("anything else".to_owned(), "mcp/refused"),
+        ] {
+            assert_eq!(refusal_code(&text), code, "{text}");
+        }
+        assert_eq!(tool_name("read_file"), "read_file");
+        assert_eq!(tool_name("tajemství"), "unknown");
     }
 
     #[tokio::test]

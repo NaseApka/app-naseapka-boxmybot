@@ -6,7 +6,7 @@ Appka zapíná volitelné schopnosti šablony: instalátor pro Windows, ikonu s 
 
 ## Jméno (`constraints/R7`)
 
-V textech pro uživatele je `BoxMyBot`, id appky a všechny názvy souborů, balíčků, příkazů a identifikátorů používají `boxmybot`. Dřívější jméno se nepoužívá nikde, ani v názvu repozitáře na GitHubu a v adresách z něj. Oficiální doména appky je `boxmybot.com`; instalace a aktualizace ji nepoužívají (§Veřejná adresa).
+V textech pro uživatele je `BoxMyBot`, id appky a všechny názvy souborů, balíčků, příkazů a identifikátorů používají `boxmybot`. Dřívější jméno se nepoužívá nikde, ani v názvu repozitáře na GitHubu a v adresách z něj. Oficiální doména appky je `boxmybot.com`; je na ní web (`website.md`), instalace a aktualizace ji nepoužívají (§Veřejná adresa).
 
 Vydaná verze pod dřívějším jménem neexistuje, proto se data, propojení ani zálohy zkušebních instalací nepřevádějí a appka je nehledá. Zkoušející starou appku odinstaluje a propojení v agentovi odebere sám.
 
@@ -36,7 +36,7 @@ Hodnoty jsou v `[package.metadata.install]` v `Cargo.toml`, odkud je šablona do
 | Linux | x86-64; ověřeně jen Ubuntu 26.04 LTS, jinde jen upozornění, instalace pokračuje (`platform/R1`, `platform/R11`) | skript (`linux_verified_os = "ubuntu 26.04"`, `linux_min_os` prázdné), `ubuntu.md` |
 | všude | 8 GB paměti (`min_memory_mb` 7000, část počítačů s 8 GB hlásí méně), 4 logické procesory (`min_cpus` 4) | skript i instalátor |
 
-Ve Windows skript stáhne instalátor pro svůj procesor a spustí ho v tichém režimu; instalátor ověří požadavky znovu. Instalátor jde spustit i ručně; okno se po úspěchu samo zavře a appka se spustí (šablona §Instalátor pro Windows). Počítají se logické procesory, takže dvoujádrový procesor se čtyřmi vlákny se neohlásí (známý limit, `doc/operations.md`).
+Ve Windows skript stáhne instalátor pro svůj procesor, spustí ho v tichém režimu a počká jen na něj, ne na ukončení appky; instalátor ověří požadavky znovu. Instalátor jde spustit i ručně; okno se po úspěchu samo zavře a appka se spustí (šablona §Instalátor pro Windows). Počítají se logické procesory, takže dvoujádrový procesor se čtyřmi vlákny se neohlásí (známý limit, `doc/operations.md`).
 
 ## Balíček
 
@@ -93,6 +93,7 @@ Ve Windows odinstalátor šablony, na Macu a Ubuntu tlačítko v nastavení (`ma
 
 - smaže všechny položky appky v úložišti pověření: připojení GitHubu, tajemství projektů a ostatní hesla. Hledá je podle společné předpony názvu, ne podle `state.yaml`, aby nezbyly ani při poškozeném stavu;
 - ukončí procesy spuštěné přesně z kopie spojky pro Codex (i z přejmenované staré) a kopii smaže;
+- smaže záznamy o činnosti, celou složku `logs/` a nepřevzatý záznam o selhání instalace `install-failure.txt` v cache (`features/app/logging.md`, `logging/R1`), jako poslední a po konci všech procesů appky, aby nevznikly znovu;
 - smaže izolaci emulátoru (ve Windows profil AppContaineru);
 - v `state.yaml`, pokud zůstává, vymaže `github_account` a `autostart_initialized` (nová instalace tak spouštění po přihlášení zase zapne). Poškozený nebo chybějící soubor úklidu nebrání.
 
@@ -126,7 +127,7 @@ Soubory konceptu se nemění. Má-li se změnit obsah, koncept se smaže, vydá 
 
 ## Návod ke stažení
 
-Obsah: instalační příkaz pro každý systém a jak otevřít terminál, k čemu appka je, požadavky na počítač a jak je zjistit, postup při varování a blokaci a příkaz na ověření původu balíčku (§Podpis a potvrzení původu), obecný text pro AI k antiviru včetně ověření otisku (§Antivirus), na Linuxu, že se appka ověřuje jen na Ubuntu 26.04 LTS a uživatel má dát NašíApce vědět, když ji chce provozovat na jiném systému nebo chce pomoct s jejím ověřením (`platform/R1`), upozornění, že Windows 10 se podporují jen se zapnutými rozšířenými bezpečnostními aktualizacemi (ESU) a nejdéle do 12. 10. 2027, s odkazem na postup Microsoftu (`platform/R1`), dávat do projektu kopie, ne jediné originály, a ukládat práci do verzí (`projects/R18`), hranice odpovědnosti (`constraints/R4`). Je v `README.md` veřejného repozitáře appky, na který odkazuje i stránka vydání (§Veřejná adresa).
+Obsah: instalační příkaz pro každý systém a jak otevřít terminál, k čemu appka je, požadavky na počítač a jak je zjistit, postup při varování a blokaci a příkaz na ověření původu balíčku (§Podpis a potvrzení původu), obecný text pro AI k antiviru včetně ověření otisku (§Antivirus), na Linuxu, že se appka ověřuje jen na Ubuntu 26.04 LTS a uživatel má dát NašíApce vědět, když ji chce provozovat na jiném systému nebo chce pomoct s jejím ověřením (`platform/R1`), upozornění, že Windows 10 se podporují jen se zapnutými rozšířenými bezpečnostními aktualizacemi (ESU) a nejdéle do 12. 10. 2027, s odkazem na postup Microsoftu (`platform/R1`), dávat do projektu kopie, ne jediné originály, a ukládat práci do verzí (`projects/R18`), hranice odpovědnosti (`constraints/R4`). Je v `README.md` veřejného repozitáře appky, na který odkazuje i stránka vydání (§Veřejná adresa). Kotvy a odkazy na začátku určuje `website.md`.
 
 ## Ruční kontrola před vydáním (`platform/R9`, `constraints/R6`, `success-criteria/R6`)
 
@@ -138,9 +139,9 @@ Na čisté instalaci každého podporovaného systému pod běžným uživatelem
 2. Příkaz na počítači, který nesplňuje požadavky, je vyjmenuje před stažením appky (`platform/R11`). Na Linuxu jiném než Ubuntu 26.04 jen vypíše upozornění a bez dotazu instaluje dál, i bez terminálu.
 3. Skript ani aktualizace nespustí balíček s chybným podpisem popisu, jiným součtem nebo velikostí; ověřuje automatický test (`platform/R14`).
 4. Po instalaci nové verze přes starou nastavení, výjimky, propojení, domovy, tajemství, volba z úvodní obrazovky a režim okna zůstanou (`platform/R5`). Po vydání nové verze stačí uživateli jedno potvrzení (`platform/R4`).
-5. Na počítači s 8 GB a 4 jádry platí limity paměti (`platform/R8`).
+5. Na počítači s 8 GB a 4 jádry platí limity paměti z `runtime.md` §Co ověřit prototypem jako první, bod 4: v klidu, při běžné práci, při příkazu, který vyčerpá paměť Linuxu, a při snímku stránky (`platform/R8`).
 6. Aktualizace i odinstalace projdou při běžícím Linuxu a připojeném agentovi (`platform/R4`).
-7. Po odinstalaci, s volbou i bez ní, není v úložišti pověření žádná položka appky, neběží žádný její proces včetně spojky pro Codex a neexistuje její spouštění po přihlášení (`platform/R13`).
+7. Po odinstalaci, s volbou i bez ní, není v úložišti pověření žádná položka appky, neběží žádný její proces včetně spojky pro Codex a neexistuje její spouštění po přihlášení ani složka záznamů (`platform/R13`).
 8. Odinstalace bez smazání dat a nová instalace zachovají nastavení a domovy; se smazáním dat nezůstane nic v adresářích appky. Složky projektů jsou v obou případech beze změny (`platform/R13`).
 9. Smazaný soubor emulátoru vede k hlášce s textem pro AI, ne k obecné chybě (`platform/R10`).
 10. Vydání, kde chybí některý ze tří souborů se zdroji, zdroj některé položky z `THIRD_PARTY.md` nebo má soubor 2 GiB a víc, neprojde; ověřuje automatický test nad skriptem vydání (`platform/R6`).

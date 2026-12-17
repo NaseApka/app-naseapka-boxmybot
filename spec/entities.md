@@ -54,6 +54,8 @@ Zápis YAML je atomický (dočasný soubor a přejmenování). Žádná data app
 | šablona projektu | `ProjectTemplate` | přidaný zip se soubory a nastavením nového projektu (`templates/R2`) |
 | úvodní prompt | `template_prompt` | text šablony pro agenta (`templates/R7`) |
 | úvodní obrazovka | `onboarding` | volba samostatného účtu před prvním použitím (`ui/R11`) |
+| záznam o činnosti | `LogRecord` | provozní nebo bezpečnostní záznam (`logging/R1`, `logging/R4`) |
+| číslo požadavku | `request_id` | spojuje záznamy jednoho volání agenta (`logging/R1`) |
 | režim okna | `ui_mode` | začátečnický nebo pokročilý (`ui/R12`) |
 
 ## Settings (`settings.yaml`)
@@ -148,6 +150,6 @@ Jen v paměti jádra, neukládá se (`ui/R13`). Klíč `project_id`; `agents` (s
 | Vypnutí zálohy (`github/R9`) | beze změny | beze změny | beze změny | vazba zálohy se vypne | beze změny | beze změny |
 | Odpojení účtu GitHub (`github/R2`) | beze změny | beze změny | beze změny | beze změny, odesílání selže | beze změny | beze změny |
 
-Povolení projektů (`ProjectGrant`) sledují data projektu v appce: smazání projektu i smazání dat chybějícího projektu je zruší, připojení k jiné složce je přenese, nový název po přejmenování je nový projekt bez povolení. Odpojení a vypršení povolení popisuje `features/mcp/project-access.md`.
+Povolení projektů (`ProjectGrant`) sledují data projektu v appce: smazání projektu i smazání dat chybějícího projektu je zruší, připojení k jiné složce je přenese, nový název po přejmenování je nový projekt bez povolení. Záznamy o činnosti (`LogRecord`) se smazáním projektu nemění (`features/app/logging.md` §Smazání). Odpojení a vypršení povolení popisuje `features/mcp/project-access.md`.
 
 Dokud je linuxový uživatel v `pending_home_removals`, jeho jméno nový projekt nedostane.

@@ -120,7 +120,8 @@ pub fn forget_initialized(state_path: &Path) -> Result<(), String> {
     let mut state = match State::load(state_path) {
         Ok(state) => state,
         Err(e) => {
-            eprintln!("state skipped by the clean-up: {e}");
+            // The clean-up keeps no records (spec features/app/logging.md).
+            let _ = e;
             return Ok(());
         }
     };

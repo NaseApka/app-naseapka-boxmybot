@@ -1,5 +1,5 @@
 # GitHub About of the repo; kept by the content editor (app-content-editor),
 # applied by a human with `gh repo edit`.
 description: "A unified environment for people who want to work with AI but are not programmers or administrators. Chatbots run potentially dangerous operations separately from your computer and data."
-homepage: ""
+homepage: "https://boxmybot.com"
 topics: [ai, chatbot, sandbox, mcp, claude, chatgpt, windows, macos, linux, rust]

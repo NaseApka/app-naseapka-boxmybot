@@ -21,19 +21,11 @@ fn read(name: &str) -> String {
     std::fs::read_to_string(folder().join(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
-/// Anchors of the headings, as GitHub makes them.
+/// Own anchors before the headings (spec features/app/website.md).
 fn anchors(text: &str) -> BTreeSet<String> {
     text.lines()
-        .filter(|line| line.starts_with('#'))
-        .map(|line| {
-            line.trim_start_matches('#')
-                .trim()
-                .to_lowercase()
-                .chars()
-                .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
-                .map(|c| if c == ' ' { '-' } else { c })
-                .collect()
-        })
+        .filter_map(|line| line.strip_prefix("<a id=\"")?.strip_suffix("\"></a>"))
+        .map(str::to_owned)
         .collect()
 }
 

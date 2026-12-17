@@ -8,6 +8,8 @@ Appka nabízí jen **nástroje** (tools). Další dva druhy nabídky, které MCP
 nemá: žádné **resources** (zdroje) ani **prompts** (připravené pokyny). Při
 připojení navíc agentovi pošle pravidla práce, která shrnují tento dokument.
 
+<a id="common-rules"></a>
+
 ## Společná pravidla
 
 **Žádost o projekt a token.** Agent pracuje jen v projektech, které mu
@@ -74,6 +76,8 @@ provede po sobě.
 **Tvar odpovědi.** Odpověď je jeden nebo víc textů. Příklady níže je ukazují
 pod sebou. Chyba je odpověď s příznakem `isError` a anglickým vysvětlením.
 
+<a id="common-errors"></a>
+
 ## Společné chyby
 
 | Chyba | Příčina a další krok |
@@ -101,6 +105,8 @@ pod sebou. Chyba je odpověď s příznakem `isError` a anglickým vysvětlením
 Když soubor neexistuje nebo k němu není přístup, agent dostane zprávu systému,
 například `No such file or directory (os error 2)`. Ve Windows má jiné znění.
 
+<a id="list-projects"></a>
+
 ## list_projects
 
 Vypíše názvy všech projektů a u každého, jestli k němu má agent povolení.
@@ -115,6 +121,8 @@ projekt, větu s radou požádat o nový.
 **Omezení:** projekt je jen složka přímo ve složce pro projekty. Soubory
 a odkazy na jiné složky se nevypíšou. Bez povolení agent o projektech nezjistí
 nic víc než názvy.
+
+<a id="request-project"></a>
 
 ## request_project
 
@@ -147,6 +155,8 @@ dostane soubory a licenci šablony, git a první uložený stav; nastavení ze
 appka další žádost o tentýž projekt od téhož agenta 10 minut odmítá bez
 dotazu. Na velikosti písmen v názvu nezáleží.
 
+<a id="list-directory"></a>
+
 ## list_directory
 
 Vypíše obsah jedné složky.
@@ -164,6 +174,8 @@ Za nimi počet položek `{"total": …}`.
 
 **Omezení:** nevypisuje obsah podsložek. Od 20 000 znaků se výpis zkrátí
 a agent má použít `find_files`.
+
+<a id="read-file"></a>
 
 ## read_file
 
@@ -189,6 +201,8 @@ jako obrázek. U ostatních souborů jen druh a velikost, například
 Delší text se zkrátí po celých řádcích. Z `~/tmp` se čte nejvýš prvních 20 MB
 souboru.
 
+<a id="write-file"></a>
+
 ## write_file
 
 Vytvoří soubor, nebo nahradí celý jeho obsah. Chybějící složky založí.
@@ -207,6 +221,8 @@ jiným programem.
 **Omezení:** dosavadní obsah se přepíše a appka ho nezálohuje. Zapisuje jen text
 a jen do projektu, ne do `~/tmp`. Soubor se vymění najednou, takže nezůstane
 napůl zapsaný.
+
+<a id="edit-file"></a>
 
 ## edit_file
 
@@ -229,6 +245,8 @@ chybě zůstane soubor beze změny.
 **Omezení:** jen textové soubory v UTF-8. Konce řádků z Windows zůstanou
 zachované.
 
+<a id="search-text"></a>
+
 ## search_text
 
 Najde text v souborech projektu.
@@ -250,6 +268,8 @@ zadání. Dále společné.
 soubory, které nejdou přečíst, a odkazy. Z dlouhého řádku vrátí prvních
 500 znaků.
 
+<a id="find-files"></a>
+
 ## find_files
 
 Najde soubory podle masky cesty.
@@ -266,6 +286,8 @@ Najde soubory podle masky cesty.
 **Chyby:** `invalid file pattern: …` — opravit masku. Dále společné.
 
 **Omezení:** hledá soubory, ne složky. Odkazy neprochází.
+
+<a id="run-command"></a>
 
 ## run_command
 
@@ -304,6 +326,8 @@ a o Linuxu.
   v `~/tmp/output/`, cestu uvádí odpověď,
 - příkaz může soubory projektu měnit i mazat.
 
+<a id="start-background-command"></a>
+
 ## start_background_command
 
 Spustí příkaz, který běží dál, i když agent dělá něco jiného.
@@ -321,6 +345,8 @@ pozná až z jeho výstupu.
 **Omezení:** běží, dokud neskončí, agent ho nezastaví, nebo se nevypne Linux,
 například ukončením appky. Bez internetu. Web takto spuštěný uvidíte ve svém
 prohlížeči až po `publish_server`.
+
+<a id="read-background-output"></a>
 
 ## read_background_output
 
@@ -344,6 +370,8 @@ mezitím vypnul, příkaz spustit znovu.
 má `"older_part_lost": true`. U projektu si pamatuje nejvýš 20 skončených
 příkazů, po vypnutí Linuxu žádný.
 
+<a id="stop-background-command"></a>
+
 ## stop_background_command
 
 Zastaví příkaz na pozadí a všechno, co spustil.
@@ -358,6 +386,8 @@ Zastaví příkaz na pozadí a všechno, co spustil.
 **Chyby:** stejné jako `read_background_output`.
 
 **Omezení:** zastaví jen příkaz téhož projektu.
+
+<a id="request-domain"></a>
 
 ## request_domain
 
@@ -384,6 +414,8 @@ Patří-li adresa do sady (GitHub, npm), nabídne i povolení celé sady. Povole
 platí pro projekt trvale, dokud ho neodeberete. Restart appky čekající žádost
 zruší. Adresu do místní sítě takto povolit nejde.
 
+<a id="list-blocked-connections"></a>
+
 ## list_blocked_connections
 
 Vypíše spojení projektu, která appka za posledních 24 hodin zablokovala.
@@ -403,6 +435,8 @@ tří žádost nepomůže.
 
 **Omezení:** zablokované spojení se nikdy na nic neptá; o povolení musí agent
 požádat sám přes `request_domain`.
+
+<a id="publish-server"></a>
 
 ## publish_server
 
@@ -429,6 +463,8 @@ a aktualizaci appky; další souběžný server projektu dostane další číslo
 Zpřístupnění skončí, když server přestane poslouchat nebo se Linux vypne; pak
 ho agent zpřístupní znovu a adresa bude stejná. Appka nikdy sama neotevře
 prohlížeč.
+
+<a id="take-screenshot"></a>
 
 ## take_screenshot
 
@@ -458,6 +494,8 @@ chyby o projektu a o Linuxu. Neběží-li server, odpověď má `navigation_erro
 místní soubory ani stahování nejdou. Pro každé volání se spustí nový prohlížeč
 s prázdným profilem a po výsledku skončí. Současná volání čekají na sebe.
 
+<a id="get-page-status"></a>
+
 ## get_page_status
 
 Otevře stránku serveru projektu v prohlížeči bez okna a popíše, co se na ní
@@ -480,6 +518,8 @@ a odmítnuté Promise se zdrojem a řádkem, neúspěšné požadavky
 
 **Omezení:** stejná jako u `take_screenshot`.
 
+<a id="init-git"></a>
+
 ## init_git
 
 Založí v projektu git, aby šly ukládat verze souborů.
@@ -497,6 +537,8 @@ nezmění.
 `git commit`. Vytvoří větev `main` a soubor `.gitignore`, pokud chybí. Ten
 z verzí vynechá hesla, klíče, stažené balíčky a dočasné soubory. Příkaz
 `git init` v projektu selže, proto je tu tento nástroj.
+
+<a id="enable-backup"></a>
 
 ## enable_backup
 
@@ -519,6 +561,8 @@ a výchozím `.gitignore`, uloží první stav a odešle ho. Každý další `gi
 projektu jde do zálohy; přepsání historie, smazání větve a změna značky se
 odmítnou. Token k GitHubu v Linuxu nikdy není.
 
+<a id="get-environment"></a>
+
 ## get_environment
 
 Popíše prostředí projektu. Na start Linuxu nečeká.
@@ -540,6 +584,8 @@ stav zálohy; `home_recreated`, když byl domov vytvořen znovu prázdný.
 **Omezení:** stav zálohy (`backup`) uvádí, zda je zapnutá, repozitář,
 vzdálený repozitář v gitu, čas posledního odeslání a zda ji vypnul uživatel.
 
+<a id="install-package"></a>
+
 ## install_package
 
 Nainstaluje systémový balíček Alpine Linuxu (například `ffmpeg`)
@@ -559,6 +605,8 @@ z oficiálního repozitáře. Balíček je společný všem projektům.
 **Omezení:** po aktualizaci Linuxu se doinstalované balíčky při jeho startu
 nainstalují znovu na pozadí; co se nepovede, zkusí se při dalším startu.
 
+<a id="get-git-status"></a>
+
 ## get_git_status
 
 Řekne, v jakém stavu jsou změny a verze projektu.
@@ -572,6 +620,8 @@ nainstalují znovu na pozadí; co se nepovede, zkusí se při dalším startu.
 **Chyby:** projekt bez gitu odmítne s radou zavolat `init_git`; rozpracované sloučení nebo odpojený `HEAD` odmítne s popisem, jak je dokončit. Dále společné chyby o projektu a o Linuxu.
 
 **Omezení:** jen čte; potřebuje Linux; datum v názvu změny je podle času Linuxu (UTC). Na GitHub se nic neodesílá samo; se zapnutou zálohou odešle stavy agent příkazem `git push`.
+
+<a id="start-change"></a>
 
 ## start_change
 
@@ -587,6 +637,8 @@ Založí změnu (větev `change/<datum>-<název>`) a přepne do ní. Rozdělanou
 **Chyby:** projekt bez gitu odmítne s radou zavolat `init_git`; rozpracované sloučení nebo odpojený `HEAD` odmítne s popisem, jak je dokončit. Dále společné chyby o projektu a o Linuxu.
 
 **Omezení:** potřebuje Linux; datum v názvu změny je podle času Linuxu (UTC). Na GitHub se nic neodesílá samo; se zapnutou zálohou odešle stavy agent příkazem `git push`.
+
+<a id="save-state"></a>
 
 ## save_state
 
@@ -604,6 +656,8 @@ Uloží stav rozdělané změny (všechny úpravy) se srozumitelným popisem.
 
 **Omezení:** potřebuje Linux; datum v názvu změny je podle času Linuxu (UTC). Na GitHub se nic neodesílá samo; se zapnutou zálohou odešle stavy agent příkazem `git push`.
 
+<a id="show-diff"></a>
+
 ## show_diff
 
 Ukáže rozdíly proti hlavní větvi, nebo proti zadanému uloženému stavu či verzi. Neuložené úpravy jsou zvlášť.
@@ -620,6 +674,8 @@ Ukáže rozdíly proti hlavní větvi, nebo proti zadanému uloženému stavu č
 
 **Omezení:** dlouhý obsah se zkrátí podle délky odpovědi; potřebuje Linux; datum v názvu změny je podle času Linuxu (UTC). Na GitHub se nic neodesílá samo; se zapnutou zálohou odešle stavy agent příkazem `git push`.
 
+<a id="postpone-change"></a>
+
 ## postpone_change
 
 Uloží rozdělanou změnu a přepne do hlavní větve.
@@ -633,6 +689,8 @@ Uloží rozdělanou změnu a přepne do hlavní větve.
 **Chyby:** bez rozdělané změny chyba; projekt bez gitu odmítne s radou zavolat `init_git`; rozpracované sloučení nebo odpojený `HEAD` odmítne s popisem, jak je dokončit. Dále společné chyby o projektu a o Linuxu.
 
 **Omezení:** potřebuje Linux; datum v názvu změny je podle času Linuxu (UTC). Na GitHub se nic neodesílá samo; se zapnutou zálohou odešle stavy agent příkazem `git push`.
+
+<a id="resume-change"></a>
 
 ## resume_change
 
@@ -649,6 +707,8 @@ Uloží a odloží rozdělanou změnu a přepne do zvolené odložené.
 
 **Omezení:** potřebuje Linux; datum v názvu změny je podle času Linuxu (UTC). Na GitHub se nic neodesílá samo; se zapnutou zálohou odešle stavy agent příkazem `git push`.
 
+<a id="accept-change"></a>
+
 ## accept_change
 
 Uloží rozdělanou změnu a přijme ji do hlavní větve (sloučení se zprávou `Accept change: <název>`).
@@ -662,6 +722,8 @@ Uloží rozdělanou změnu a přijme ji do hlavní větve (sloučení se zprávo
 **Chyby:** bez rozdělané změny chyba; projekt bez gitu odmítne s radou zavolat `init_git`; rozpracované sloučení nebo odpojený `HEAD` odmítne s popisem, jak je dokončit. Dále společné chyby o projektu a o Linuxu.
 
 **Omezení:** potřebuje Linux; datum v názvu změny je podle času Linuxu (UTC). Na GitHub se nic neodesílá samo; se zapnutou zálohou odešle stavy agent příkazem `git push`.
+
+<a id="discard-change"></a>
 
 ## discard_change
 
@@ -678,6 +740,8 @@ Zahodí změnu. Její uložené stavy zůstanou v historii ve větvi `discarded/
 
 **Omezení:** potřebuje Linux; datum v názvu změny je podle času Linuxu (UTC). Na GitHub se nic neodesílá samo; se zapnutou zálohou odešle stavy agent příkazem `git push`.
 
+<a id="restore-state"></a>
+
 ## restore_state
 
 Vrátí soubory projektu k uloženému stavu, hlavní větvi nebo verzi jako nový uložený stav; historie se nepřepisuje, návrat jde vzít zpět.
@@ -693,6 +757,8 @@ Vrátí soubory projektu k uloženému stavu, hlavní větvi nebo verzi jako nov
 
 **Omezení:** soubory vynechané v `.gitignore` ani chráněné soubory se nemění; potřebuje Linux; datum v názvu změny je podle času Linuxu (UTC). Na GitHub se nic neodesílá samo; se zapnutou zálohou odešle stavy agent příkazem `git push`.
 
+<a id="create-version"></a>
+
 ## create_version
 
 Vydá verzi: značku `v<N>` na posledním stavu hlavní větve. Agent ji volá jen na pokyn uživatele.
@@ -706,6 +772,8 @@ Vydá verzi: značku `v<N>` na posledním stavu hlavní větve. Agent ji volá j
 **Chyby:** projekt bez gitu odmítne s radou zavolat `init_git`; rozpracované sloučení nebo odpojený `HEAD` odmítne s popisem, jak je dokončit. Dále společné chyby o projektu a o Linuxu.
 
 **Omezení:** potřebuje Linux; datum v názvu změny je podle času Linuxu (UTC). Na GitHub se nic neodesílá samo; se zapnutou zálohou odešle stavy agent příkazem `git push`.
+
+<a id="remote-list"></a>
 
 ## remote_list
 
@@ -724,6 +792,8 @@ Vypíše soubory na vzdáleném serveru projektu.
 
 **Omezení:** přenos dělá appka mimo Linux přímo ze sítě počítače; pravidla povolených adres Linuxu se na něj nevztahují, rozsah určuje jen nastavený server. Heslo ani klíč agent nikdy nedostane.
 
+<a id="remote-download"></a>
+
 ## remote_download
 
 Stáhne soubor ze vzdáleného serveru do složky projektu.
@@ -741,6 +811,8 @@ Stáhne soubor ze vzdáleného serveru do složky projektu.
 
 **Omezení:** chráněné soubory projektu zapsat nejde; přenos dělá appka mimo Linux přímo ze sítě počítače; pravidla povolených adres Linuxu se na něj nevztahují, rozsah určuje jen nastavený server. Heslo ani klíč agent nikdy nedostane.
 
+<a id="remote-upload"></a>
+
 ## remote_upload
 
 Nahraje soubor projektu na vzdálený server; existující soubor přepíše.
@@ -757,6 +829,8 @@ Nahraje soubor projektu na vzdálený server; existující soubor přepíše.
 **Chyby:** `unknown_server`, když projekt server toho názvu nemá (server jiného projektu nejde použít); server čekající na potvrzení uživatelem; `unknown_host_key` s otiskem, který potvrdí jen uživatel v okně; nedostupný server, odmítnuté přihlášení, neplatný certifikát FTPS; cesta mimo složku serveru nebo projektu; nedostatečné oprávnění serveru. Dále společné chyby o projektu.
 
 **Omezení:** jen se serverem s oprávněním číst a nahrávat; soubor se nahraje pod dočasným názvem a přejmenuje až celý; přenos dělá appka mimo Linux přímo ze sítě počítače; pravidla povolených adres Linuxu se na něj nevztahují, rozsah určuje jen nastavený server. Heslo ani klíč agent nikdy nedostane.
+
+<a id="remote-sync"></a>
 
 ## remote_sync
 
@@ -778,6 +852,8 @@ Srovná složku na serveru se složkou projektu: nahraje jen změněné soubory 
 
 **Omezení:** soubory, které na server nenahrála appka, nesmaže nikdy; mazání jen se serverem, kde ho uživatel povolil; přerušené srovnání dokončí další volání; `local_dir` a `version` najednou jsou chyba; u `version` rozhoduje při stejné velikosti souboru jeho obsah; přenos dělá appka mimo Linux přímo ze sítě počítače; pravidla povolených adres Linuxu se na něj nevztahují, rozsah určuje jen nastavený server. Heslo ani klíč agent nikdy nedostane.
 
+<a id="remote-delete"></a>
+
 ## remote_delete
 
 Smaže soubor na vzdáleném serveru.
@@ -793,6 +869,8 @@ Smaže soubor na vzdáleném serveru.
 **Chyby:** `unknown_server`, když projekt server toho názvu nemá (server jiného projektu nejde použít); server čekající na potvrzení uživatelem; `unknown_host_key` s otiskem, který potvrdí jen uživatel v okně; nedostupný server, odmítnuté přihlášení, neplatný certifikát FTPS; cesta mimo složku serveru nebo projektu; nedostatečné oprávnění serveru. Dále společné chyby o projektu.
 
 **Omezení:** jen se serverem, kde uživatel povolil mazání; přenos dělá appka mimo Linux přímo ze sítě počítače; pravidla povolených adres Linuxu se na něj nevztahují, rozsah určuje jen nastavený server. Heslo ani klíč agent nikdy nedostane.
+
+<a id="propose-remote-server"></a>
 
 ## propose_remote_server
 
@@ -816,6 +894,8 @@ Navrhne vzdálený server projektu bez hesla. Uživatel v okně doplní heslo ne
 
 **Omezení:** nové navržení serveru stejného názvu ho změní a vyžaduje nové potvrzení.
 
+<a id="list-templates"></a>
+
 ## list_templates
 
 Vypíše šablony projektů, které uživatel přidal v okně.
@@ -830,6 +910,8 @@ Vypíše šablony projektů, které uživatel přidal v okně.
 
 **Omezení:** šablonu přidává jen uživatel v okně; agent ji přidat ani
 souhlasit s její licencí nemůže.
+
+<a id="get-template-prompt"></a>
 
 ## get_template_prompt
 
@@ -849,10 +931,14 @@ nepřidává.
 
 **Omezení:** prompt jen radí.
 
+<a id="typical-tasks"></a>
+
 ## Typické úlohy
 
 Příklady jsou ze skutečného běhu appky s projektem `web`. U volání je název
 nástroje a parametry, pod ním odpověď.
+
+<a id="task-environment"></a>
 
 ### Zjištění prostředí
 
@@ -882,6 +968,8 @@ git version 2.56.1
 
 Při prvním příkazu odpověď přijde až po startu Linuxu, obvykle za 10 až 25 sekund.
 
+<a id="task-edit-file"></a>
+
 ### Čtení a úprava souboru
 
 ```text
@@ -908,6 +996,8 @@ Když úsek v souboru není, nic se nezmění a agent dostane chybu:
 old_text was not found, the file is unchanged; read the file and copy the exact text
 ```
 
+<a id="task-python"></a>
+
 ### Skript v Pythonu
 
 V projektu je tabulka `ceny.csv`. Agent zapíše skript a spustí ho:
@@ -933,6 +1023,8 @@ Balíček pro Python se stáhne bez ptaní, adresy PyPI jsou ve výchozím sezna
 run_command {"token": "bmb_…", "command": "uv venv ~/venv && uv pip install --python ~/venv requests"}
 ```
 
+<a id="task-internet"></a>
+
 ### Žádost o přístup k internetu
 
 Příkaz, který potřebuje nepovolenou adresu, skončí chybou a odpověď
@@ -940,6 +1032,8 @@ Příkaz, který potřebuje nepovolenou adresu, skončí chybou a odpověď
 Agent pak zavolá `request_domain` s důvodem. V okně appky se nahoře objeví
 žádost s tlačítky Povolit a Zamítnout a přijde systémové upozornění. Po
 povolení agent příkaz zopakuje.
+
+<a id="task-web-server"></a>
 
 ### Webový server na pozadí
 
@@ -977,6 +1071,8 @@ Stopped.
 
 Jak stránka vypadá, zjistí agent nástrojem `take_screenshot`, chyby na ní
 nástrojem `get_page_status`.
+
+<a id="task-save-version"></a>
 
 ### Uložení verze
 

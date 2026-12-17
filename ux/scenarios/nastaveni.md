@@ -17,3 +17,9 @@ Pokrývá: constraints/R2
 1. Otevřu O aplikaci.
 
 Očekávám: verze, licence GPL, dialog v okně.
+
+## S4 Paměť pro Linux podle počítače
+Pokrývá: platform/R8, changelog „Paměť pro Linux podle počítače“
+1. V Nastavení se podívám na nabízené velikosti paměti.
+
+Očekávám: žádná volba nepřesahuje polovinu paměti počítače.

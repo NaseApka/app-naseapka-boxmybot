@@ -533,6 +533,17 @@ pub enum Reason {
 }
 
 impl Reason {
+    /// For the records (`logging/R1`).
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::NotAllowed => "network/not_allowed",
+            Self::ProtocolNotAllowed => "network/protocol_not_allowed",
+            Self::LocalNetwork => "network/local_network",
+            Self::ThisComputer => "network/this_computer",
+            Self::AddressWithoutName => "network/address_without_name",
+        }
+    }
+
     /// Text for the agent.
     pub fn text(self) -> &'static str {
         match self {

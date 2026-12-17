@@ -16,6 +16,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 use crate::domains::{self, Grant, Permission, Protocol, Reason, Source};
+use crate::logbook::{self, Actor, Component, Level};
 use crate::proxy_policy::{self as policy, HttpGate, Reach, Start, TcpWatch};
 use crate::store::{self, ProjectsFile, State};
 
@@ -131,6 +132,12 @@ impl Gate {
         }
     }
 
+    /// Id of the project for the records.
+    pub fn project_id(&self, folder: &Path) -> Option<String> {
+        let state = State::load(&self.state).ok()?;
+        Some(state.project(folder)?.project_id.clone())
+    }
+
     /// What agents do now (`ui/R14`).
     pub fn work(&self) -> &crate::running_work::Work {
         &self.work
@@ -196,7 +203,13 @@ impl Gate {
                         crate::backup::pushed(&state, &folder, at)
                     });
                     if let Ok(Err(e)) = saving.await {
-                        eprintln!("gate: cannot record a push: {e}");
+                        crate::logbook::warning(
+                            crate::logbook::Component::Github,
+                            "push_not_saved",
+                            "github/state_write",
+                        )
+                        .detail(&e)
+                        .log();
                     }
                 }
             }
@@ -207,7 +220,13 @@ impl Gate {
                 self.connection(folder, target.to_owned(), port, stream)
                     .await;
             }
-            _ => eprintln!("gate: unknown request {line:?}"),
+            _ => crate::logbook::warning(
+                crate::logbook::Component::Network,
+                "unknown_request",
+                "network/invalid_gate_request",
+            )
+            .detail(format!("{line:?}"))
+            .log(),
         }
     }
 
@@ -454,6 +473,23 @@ impl Gate {
             let excess = recent.len().saturating_sub(RECENT_LIMIT);
             recent.drain(..excess);
         }
+        {
+            let project = self.project_id(folder);
+            let requests = self.work.requests(folder);
+            let protocol = protocol.map(Protocol::as_str);
+            logbook::event(Component::Network, "connection_blocked")
+                .level(Level::Warn)
+                .result(Err(reason.code()))
+                .project(project.as_deref())
+                .requests(requests.clone())
+                .address(&domain, protocol, port)
+                .log();
+            logbook::rejected(Component::Network, "domain_not_allowed", Actor::Agent)
+                .project(project.as_deref())
+                .requests(requests)
+                .address(&domain, protocol, port)
+                .log();
+        }
         let state = self.state.clone();
         let folder = folder.to_owned();
         let now = SystemTime::now()
@@ -465,7 +501,13 @@ impl Gate {
             })
         });
         if let Ok(Err(e)) = saving.await {
-            eprintln!("gate: cannot record a blocked connection: {e}");
+            crate::logbook::warning(
+                crate::logbook::Component::Network,
+                "blocked_connection_not_saved",
+                "network/state_write",
+            )
+            .detail(&e)
+            .log();
         }
     }
 }
@@ -505,6 +547,7 @@ fn backup_target(
             token.unwrap_or_default(),
             work.clone(),
             folder.to_owned(),
+            state.project(folder).map(|p| p.project_id.clone()),
         )),
     )
 }

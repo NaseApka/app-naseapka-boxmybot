@@ -17,6 +17,7 @@ use tokio::sync::watch;
 
 use crate::i18n::{tr, tr_args};
 use crate::ipc::{Connector, Message, Receiver, Sender};
+use crate::logbook::{self, Component};
 
 /// Protocol between the connector and the core, sent by the connector. Raise
 /// it only when the messages around MCP change, not for new tools.
@@ -111,11 +112,21 @@ impl Host {
             }
         };
         if let Err(e) = sender.send(&answer) {
-            eprintln!("mcp: cannot answer the connector: {e}");
+            crate::events::error("mcp", "answer-connector-failed")
+                .io(&e)
+                .send();
             return;
         }
         if answer != Message::ConnectorAccepted {
-            eprintln!("mcp: rejected connector {version}, protocol {protocol}");
+            let code = if (self.setup_finished)() {
+                "mcp/unsupported_connector"
+            } else {
+                "mcp/setup_pending"
+            };
+            logbook::event(Component::Mcp, "connector_rejected")
+                .version("connector_version", &version)
+                .result(Err(code))
+                .log();
             return;
         }
         let (ours, theirs) = tokio::io::duplex(BUFFER);
@@ -147,7 +158,9 @@ impl Host {
                     }
                     Ok(None) => break,
                     Err(e) => {
-                        eprintln!("mcp: cannot read from the connector: {e}");
+                        crate::events::error("mcp", "read-connector-failed")
+                            .io(&e)
+                            .send();
                         break;
                     }
                 }
@@ -170,7 +183,9 @@ impl Host {
                         }
                     }
                     Err(e) => {
-                        eprintln!("mcp: cannot read from the server: {e}");
+                        crate::events::error("mcp", "read-server-failed")
+                            .io(&e)
+                            .send();
                         break;
                     }
                 }
@@ -190,7 +205,9 @@ impl Host {
         let closed = runtime
             .block_on(async { tokio::time::timeout(STOP_TIMEOUT, self.stop.closed()).await });
         if closed.is_err() {
-            eprintln!("mcp: {}", tr("mcp-stop-timeout"));
+            crate::events::error("mcp", "stop-timeout")
+                .detail(tr("mcp-stop-timeout"))
+                .send();
         }
         runtime.shutdown_background();
     }
@@ -225,7 +242,7 @@ async fn session<S: ServerHandler>(
         started = starting => match started {
             Ok(running) => running,
             Err(e) => {
-                eprintln!("mcp: the session did not start: {e}");
+                crate::events::error("mcp", "session-start-failed").detail(e).send();
                 return;
             }
         },
@@ -242,7 +259,9 @@ async fn session<S: ServerHandler>(
         }
     };
     if let Err(e) = ended {
-        eprintln!("mcp: the session failed: {e}");
+        crate::events::error("mcp", "session-failed")
+            .detail(e)
+            .send();
     }
 }
 

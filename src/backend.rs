@@ -75,6 +75,13 @@ pub trait Backend {
     fn run_diagnostics(&self) {}
     /// Ends the running check with everything it started.
     fn stop_diagnostics(&self) {}
+    /// Parts of the app that failed (`logging/R5`).
+    #[cfg(feature = "mcp")]
+    fn problems(&self) -> Vec<crate::health::Problem> {
+        Vec::new()
+    }
+    #[cfg(feature = "mcp")]
+    fn dismiss_problem(&self, _problem: crate::health::Problem) {}
     fn init_git(&self, _folder: std::path::PathBuf) {}
     /// Zapnout or Vypnout zálohu (`github/R3`, `github/R9`).
     fn backup(&self, _folder: std::path::PathBuf, _on: bool, _existing: Option<String>) {}
@@ -225,6 +232,8 @@ mod link {
         missing: Vec<crate::missing::Missing>,
         diagnostics: crate::diagnostics::Report,
         #[cfg(feature = "mcp")]
+        problems: Vec<crate::health::Problem>,
+        #[cfg(feature = "mcp")]
         remote_tests: Vec<crate::remote_service::TestResult>,
         #[cfg(feature = "mcp")]
         activity: crate::activity::Snapshot,
@@ -257,6 +266,8 @@ mod link {
                 missing: Vec::new(),
                 diagnostics: crate::diagnostics::Report::default(),
                 #[cfg(feature = "mcp")]
+                problems: Vec::new(),
+                #[cfg(feature = "mcp")]
                 remote_tests: Vec::new(),
                 #[cfg(feature = "mcp")]
                 activity: Default::default(),
@@ -279,6 +290,8 @@ mod link {
                         Ok(Some(Message::LinuxBlocked(blocked))) => shared.linux_blocked = blocked,
                         Ok(Some(Message::Missing(list))) => shared.missing = list,
                         Ok(Some(Message::Diagnostics(report))) => shared.diagnostics = report,
+                        #[cfg(feature = "mcp")]
+                        Ok(Some(Message::Problems(problems))) => shared.problems = problems,
                         Ok(Some(Message::Confirm(confirm))) => shared.confirm = Some(confirm),
                         #[cfg(feature = "mcp")]
                         Ok(Some(Message::Activity(snapshot))) => shared.activity = snapshot,
@@ -301,12 +314,17 @@ mod link {
                             shared.running = Running::Quit;
                             finished = true;
                         }
-                        Ok(Some(other)) => eprintln!("window: unexpected message {other:?}"),
+                        Ok(Some(other)) => crate::events::warning("window", "unexpected-message")
+                            .detail(format!("{other:?}"))
+                            .send(),
                         Ok(None) => {
                             shared.running = Running::Lost(tr("core-lost"));
                             finished = true;
                         }
                         Err(e) => {
+                            crate::events::error("window", "core-connection-failed")
+                                .io(&e)
+                                .send();
                             shared.running = Running::Lost(tr_args(
                                 "core-connection-failed",
                                 &[("reason", e.to_string().into())],
@@ -326,7 +344,9 @@ mod link {
         fn send(&self, message: &Message) {
             if let Err(e) = self.sender.send(message) {
                 // The reader thread reports the lost core to the user.
-                eprintln!("cannot send to the core: {e}");
+                crate::events::warning("window", "send-to-core-failed")
+                    .io(&e)
+                    .send();
             }
         }
     }
@@ -457,6 +477,19 @@ mod link {
 
         fn stop_diagnostics(&self) {
             self.send(&Message::StopDiagnostics);
+        }
+
+        #[cfg(feature = "mcp")]
+        fn problems(&self) -> Vec<crate::health::Problem> {
+            self.shared.lock().unwrap().problems.clone()
+        }
+
+        #[cfg(feature = "mcp")]
+        fn dismiss_problem(&self, problem: crate::health::Problem) {
+            let mut shared = self.shared.lock().unwrap();
+            shared.problems.retain(|p| *p != problem);
+            drop(shared);
+            self.send(&Message::DismissProblem(problem));
         }
 
         fn init_git(&self, folder: std::path::PathBuf) {

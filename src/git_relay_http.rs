@@ -12,6 +12,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::git_relay::{self as relay, RefStatus};
 #[cfg(feature = "auto-update")]
+use crate::logbook::{self, Actor, Component};
+#[cfg(feature = "auto-update")]
 use crate::project_access::InterruptedKind;
 #[cfg(feature = "auto-update")]
 use crate::running_work::{Job, Stoppable, Work};
@@ -286,7 +288,13 @@ where
     let request = match read_request(&mut stream).await {
         Ok(request) => request,
         Err(e) => {
-            eprintln!("git relay: {e}");
+            crate::logbook::warning(
+                crate::logbook::Component::Github,
+                "request_refused",
+                "github/invalid_request",
+            )
+            .detail(&e)
+            .log();
             respond(&mut stream, 400, "text/plain", e.as_bytes()).await;
             return false;
         }
@@ -347,7 +355,13 @@ where
             whole
         }
         Err(e) => {
-            eprintln!("git relay: {e}");
+            crate::logbook::warning(
+                crate::logbook::Component::Github,
+                "request_failed",
+                "github/relay_failed",
+            )
+            .detail(&e)
+            .log();
             respond(
                 &mut stream,
                 502,
@@ -445,7 +459,13 @@ fn push_whole(upstream: &dyn Upstream, repository: &str, body: &[u8], id: &str) 
             let temporary = relay::github_ref(command, id);
             let path = format!("/repos/{repository}/git/{temporary}");
             if let Err(e) = upstream.api("DELETE", &path, None) {
-                eprintln!("git relay: cannot delete {temporary}: {e}");
+                crate::logbook::warning(
+                    crate::logbook::Component::Github,
+                    "temporary_branch_left",
+                    "github/delete_temporary_failed",
+                )
+                .detail(&e)
+                .log();
             }
         }
     }
@@ -506,6 +526,7 @@ pub struct GithubUpstream {
     agent: ureq::Agent,
     work: Work,
     folder: std::path::PathBuf,
+    project_id: Option<String>,
     /// The push of this connection, from its start to the end.
     push: std::sync::Mutex<Option<Job>>,
 }
@@ -530,7 +551,12 @@ fn send_stoppable(
 
 #[cfg(feature = "auto-update")]
 impl GithubUpstream {
-    pub fn new(token: String, work: Work, folder: std::path::PathBuf) -> Self {
+    pub fn new(
+        token: String,
+        work: Work,
+        folder: std::path::PathBuf,
+        project_id: Option<String>,
+    ) -> Self {
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(std::time::Duration::from_secs(600)))
             .https_only(true)
@@ -542,6 +568,7 @@ impl GithubUpstream {
             agent,
             work,
             folder,
+            project_id,
             push: std::sync::Mutex::default(),
         }
     }
@@ -564,6 +591,9 @@ impl GithubUpstream {
     ) -> Result<Reply, String> {
         let mut response = response.map_err(|e| format!("GitHub cannot be reached: {e}"))?;
         let status = response.status().as_u16();
+        if status == 401 {
+            logbook::security(Component::Github, "token_not_valid", Actor::App).log();
+        }
         let content_type = response
             .headers()
             .get("content-type")
@@ -615,7 +645,23 @@ impl Upstream for GithubUpstream {
             self.work
                 .start(&self.folder, InterruptedKind::Push, &target),
         );
-        Self::reply(send_stoppable(request, &body, job))
+        let started = std::time::Instant::now();
+        let reply = Self::reply(send_stoppable(request, &body, job));
+        let result = match &reply {
+            Ok(reply) if reply.status == 200 => Ok(()),
+            Ok(_) => Err("github/push_refused"),
+            Err(_) if job.is_stopped() => Err("github/push_stopped"),
+            Err(_) => Err("github/push_failed"),
+        };
+        logbook::event(Component::Github, "pushed")
+            .project(self.project_id.as_deref())
+            .requests(self.work.requests(&self.folder))
+            .number("bytes", body.len() as u64)
+            .took(started.elapsed())
+            .result(result)
+            .single()
+            .log();
+        reply
     }
 
     fn api(
@@ -812,7 +858,7 @@ mod tests {
     #[test]
     fn no_branch_moves_after_the_user_stopped_the_push() {
         let work = Work::default();
-        let hub = GithubUpstream::new(String::new(), work.clone(), "web".into());
+        let hub = GithubUpstream::new(String::new(), work.clone(), "web".into(), None);
         *hub.push() = Some(work.start("web".as_ref(), InterruptedKind::Push, "GitHub"));
         work.stop_all();
         let moved = move_branch(&hub, "me/web", "main", A);

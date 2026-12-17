@@ -34,6 +34,8 @@ pub mod cli;
 pub mod computer;
 #[cfg(feature = "mcp")]
 pub mod connect;
+#[cfg(feature = "mcp")]
+pub mod decisions;
 pub mod desktop;
 pub mod diagnostics;
 #[cfg(feature = "mcp")]
@@ -42,6 +44,7 @@ pub mod domain_requests;
 pub mod domains;
 #[cfg(feature = "mcp")]
 pub mod downloads;
+pub mod events;
 pub mod file_tools;
 #[cfg(feature = "vm")]
 pub mod folder_watch;
@@ -54,6 +57,8 @@ pub mod git_relay;
 pub mod git_relay_http;
 pub mod github;
 pub mod github_ui;
+#[cfg(feature = "vm")]
+pub mod health;
 pub mod i18n;
 #[cfg(unix)]
 pub mod installation;
@@ -63,6 +68,10 @@ pub mod ipc;
 pub mod linux;
 pub mod linux_sizes;
 pub mod list_count;
+#[cfg(feature = "vm")]
+pub mod logbook;
+#[cfg(feature = "mcp")]
+pub mod logs_ui;
 #[cfg(all(core_process, target_os = "macos"))]
 pub mod macos;
 #[cfg(feature = "mcp")]

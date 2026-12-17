@@ -245,7 +245,9 @@ pub mod sender {
         ID.get_or_init(|| match register() {
             Ok(()) => own_id(),
             Err(e) => {
-                eprintln!("cannot register the sender of notifications: {e}");
+                crate::events::warning("notifications", "register-sender-failed")
+                    .detail(e)
+                    .send();
                 Toast::POWERSHELL_APP_ID.to_owned()
             }
         })
@@ -337,7 +339,9 @@ pub mod system {
             let reopened = on_command.clone();
             crate::macos::on_reopen(move || reopened(MenuCommand::Open));
             if let Err(e) = crate::macos::start_notifications() {
-                eprintln!("the core runs without notifications: {e}");
+                crate::events::error("notifications", "start-failed")
+                    .detail(e)
+                    .send();
             }
         }
 
@@ -454,7 +458,9 @@ pub mod system {
                     data: super::rgba_to_argb(&rgba),
                 }],
                 Err(e) => {
-                    eprintln!("cannot load the icon: {e}");
+                    crate::events::error("tray", "load-icon-failed")
+                        .detail(e)
+                        .send();
                     vec![]
                 }
             }

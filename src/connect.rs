@@ -84,7 +84,9 @@ pub fn run(
                     }
                 }
                 Err(e) => {
-                    eprintln!("connector: cannot read from the agent: {e}");
+                    crate::events::error("connector", "read-agent-failed")
+                        .io(&e)
+                        .send();
                     break;
                 }
             }
@@ -176,7 +178,7 @@ impl<W: Write> Relay<W> {
 
     fn agent_message(&mut self, line: String) -> io::Result<()> {
         let Ok(message) = serde_json::from_str::<Value>(&line) else {
-            eprintln!("connector: the agent sent an invalid message");
+            crate::events::warning("connector", "invalid-agent-message").send();
             let error = json!({"code": -32700, "message": "Parse error"});
             return self.write(&json!({"jsonrpc": "2.0", "id": null, "error": error}).to_string());
         };
@@ -221,7 +223,9 @@ impl<W: Write> Relay<W> {
         if let Some(core) = &self.core
             && let Err(e) = core.send_line(line)
         {
-            eprintln!("connector: cannot send to the app: {e}");
+            crate::events::warning("connector", "send-to-app-failed")
+                .io(&e)
+                .send();
         }
     }
 
@@ -261,7 +265,9 @@ impl<W: Write> Relay<W> {
                     }
                     Ok(None) => break,
                     Err(e) => {
-                        eprintln!("connector: cannot read from the app: {e}");
+                        crate::events::error("connector", "read-app-failed")
+                            .io(&e)
+                            .send();
                         break;
                     }
                 }

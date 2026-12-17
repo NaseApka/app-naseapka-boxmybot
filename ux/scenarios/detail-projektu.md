@@ -49,3 +49,10 @@ Pokrývá: mcp/R23
 1. V detailu projektu kliknu u „Text do pokynů projektu v Claude nebo ChatGPT (nepovinné)“ na Zkopírovat a text vložím jinam.
 
 Očekávám: text obsahuje aktuální název projektu, tlačítko potvrdí zkopírování; nepoužiji-li ho, appka nic nepřipomíná.
+
+## S8 Změna souboru se projeví v Linuxu
+Pokrývá: projects/R12, changelog „Změny souborů se projeví hned“
+1. Agent spustí na pozadí program, který sleduje změny souborů (`inotifywait -m` nebo vývojový server).
+2. Soubor změním v počítači, pak ho změní agent.
+
+Očekávám: program obě změny zaznamená do sekundy.

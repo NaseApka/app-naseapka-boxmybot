@@ -389,8 +389,15 @@ mod runner {
                     if enabled {
                         match net::check() {
                             Ok(None) => {}
-                            Ok(found) => u.change(|state| state.status.available = found),
-                            Err(e) => eprintln!("update check failed: {e}"),
+                            Ok(found) => {
+                                crate::events::info("update", "version-found").send();
+                                u.change(|state| state.status.available = found);
+                            }
+                            Err(e) => {
+                                crate::events::error("update", "check-failed")
+                                    .failure(&e)
+                                    .send();
+                            }
                         }
                     }
                     std::thread::sleep(CHECK_INTERVAL);
@@ -433,12 +440,18 @@ mod runner {
             let u = self.clone();
             std::thread::spawn(move || {
                 let result = net::install(&package);
+                match &result {
+                    Ok(()) => crate::events::info("update", "version-replaced").send(),
+                    Err(e) => crate::events::error("update", "install-failed")
+                        .failure(e)
+                        .send(),
+                }
                 u.change(|state| match result {
                     Ok(()) => state.status.installer_started = true,
                     Err(e) => {
                         state.status.installing = false;
                         state.status.error =
-                            Some(tr_args("update-failed", &[("reason", e.into())]));
+                            Some(tr_args("update-failed", &[("reason", e.message.into())]));
                     }
                 });
             });
@@ -452,6 +465,7 @@ pub mod net {
     //! the installer.
 
     use super::*;
+    use crate::events::Failure;
     #[cfg(not(windows))]
     use crate::i18n::tr;
 
@@ -467,7 +481,17 @@ pub mod net {
             .into()
     }
 
-    fn download(url: &str, limit: u64) -> Result<Vec<u8>, String> {
+    /// The text has the address, the cause does not.
+    fn download_failed(url: &str, e: &ureq::Error) -> Failure {
+        let message = format!("{url}: {e}");
+        match e {
+            ureq::Error::Io(source) => Failure::io("network", source, message),
+            ureq::Error::StatusCode(_) => Failure::new("http-status", message),
+            _ => Failure::new("network", message),
+        }
+    }
+
+    fn download(url: &str, limit: u64) -> Result<Vec<u8>, Failure> {
         agent()
             .get(url)
             .header(
@@ -475,25 +499,30 @@ pub mod net {
                 &format!("{}/{}", crate::APP_NAME, crate::VERSION),
             )
             .call()
-            .map_err(|e| format!("{url}: {e}"))?
+            .map_err(|e| download_failed(url, &e))?
             .body_mut()
             .with_config()
             .limit(limit)
             .read_to_vec()
-            .map_err(|e| format!("{url}: {e}"))
+            .map_err(|e| download_failed(url, &e))
     }
 
     /// Reads and verifies the release description; `Ok(None)` when nothing
     /// newer.
-    pub fn check() -> Result<Option<Available>, String> {
+    pub fn check() -> Result<Option<Available>, Failure> {
         // A release build without the address does not build (scripts/build.rs).
         if UPDATE_URL.is_empty() {
-            return Err("update_url is not set in Cargo.toml".into());
+            return Err(Failure::new(
+                "no-address",
+                "update_url is not set in Cargo.toml",
+            ));
         }
         let json = download(&file_url(UPDATE_URL, "release.json"), MAX_DESCRIPTION)?;
         let signature = download(&file_url(UPDATE_URL, "release.json.sig"), MAX_DESCRIPTION)?;
-        verify_signature(&json, &signature, &PUBLIC_KEYS)?;
-        let info: ReleaseInfo = serde_json::from_slice(&json).map_err(|e| e.to_string())?;
+        verify_signature(&json, &signature, &PUBLIC_KEYS)
+            .map_err(|e| Failure::new("bad-signature", e))?;
+        let info: ReleaseInfo = serde_json::from_slice(&json)
+            .map_err(|e| Failure::new("bad-description", e.to_string()))?;
         evaluate(
             &info,
             crate::APP_NAME,
@@ -502,17 +531,20 @@ pub mod net {
             PACKAGE_OS_KIND,
             std::env::consts::ARCH,
         )
+        .map_err(|e| Failure::new("bad-description", e))
     }
 
     /// SHA-256 of an installed file by the signed `release.json` of this
     /// version (spec platform/R15).
-    pub fn installed_sha(path: &str) -> Result<Option<String>, String> {
+    pub fn installed_sha(path: &str) -> Result<Option<String>, Failure> {
         let url = crate::antivirus::release_json_url(UPDATE_URL, crate::VERSION)
-            .ok_or("update_url is not a GitHub release")?;
+            .ok_or_else(|| Failure::new("no-address", "update_url is not a GitHub release"))?;
         let json = download(&url, MAX_DESCRIPTION)?;
         let signature = download(&format!("{url}.sig"), MAX_DESCRIPTION)?;
-        verify_signature(&json, &signature, &PUBLIC_KEYS)?;
-        let info: ReleaseInfo = serde_json::from_slice(&json).map_err(|e| e.to_string())?;
+        verify_signature(&json, &signature, &PUBLIC_KEYS)
+            .map_err(|e| Failure::new("bad-signature", e))?;
+        let info: ReleaseInfo = serde_json::from_slice(&json)
+            .map_err(|e| Failure::new("bad-description", e.to_string()))?;
         Ok(info
             .installed_sha(PACKAGE_OS_KIND, std::env::consts::ARCH, path)
             .map(str::to_owned))
@@ -521,16 +553,17 @@ pub mod net {
     /// Downloads and verifies the installer, starts it silently. The caller
     /// then quits the app; the installer replaces it and starts it again.
     #[cfg(windows)]
-    pub fn install(package: &Download) -> Result<(), String> {
+    pub fn install(package: &Download) -> Result<(), Failure> {
         let path = fetch(package)?;
         std::process::Command::new(&path)
             .arg("/S")
             .spawn()
             .map_err(|e| {
-                tr_args(
+                let message = tr_args(
                     "update-installer-failed",
                     &[("reason", e.to_string().into())],
-                )
+                );
+                Failure::io("installer-start", &e, message)
             })?;
         Ok(())
     }
@@ -539,20 +572,23 @@ pub mod net {
     /// the new version, which waits until this one quits (SPEC.md §Instalace
     /// na Linuxu a macOS). When it cannot start, the previous one is back.
     #[cfg(unix)]
-    pub fn install(package: &Download) -> Result<(), String> {
+    pub fn install(package: &Download) -> Result<(), Failure> {
         use crate::installation;
-        let dir = installation::program_dir().ok_or_else(|| tr("update-not-supported"))?;
+        let dir = installation::program_dir()
+            .ok_or_else(|| Failure::new("not-supported", tr("update-not-supported")))?;
         let file = fetch(package)?;
-        let replace_failed =
-            |reason: String| tr_args("update-replace-failed", &[("reason", reason.into())]);
-        let exe = installation::replace(&dir, &file).map_err(replace_failed)?;
+        let replace_failed = |cause, reason: String| {
+            let message = tr_args("update-replace-failed", &[("reason", reason.into())]);
+            Failure::new(cause, message)
+        };
+        let exe = installation::replace(&dir, &file).map_err(|e| replace_failed("replace", e))?;
         let _ = std::fs::remove_file(&file);
         start(&dir, &exe).map_err(|e| {
             let reason = match installation::restore(&dir) {
                 Ok(()) => e,
                 Err(back) => format!("{e} (back: {back})"),
             };
-            replace_failed(reason)
+            replace_failed("start", reason)
         })
     }
 
@@ -582,13 +618,16 @@ pub mod net {
     }
 
     /// Downloads and verifies the package into a temporary file.
-    fn fetch(package: &Download) -> Result<std::path::PathBuf, String> {
+    fn fetch(package: &Download) -> Result<std::path::PathBuf, Failure> {
         let data = download(&package.url, package.size.min(MAX_DOWNLOAD))?;
-        verify_download(&data, package)?;
+        crate::events::info("update", "version-downloaded").send();
+        verify_download(&data, package).map_err(|e| Failure::new("bad-package", e))?;
+        crate::events::info("update", "version-verified").send();
         let dir = std::env::temp_dir().join(format!("{}-update", crate::APP_NAME));
-        crate::paths::ensure_at(&dir).map_err(|e| e.to_string())?;
+        crate::paths::ensure_at(&dir).map_err(|e| Failure::new("write", e.to_string()))?;
         let path = dir.join(&package.name);
-        std::fs::write(&path, data).map_err(|e| format!("{}: {e}", path.display()))?;
+        std::fs::write(&path, data)
+            .map_err(|e| Failure::io("write", &e, format!("{}: {e}", path.display())))?;
         Ok(path)
     }
 }

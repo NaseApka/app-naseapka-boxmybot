@@ -14,13 +14,13 @@ Očekávám: instalace neptá na heslo správce, appka je v nabídce Start s vla
 Pokrývá: ui/R11
 1. Po instalaci se otevře okno.
 2. Přečtu text a zkusím okno zavřít bez volby, pak ho znovu otevřu z ikony.
-3. Kliknu „Souhlasím, pokračovat v tomto účtu“.
+3. Vyberu „Souhlasím, pokračovat v tomto účtu“, kliknu Zobrazit licenci a dialog zavřu. Pak kliknu Pokračovat.
 
-Očekávám: úvodní obrazovka je první, srozumitelná, žádná volba předvybraná; po zavření se ukáže znovu; tlačítko Zastavit práci je nahoře; ikona je ve stavu „čeká na vás žádost“; po volbě následuje první spuštění.
+Očekávám: úvodní obrazovka je první, srozumitelná, žádná volba předvybraná a Pokračovat je do volby neaktivní; text o licenci a záruce je vidět stále, licence se ukáže celá i bez internetu a volba po jejím zavření zůstane; po zavření se ukáže znovu; tlačítko Zastavit práci je nahoře; ikona je ve stavu „čeká na vás žádost“; po volbě následuje první spuštění.
 
 ## S3 Úvodní obrazovka – samostatný účet
 Pokrývá: ui/R11, platform/R13
-1. Na úvodní obrazovce kliknu „Chci samostatný účet“.
+1. Na úvodní obrazovce vyberu „Chci samostatný účet“ a kliknu Pokračovat.
 2. Kliknu Zkopírovat, pak Zpět.
 
 Očekávám: text pro AI obsahuje název a verzi Windows a celý instalační příkaz s `--separate-account`; Zkopírovat dá text do schránky; je tu Odebrat BoxMyBot z tohoto účtu a Zpět vrátí na volbu.
@@ -50,3 +50,13 @@ Pokrývá: ui/R6, ui/R8, ui/R9
 2. Podívám se do lišty, otevřu menu ikony.
 
 Očekávám: ikona je vidět přímo v liště (ne pod šipkou); popisek „BoxMyBot“; popisek i menu s připojeným agentem ukazují „Připojení agenti: N“ a ikona má zelenou značku; menu má Otevřít, Zastavit práci (červeně), Ukončit (s běžícím příkazem na pozadí se zeptá); Vypnout Linux jen když běží; po zavření okna neběží proces okna ani emulátor.
+
+## S7 Nepovedená instalace a aktualizace
+Pokrývá: logging/R1, platform/R2
+1. S běžící appkou zamknu jeden soubor v její instalační složce a spustím instalátor.
+2. V hlášce kliknu Zrušit, podívám se na závěrečnou stránku a Podrobnosti a instalátor zavřu.
+3. Spustím appku a v záznamech najdu selhání.
+4. Instalaci zopakuji, v hlášce soubor uvolním a kliknu Opakovat.
+5. Před startem appky poškodím `install-failure.txt` v cache.
+
+Očekávám: hláška (asi za 45 s) řekne česky příčinu, co dělat, krok, kód a kam je poslat; dosavadní verze zůstane a znovu se spustí; v záznamech je jedno `install_failed` se správným krokem, kódem a časem; Opakovat instalaci dokončí a appku otevře; poškozený soubor start nezastaví.

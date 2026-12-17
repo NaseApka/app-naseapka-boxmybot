@@ -1,13 +1,17 @@
-# BoxMyBot pro školení
+# BoxMyBot
 
 Verze appky: 0.1.0
 
-Dokumentace pro lektora a účastníky. Popisuje, co appka v této verzi opravdu
-dělá. Co je v plánu, ale ještě nejde použít, je označené **Zatím nefunguje**.
+BoxMyBot pustí agenta s umělou inteligencí, například Claude nebo ChatGPT/Codex,
+jen k jedné složce ve vašem počítači. Příkazy agenta běží odděleně v malém Linuxu.
 
-> **Stav této verze:** appka je ve vývoji a pro účastníky ještě není hotová.
-> Na skutečném počítači s Windows nebyla celá vyzkoušená a verze pro Mac se
-> nevydává.
+Dokumentace popisuje, co appka v této verzi opravdu dělá. Co je v plánu, ale
+ještě nejde použít, je označené **Zatím nefunguje**.
+
+> **Stav této verze:** appka je ve vývoji. Na skutečném počítači s Windows
+> nebyla celá vyzkoušená a verze pro Mac se nevydává.
+
+<a id="contents"></a>
 
 ## Kde co najdete
 
@@ -16,6 +20,8 @@ dělá. Co je v plánu, ale ještě nejde použít, je označené **Zatím nefun
 - [Propojení s Claude a Codexem](connecting-agents.md)
 - [Rozhraní MCP: všechny nástroje a typické úlohy](mcp-interface.md)
 - [Omezení a známé problémy](limitations.md)
+
+<a id="problem"></a>
 
 ## Jaký problém appka řeší
 
@@ -29,11 +35,15 @@ BoxMyBot dá agentovi jen to, co k práci potřebuje: **jednu složku**, kterou
 vyberete, a **oddělený malý Linux**, ve kterém spouští příkazy. Zbytek počítače
 přes appku nevidí.
 
+<a id="who-it-is-for"></a>
+
 ## Pro koho je
 
 Pro každého, kdo chce s agentem pracovat na vlastních souborech a nechce mu
 otevřít celý počítač. Nemusíte být programátor ani znát Linux, příkazy v něm
 spouští agent. Appka není vázaná na jedno školení ani na jeden druh práce.
+
+<a id="comparison"></a>
 
 ## Čím se práce liší
 
@@ -42,11 +52,13 @@ spouští agent. Appka není vázaná na jedno školení ani na jeden druh prác
 | Soubory | podle svého nastavení i celý počítač | jen podsložky složky, kterou jste vybrali |
 | Příkazy | běží přímo ve Windows nebo na Macu | běží v odděleném Linuxu |
 | Nástroje jako Python | instalují se do počítače | jsou už v Linuxu |
-| Internet pro příkazy | bez omezení | v této verzi žádný |
+| Internet pro příkazy | bez omezení | jen povolené adresy |
 | Rychlost | plná | příkazy jsou znatelně pomalejší |
 
-Srovnání platí, jen když má agent vypnuté vlastní spouštění příkazů a čtení
-souborů. Proč a jak, je v [propojení](connecting-agents.md).
+BoxMyBot hlídá jen to, co agent dělá přes něj. Co smí jinak, se nastavuje přímo
+v agentovi.
+
+<a id="glossary"></a>
 
 ## Slovník
 

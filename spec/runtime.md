@@ -61,9 +61,9 @@ Díky samostatnému síťovému prostoru smí dva projekty používat stejný po
 - Emulátor nemá přístup ani ke kořenové složce: soubory projektů dostává jen přes SFTP jádra a jen u projektů s platným povolením (`sandbox/R7`, `sandbox/R8`).
 - Proces téhož uživatele počítače, který běží mimo appku, se za útočníka nepovažuje.
 
-## Protokolování
+## Záznamy o činnosti
 
-Jádro vede v adresáři cache šablony rotovaný protokol (5 souborů po 1 MB): události, chyby, starty a konce procesů, názvy projektů a domén. Nikdy obsah souborů, text příkazů, jejich výstup, tokeny ani tajemství. Nic se nikam neodesílá (`success-criteria/R1`).
+Popisuje `features/app/logging.md`. Nic se nikam neodesílá (`success-criteria/R1`).
 
 ## Co ověřit prototypem jako první
 
@@ -76,7 +76,7 @@ Body 1 až 3 prošly 11. 12. 2026 ve Windows 10.0.26300 a smí se na nich stavě
 1. **Ověřeno.** QEMU v AppContaineru bez správce: TCG běží, jádro se připojí ke všem 31 portům, program v téže izolaci nečte cizí soubory a nemá síť.
 2. **Ověřeno.** `sshd -i` nad virtio-serial portem: 5 opakovaných spojení na jednom portu, 5 projektů současně, 500 příkazů za sebou za 18 s, 20 najednou za 0,8 s.
 3. **Ověřeno.** `sshfs -o passive` proti SFTP v jádře: čtení, zápis, chráněné soubory, uložení verze gitem, `uv venv`, instalace balíčku Pythonu. Na 5 000 souborech: zápis 178 s (asi 36 ms na soubor), `git add` 187 s, `git status` 15 s, výpis 6 s. Zápis mnoha malých souborů je známý limit: patří do `doc/operations.md` a agent má pravidlo, jak se mu vyhnout (`features/mcp/interface.md`).
-4. Paměť celé appky: 50 MB v klidu, 700 MB s Linuxem, 1 GB se snímkem (`platform/R8`), poslední dvě i s otevřeným oknem; doba startu na počítači se 4 jádry. Zatím změřeno jen QEMU, nejvýš 523 MB, a opakovaný start za 8 s; první start jednou trval přes 30 s.
-5. Dotyk nadřazené složky u Vite, `sparse-checkout` s chráněnými soubory (`features/github/backup.md`); Vite v `~/project` s balíčky v `~/node_modules`.
+4. Paměť celé appky: 50 MB v klidu, 700 MB s Linuxem při běžné práci, 800 MB při příkazu, který vyčerpá paměť Linuxu, 1 GB se snímkem (`platform/R8`), poslední tři i s otevřeným oknem; doba startu na počítači se 4 jádry. Zatím změřeno jen QEMU, nejvýš 523 MB, a opakovaný start za 8 s; první start jednou trval přes 30 s.
+5. Dotyk nadřazené složky: nový stav ve výpisu po vytvoření, přejmenování i smazání je **ověřený** v Linuxu appky (do 0,3 s). Zbývá, zda změnu zaznamená samotný Vite; `sparse-checkout` s chráněnými soubory (`features/github/backup.md`); Vite v `~/project` s balíčky v `~/node_modules`.
 6. Propojení agentů a text do pokynů projektu (`features/mcp/connection.md` §Ověření).
 7. Defender ve výchozím nastavení (`platform/R9`), i jeho vliv na první start.

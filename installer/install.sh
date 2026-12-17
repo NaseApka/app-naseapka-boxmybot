@@ -20,7 +20,55 @@ SWITCHES='@SWITCHES@'
 KEYS='@KEYS@'
 
 say() { printf '%s\n' "$*" >&2; }
-die() { say "Instalace $APP selhala: $*"; exit 1; }
+# Cancelled by the user or a wrong switch: nothing to record.
+die() { DONE=1; say "Instalace $APP selhala: $*"; exit 1; }
+
+# Record of a failure for the app (SPEC.md §Záznam o selhání instalace). Never
+# a path, an address or the text of an error: the app only takes known values.
+case "$(uname -s)" in
+    Darwin) CACHE="$HOME/Library/Caches/cz.naseapka.$APP" ;;
+    *)
+        # Like the app, ignores a relative XDG_CACHE_HOME.
+        case "${XDG_CACHE_HOME:-}" in
+            /*) CACHE="$XDG_CACHE_HOME/$APP" ;;
+            *) CACHE="$HOME/.cache/$APP" ;;
+        esac
+        ;;
+esac
+STEP=check-computer
+DONE=0
+version="" # of the app; known only from the verified release.json
+record() { # <code> [<error number>]
+    DONE=1
+    (
+        mkdir -p "$CACHE"
+        {
+            echo "time=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            [ -z "$version" ] || echo "version=$version"
+            echo "source=script"
+            echo "step=$STEP"
+            echo "code=$1"
+            [ -z "${2:-}" ] || echo "error=$2"
+        } >"$CACHE/install-failure.txt"
+    ) 2>/dev/null || true
+}
+fail() { # <code> <message> [<error number>]
+    record "$1" "${3:-}"
+    say "Instalace $APP selhala: $2 (krok $STEP, kód $1)"
+    exit 1
+}
+
+TMP=""
+finish() {
+    status=$?
+    [ -z "$TMP" ] || rm -rf "$TMP"
+    # A command that ended the script through `set -e`; over 128 = interrupted.
+    if [ "$status" != 0 ] && [ "$status" -le 128 ] && [ "$DONE" = 0 ]; then
+        record unexpected "$status"
+        say "Instalace $APP selhala (krok $STEP, kód unexpected)"
+    fi
+}
+trap finish EXIT
 
 FORCE=0
 FIRST_RUN=""
@@ -60,7 +108,7 @@ unmet() {
 ARCH=$(uname -m)
 case "$(uname -s)" in
     Linux)
-        [ "$ARCH" = x86_64 ] || die "procesor $ARCH, pro Linux je jen verze pro x86-64"
+        [ "$ARCH" = x86_64 ] || fail unsupported-processor "procesor $ARCH, pro Linux je jen verze pro x86-64"
         SYSTEM=linux
         SUFFIX=.tar.gz
         os=$(. /etc/os-release 2>/dev/null && printf '%s %s' "${ID:-?}" "${VERSION_ID:-0}") || os="? 0"
@@ -78,16 +126,16 @@ case "$(uname -s)" in
         cpus=$(getconf _NPROCESSORS_ONLN)
         ;;
     Darwin)
-        [ "$ARCH" = arm64 ] || die "Mac s procesorem Intel, $APP potřebuje Apple Silicon"
+        [ "$ARCH" = arm64 ] || fail unsupported-processor "Mac s procesorem Intel, $APP potřebuje Apple Silicon"
         ARCH=aarch64
         SYSTEM=macos
         SUFFIX=.dmg
-        version=$(sw_vers -productVersion)
-        at_least "$version" "$MACOS_MIN" || die "potřebuje macOS $MACOS_MIN nebo novější (tady je $version)"
+        macos_version=$(sw_vers -productVersion)
+        at_least "$macos_version" "$MACOS_MIN" || fail unsupported-system "potřebuje macOS $MACOS_MIN nebo novější (tady je $macos_version)"
         memory=$(($(sysctl -n hw.memsize) / 1048576))
         cpus=$(sysctl -n hw.ncpu)
         ;;
-    *) die "systém $(uname -s) není podporovaný; pro Windows je install.ps1" ;;
+    *) fail unsupported-system "systém $(uname -s) není podporovaný; pro Windows je install.ps1" ;;
 esac
 if [ -n "$MIN_MEMORY_MB" ] && [ "$memory" -lt "$MIN_MEMORY_MB" ]; then
     unmet "paměť aspoň $MIN_MEMORY_MB MB (tady je $memory MB)"
@@ -104,7 +152,7 @@ if [ -n "$UNMET" ]; then
         if { printf 'Přesto nainstalovat? [a/N] ' >/dev/tty; } 2>/dev/null; then
             read -r answer </dev/tty || answer=""
         else
-            die "bez terminálu se nedá zeptat; přesto nainstalujete s přepínačem --force"
+            fail unmet-requirements "bez terminálu se nedá zeptat; přesto nainstalujete s přepínačem --force"
         fi
         case "$answer" in
             a | A | ano | Ano | y | Y | yes) ;;
@@ -114,22 +162,23 @@ if [ -n "$UNMET" ]; then
 fi
 
 for tool in openssl tar awk sed; do
-    command -v "$tool" >/dev/null 2>&1 || die "chybí program $tool"
+    command -v "$tool" >/dev/null 2>&1 || fail missing-tool "chybí program $tool"
 done
 fetch() {
     if command -v curl >/dev/null 2>&1; then
-        curl -fsSL --proto '=https' --tlsv1.2 -o "$2" "$1" || die "nejde stáhnout $1"
+        curl -fsSL --proto '=https' --tlsv1.2 -o "$2" "$1" || fail download-failed "nejde stáhnout $1" $?
     elif command -v wget >/dev/null 2>&1; then
-        wget -q --https-only -O "$2" "$1" || die "nejde stáhnout $1"
+        wget -q --https-only -O "$2" "$1" || fail download-failed "nejde stáhnout $1" $?
     else
-        die "chybí curl i wget"
+        fail missing-tool "chybí curl i wget"
     fi
 }
 
+STEP=download-description
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
 fetch "$UPDATE_URL/release.json" "$TMP/release.json"
 fetch "$UPDATE_URL/release.json.sig" "$TMP/release.json.sig"
+STEP=verify-description
 printf '%s\n' "$KEYS" | awk -v dir="$TMP" '/BEGIN PUBLIC KEY/ { n++ } n { print > (dir "/key" n ".pem") }'
 signed=0
 for key in "$TMP"/key*.pem; do
@@ -137,28 +186,30 @@ for key in "$TMP"/key*.pem; do
         signed=1
     fi
 done
-[ "$signed" = 1 ] || die "podpis popisu vydání nesouhlasí s klíčem NašíApky"
+[ "$signed" = 1 ] || fail bad-signature "podpis popisu vydání nesouhlasí s klíčem NašíApky"
 
 # release.json has one package per line (scripts/release.py).
 top() { sed -n "s/^  \"$1\": \"\(.*\)\",\$/\1/p" "$TMP/release.json"; }
-[ "$(top app)" = "$APP" ] || die "popis vydání patří jiné appce"
+[ "$(top app)" = "$APP" ] || fail wrong-app "popis vydání patří jiné appce"
 version=$(top version)
 name="$APP-$version-$ARCH-$SYSTEM$SUFFIX"
-line=$(grep -F "\"name\": \"$name\"" "$TMP/release.json") || die "vydání $version nemá balíček $name"
+line=$(grep -F "\"name\": \"$name\"" "$TMP/release.json") || fail no-package "vydání $version nemá balíček $name"
 field() { printf '%s\n' "$line" | sed -n "s/.*\"$1\": \"\{0,1\}\([^\",}]*\).*/\1/p"; }
 path=$(field path)
 # <version>/<name>, or just <name> on GitHub Releases (SPEC.md §Cesty vydání).
-[ "$path" = "$version/$name" ] || [ "$path" = "$name" ] || die "neplatná cesta balíčku $path"
+[ "$path" = "$version/$name" ] || [ "$path" = "$name" ] || fail bad-path "neplatná cesta balíčku $path"
 say "Stahuji $APP $version…"
+STEP=download-package
 fetch "$UPDATE_URL/$path" "$TMP/$name"
+STEP=verify-package
 size=$(wc -c <"$TMP/$name" | tr -d ' ')
-[ "$size" = "$(field size)" ] || die "velikost balíčku nesouhlasí s popisem vydání"
+[ "$size" = "$(field size)" ] || fail bad-size "velikost balíčku nesouhlasí s popisem vydání"
 if command -v sha256sum >/dev/null 2>&1; then
     sum=$(sha256sum "$TMP/$name" | cut -d ' ' -f 1)
 else
     sum=$(shasum -a 256 "$TMP/$name" | cut -d ' ' -f 1)
 fi
-[ "$sum" = "$(field sha256)" ] || die "kontrolní součet balíčku nesouhlasí s popisem vydání"
+[ "$sum" = "$(field sha256)" ] || fail bad-checksum "kontrolní součet balíčku nesouhlasí s popisem vydání"
 
 if [ "$SYSTEM" = linux ]; then
     dest="$HOME/.local/lib/$APP"
@@ -167,40 +218,45 @@ else
     dest="$HOME/Applications/$APP.app"
     exe="$dest/Contents/MacOS/$APP"
 fi
+STEP=stop-app
 # A running app would keep the old version: ask it to quit.
 if [ -x "$exe" ]; then
-    "$exe" --quit || die "běžící $APP se neukončil, ukončete ho a zkuste to znovu"
+    "$exe" --quit || fail app-running "běžící $APP se neukončil, ukončete ho a zkuste to znovu"
 fi
+STEP=unpack
 mkdir -p "$(dirname "$dest")"
 rm -rf "$dest.new"
 if [ "$SYSTEM" = linux ]; then
     mkdir "$dest.new"
-    tar -xzf "$TMP/$name" -C "$dest.new" --strip-components=1 --no-same-owner || die "balíček nejde rozbalit"
+    tar -xzf "$TMP/$name" -C "$dest.new" --strip-components=1 --no-same-owner || fail unpack-failed "balíček nejde rozbalit" $?
 else
     mkdir "$TMP/mnt"
-    hdiutil attach -nobrowse -readonly -quiet -mountpoint "$TMP/mnt" "$TMP/$name" || die "obraz disku nejde otevřít"
+    hdiutil attach -nobrowse -readonly -quiet -mountpoint "$TMP/mnt" "$TMP/$name" || fail attach-failed "obraz disku nejde otevřít" $?
     copied=0
     cp -R "$TMP/mnt/$APP.app" "$dest.new" && copied=1
     hdiutil detach -quiet "$TMP/mnt" || true
-    [ "$copied" = 1 ] || die "appku nejde zkopírovat"
+    [ "$copied" = 1 ] || fail copy-failed "appku nejde zkopírovat"
 fi
-[ -x "$dest.new/${exe#"$dest/"}" ] || die "v balíčku chybí $APP"
+[ -x "$dest.new/${exe#"$dest/"}" ] || fail program-missing "v balíčku chybí $APP"
+STEP=replace
 rm -rf "$dest.old"
 if [ -e "$dest" ]; then
     mv "$dest" "$dest.old"
 fi
 if ! mv "$dest.new" "$dest"; then
     [ -e "$dest.old" ] && mv "$dest.old" "$dest"
-    die "novou verzi nejde zapsat do $dest"
+    fail replace-failed "novou verzi nejde zapsat do $dest"
 fi
 rm -rf "$dest.old"
 
+STEP=register
 if [ "$SYSTEM" = linux ]; then
-    "$exe" --register || die "appku nejde přidat do seznamu aplikací"
+    "$exe" --register || fail register-failed "appku nejde přidat do seznamu aplikací" $?
     # shellcheck disable=SC2086 # the switches are separate words
     nohup "$exe" $FIRST_RUN >/dev/null 2>&1 &
     say "Hotovo: $APP $version je v seznamu aplikací."
 else
+    STEP=start
     # shellcheck disable=SC2086
     open "$dest" --args $FIRST_RUN
     say "Hotovo: $APP $version je ve složce Aplikace ve vašem domovském adresáři."

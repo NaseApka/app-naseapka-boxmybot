@@ -48,3 +48,9 @@ Pokrývá: mcp/R6, ui/R6
 1. Agent požádá o založení nového projektu.
 
 Očekávám: okno i systémové upozornění říkají, že agent žádá o založení projektu.
+
+## Dva příkazy naráz při startu Linuxu
+Pokrývá: mcp/R9, sandbox/R9
+1. Linux je vypnutý. Agent ve dvou konverzacích pošle naráz první příkaz do nového projektu.
+
+Očekávám: oba příkazy počkají na start Linuxu a projdou.

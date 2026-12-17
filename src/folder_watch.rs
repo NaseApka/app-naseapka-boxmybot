@@ -60,6 +60,7 @@ struct State {
 
 pub struct Known {
     root: std::path::PathBuf,
+    project_id: Option<String>,
     state: Mutex<State>,
 }
 
@@ -79,8 +80,19 @@ impl Known {
     pub fn new(root: &Path) -> Self {
         Self {
             root: root.to_owned(),
+            project_id: None,
             state: Mutex::default(),
         }
+    }
+
+    /// The project for the records of refused attempts.
+    pub fn of_project(mut self, project_id: Option<String>) -> Self {
+        self.project_id = project_id;
+        self
+    }
+
+    pub fn project_id(&self) -> Option<&str> {
+        self.project_id.as_deref()
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {

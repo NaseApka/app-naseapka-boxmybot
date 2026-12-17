@@ -3,6 +3,8 @@
 //! holds the rules and is tested without a display; `system` runs them.
 
 use crate::domain_requests::{Decision, View};
+#[cfg(feature = "mcp")]
+use crate::health::Problem;
 use crate::i18n::{tr, tr_args};
 use crate::ipc::{Confirm, ConnId, Message};
 use crate::update::UpdateStatus;
@@ -50,6 +52,9 @@ pub enum Event {
     Activity(crate::activity::Snapshot),
     #[cfg(feature = "mcp")]
     RemoteTested(crate::remote_service::TestResult),
+    /// Parts of the app that failed (`logging/R5`).
+    #[cfg(feature = "mcp")]
+    Problems(Vec<Problem>),
 }
 
 /// System notification shown by the core.
@@ -67,6 +72,8 @@ pub enum Notice {
     LinuxBlocked(String),
     /// An agent asks to back up a project with its own git.
     BackupRequest(String),
+    #[cfg(feature = "mcp")]
+    Problem(Problem),
 }
 
 impl Notice {
@@ -109,6 +116,8 @@ impl Notice {
                 "antivirus-blocked",
                 &[("component", component.as_str().into())],
             ),
+            #[cfg(feature = "mcp")]
+            Notice::Problem(problem) => problem.text(),
             Notice::BackupRequest(project) => tr_args(
                 "notice-backup-request",
                 &[("project", project.as_str().into())],
@@ -189,6 +198,8 @@ pub struct Core {
     published: Vec<crate::ports::PublishedAddress>,
     blocked: Option<crate::antivirus::Blocked>,
     missing: Vec<crate::missing::Missing>,
+    #[cfg(feature = "mcp")]
+    problems: Vec<Problem>,
     diagnostics: crate::diagnostics::Report,
     /// `--test` connections that follow the diagnostics.
     diagnostics_watchers: Vec<ConnId>,
@@ -352,6 +363,17 @@ impl Core {
                 }
                 effects
             }
+            #[cfg(feature = "mcp")]
+            Event::Problems(problems) => {
+                let new = problems.iter().filter(|p| !self.problems.contains(p));
+                let mut effects: Vec<Effect> =
+                    new.map(|p| Effect::Notify(Notice::Problem(*p))).collect();
+                self.problems = problems;
+                if let Window::Open(conn) = self.window {
+                    effects.push(Effect::Send(conn, Message::Problems(self.problems.clone())));
+                }
+                effects
+            }
             Event::Published(published) => {
                 self.published = published;
                 match self.window {
@@ -462,6 +484,14 @@ impl Core {
         }
     }
 
+    /// A part of the app failed and the user has not closed it.
+    pub fn has_problem(&self) -> bool {
+        #[cfg(feature = "mcp")]
+        return !self.problems.is_empty();
+        #[cfg(not(feature = "mcp"))]
+        false
+    }
+
     /// The window no longer shows the check: ends it with everything it
     /// started (U-40), unless `--test` follows it.
     fn stop_diagnostics(&mut self) -> Vec<Effect> {
@@ -562,6 +592,8 @@ impl Core {
                     Effect::Send(conn, Message::Missing(self.missing.clone())),
                     Effect::Send(conn, Message::Diagnostics(self.diagnostics.clone())),
                     #[cfg(feature = "mcp")]
+                    Effect::Send(conn, Message::Problems(self.problems.clone())),
+                    #[cfg(feature = "mcp")]
                     Effect::Send(conn, Message::Activity(self.activity.clone())),
                     #[cfg(feature = "mcp")]
                     Effect::Send(conn, Message::Downloads(self.downloads.clone())),
@@ -620,6 +652,11 @@ impl Core {
             Message::ChangeRemote { folder, change } if from_window => {
                 vec![Effect::ChangeRemote(folder, change)]
             }
+            #[cfg(feature = "mcp")]
+            Message::DismissProblem(problem) if from_window => {
+                crate::health::dismiss(problem);
+                vec![]
+            }
             Message::StopDiagnostics if from_window => self.stop_diagnostics(),
             // Also `--test` of the same user, which then follows the report.
             Message::RunDiagnostics => {
@@ -642,7 +679,9 @@ impl Core {
             }
             Message::ResolveMissing(choice) if from_window => vec![Effect::ResolveMissing(choice)],
             other => {
-                eprintln!("core: unexpected message {other:?}");
+                crate::events::warning("core", "unexpected-message")
+                    .detail(format!("{other:?}"))
+                    .send();
                 vec![]
             }
         }
@@ -684,6 +723,7 @@ pub mod system {
     use super::{Core, Effect, Event};
     use crate::i18n::{self, tr_args};
     use crate::ipc::{self, ConnEvent, ConnId, Primary, Sender};
+    use crate::logbook::Component;
     use crate::settings::Settings;
     use crate::tray::{self, MenuCommand, TrayState};
     use crate::update::Updater;
@@ -762,6 +802,15 @@ pub mod system {
             self.send(Signal::Notify(text.to_owned()));
         }
 
+        /// Tells the user what failed and notes the code of it, not the text
+        /// (`logging/R1`, `logging/R2`).
+        pub fn notify_error(&self, component: Component, code: &'static str, text: &str) {
+            crate::logbook::warning(component, "error_shown", code)
+                .detail(text)
+                .log();
+            self.notify(text);
+        }
+
         /// Hands connectors over to the MCP server. Call it before `work`
         /// returns; the app stops the server in its `StopWork`.
         #[cfg(feature = "mcp")]
@@ -792,7 +841,11 @@ pub mod system {
                     {
                         let path = blocked.component.clone();
                         blocked.sha256 = crate::update::net::installed_sha(&path)
-                            .inspect_err(|e| eprintln!("release.json: {e}"))
+                            .inspect_err(|e| {
+                                crate::events::warning("update", "installed-file-not-checked")
+                                    .failure(e)
+                                    .send();
+                            })
                             .ok()
                             .flatten();
                     }
@@ -807,7 +860,24 @@ pub mod system {
             let handle = self.clone();
             std::thread::spawn(move || {
                 let mut last = None;
+                let mut problems = Default::default();
+                let paths = (crate::store::state_path(), crate::store::projects_path());
+                let mut outside = match paths {
+                    (Ok(state), Ok(projects)) => {
+                        Some(crate::decisions::Outside::new(&state, &projects))
+                    }
+                    _ => None,
+                };
                 loop {
+                    if let Some(outside) = &mut outside {
+                        outside.look();
+                    }
+                    let found = crate::health::problems();
+                    if found != problems {
+                        let list = found.iter().copied().collect();
+                        handle.send(Signal::Core(Event::Problems(list)));
+                        problems = found;
+                    }
                     let now = snapshot();
                     if last.as_ref() != Some(&now) {
                         handle.send(Signal::Core(Event::Activity(now.clone())));
@@ -858,7 +928,18 @@ pub mod system {
                         match state_now.and_then(|s| watch.compare(&s, &files, &root)) {
                             Ok(list) => handle.send(Signal::Core(Event::Missing(list))),
                             // An unavailable root makes nothing missing.
-                            Err(e) => eprintln!("missing projects: {e}"),
+                            Err(e) => {
+                                #[cfg(feature = "mcp")]
+                                crate::logbook::warning(
+                                    crate::logbook::Component::Files,
+                                    "missing_projects_not_checked",
+                                    "files/compare_projects",
+                                )
+                                .detail(&e)
+                                .log();
+                                #[cfg(not(feature = "mcp"))]
+                                let _ = e;
+                            }
                         }
                     }
                     match wait.recv_timeout(std::time::Duration::from_secs(60)) {
@@ -1021,14 +1102,16 @@ pub mod system {
                     if self.icon_ready
                         && let Err(e) = tray::system::set_state(state)
                     {
-                        eprintln!("cannot change the icon: {e}");
+                        crate::events::error("core", "icon-change-failed")
+                            .detail(e)
+                            .send();
                     }
                 }
                 Signal::Notify(text) => self.notify(&text),
                 #[cfg(feature = "mcp")]
                 Signal::Connector(connector) => match self.handle.mcp.get() {
                     Some(host) => host.attach(connector),
-                    None => eprintln!("core: the app has not started the MCP server"),
+                    None => crate::events::error("core", "mcp-not-started").send(),
                 },
             }
         }
@@ -1046,7 +1129,7 @@ pub mod system {
                 TrayState::Attention
             } else if self.core.is_stopped() {
                 TrayState::Stopped
-            } else if self.state == TrayState::Error {
+            } else if self.core.has_problem() {
                 TrayState::Error
             } else {
                 TrayState::Normal
@@ -1059,7 +1142,9 @@ pub mod system {
                 && self.icon_ready
                 && let Err(e) = tray::system::refresh(self.state)
             {
-                eprintln!("cannot change the menu of the icon: {e}");
+                crate::events::error("core", "icon-refresh-failed")
+                    .detail(e)
+                    .send();
             }
         }
 
@@ -1069,9 +1154,13 @@ pub mod system {
                     let spawned = std::env::current_exe()
                         .and_then(|exe| Command::new(exe).arg("--window").spawn());
                     match spawned {
-                        Ok(child) => self.child = Some(child),
+                        Ok(child) => {
+                            self.child = Some(child);
+                        }
                         Err(e) => {
-                            eprintln!("cannot start the window: {e}");
+                            crate::events::error("core", "window-start-failed")
+                                .io(&e)
+                                .send();
                             self.core_event(Event::WindowExited);
                         }
                     }
@@ -1081,7 +1170,9 @@ pub mod system {
                         && let Err(e) = sender.send(&message)
                     {
                         // The reader thread reports the closed connection.
-                        eprintln!("cannot send to the window: {e}");
+                        crate::events::warning("core", "send-to-window-failed")
+                            .io(&e)
+                            .send();
                     }
                 }
                 Effect::Notify(notice) => self.notify(&notice.text()),
@@ -1092,33 +1183,47 @@ pub mod system {
                         if self.icon_ready
                             && let Err(e) = tray::system::refresh(self.state)
                         {
-                            eprintln!("cannot refresh the icon: {e}");
+                            crate::events::error("core", "icon-refresh-failed")
+                                .detail(e)
+                                .send();
                         }
                     }
-                    Err(e) => self.notify(&e),
+                    Err(e) => {
+                        crate::events::error("core", "settings-reload-failed")
+                            .detail(&e)
+                            .send();
+                        self.notify(&e);
+                    }
                 },
                 Effect::InstallUpdate => self.updater.install(),
                 Effect::DecideDomain(decision) => {
                     #[cfg(feature = "mcp")]
-                    if let Some(d) = self.handle.domains.get()
-                        && let Err(e) = d.requests.apply(&d.projects, &d.state, &decision)
-                    {
-                        self.notify(&e);
+                    if let Some(d) = self.handle.domains.get() {
+                        match d.requests.apply(&d.projects, &d.state, &decision) {
+                            Ok(()) => crate::decisions::requested_domain(&d.state, &decision),
+                            Err(e) => {
+                                self.notify_error(Component::Network, "network/decide_domain", &e)
+                            }
+                        }
                     }
                     #[cfg(not(feature = "mcp"))]
                     let _ = decision;
                 }
                 Effect::ChangeNetwork(folder, change) => {
                     #[cfg(feature = "mcp")]
-                    if let Some(d) = self.handle.domains.get()
-                        && let Err(e) = crate::store::apply_network_change(
+                    if let Some(d) = self.handle.domains.get() {
+                        let applied = crate::store::apply_network_change(
                             &d.projects,
                             &d.state,
                             &folder,
                             &change,
-                        )
-                    {
-                        self.notify(&e);
+                        );
+                        match applied {
+                            Ok(()) => crate::decisions::network(&d.state, &folder, &change),
+                            Err(e) => {
+                                self.notify_error(Component::Network, "network/change_network", &e)
+                            }
+                        }
                     }
                     #[cfg(not(feature = "mcp"))]
                     let _ = (folder, change);
@@ -1136,7 +1241,7 @@ pub mod system {
                     if let Some(access) = self.handle.access.get()
                         && let Err(e) = access.decide(&decision)
                     {
-                        self.notify(&e);
+                        self.notify_error(Component::App, "app/decide_project", &e);
                     }
                     #[cfg(not(feature = "mcp"))]
                     let _ = decision;
@@ -1146,7 +1251,7 @@ pub mod system {
                     if let Some(access) = self.handle.access.get()
                         && let Err(e) = access.revoke(&project_id, &agent)
                     {
-                        self.notify(&e);
+                        self.notify_error(Component::App, "app/revoke_access", &e);
                     }
                     #[cfg(not(feature = "mcp"))]
                     let _ = (project_id, agent);
@@ -1165,7 +1270,7 @@ pub mod system {
                                         .map_err(|e| e.to_string())
                                 });
                             if let Err(e) = result {
-                                handle.notify(&e);
+                                handle.notify_error(Component::App, "app/change_secret", &e);
                             }
                         });
                     }
@@ -1191,7 +1296,11 @@ pub mod system {
                                 } else {
                                     i18n::tr("reset-env-done")
                                 }),
-                                Err(e) => handle.notify(&e),
+                                Err(e) => handle.notify_error(
+                                    Component::Linux,
+                                    "linux/project_operation",
+                                    &e,
+                                ),
                             }
                         });
                     }
@@ -1208,7 +1317,7 @@ pub mod system {
                             if let Err(e) = crate::background::template_action(
                                 &access, &projects, &state, action,
                             ) {
-                                handle.notify(&e);
+                                handle.notify_error(Component::Templates, "templates/action", &e);
                             }
                         });
                     }
@@ -1231,7 +1340,9 @@ pub mod system {
                                     handle.send(Signal::Core(Event::RemoteTested(result)));
                                 }
                                 Ok(None) => {}
-                                Err(e) => handle.notify(&e),
+                                Err(e) => {
+                                    handle.notify_error(Component::Remote, "remote/change", &e)
+                                }
                             }
                         });
                     }
@@ -1254,7 +1365,7 @@ pub mod system {
                         })
                     });
                     if let Err(e) = saved {
-                        self.notify(&e);
+                        self.notify_error(Component::App, "app/state_write", &e);
                     }
                 }
                 Effect::SaveAccountChoice(choice) => {
@@ -1266,7 +1377,7 @@ pub mod system {
                     });
                     match saved {
                         Ok(()) => self.core_event(Event::Onboarding(false)),
-                        Err(e) => self.notify(&e),
+                        Err(e) => self.notify_error(Component::App, "app/state_write", &e),
                     }
                 }
                 Effect::InitGit(folder) => {
@@ -1276,7 +1387,7 @@ pub mod system {
                             .map_err(|e| e.to_string())
                             .and_then(|fs| fs.init_git().map_err(|e| e.to_string()));
                         if let Err(e) = done {
-                            handle.notify(&e);
+                            handle.notify_error(Component::Files, "files/init_git", &e);
                         }
                     });
                 }
@@ -1286,7 +1397,13 @@ pub mod system {
                         let handle = self.handle.clone();
                         access.backup(&folder, on, existing, move |result| {
                             if let Err(e) = result {
-                                eprintln!("backup: {e}");
+                                crate::logbook::failure(
+                                    crate::logbook::Component::Github,
+                                    "backup_not_changed",
+                                    "github/backup_switch",
+                                )
+                                .detail(&e)
+                                .log();
                                 handle.notify(&crate::i18n::tr_args(
                                     "backup-failed",
                                     &[("reason", e.into())],
@@ -1303,7 +1420,13 @@ pub mod system {
                         let handle = self.handle.clone();
                         access.add_withheld(&folder, path, sha, move |result| {
                             if let Err(e) = result {
-                                eprintln!("withheld: {e}");
+                                crate::logbook::failure(
+                                    crate::logbook::Component::Github,
+                                    "withheld_file_not_added",
+                                    "github/add_withheld",
+                                )
+                                .detail(&e)
+                                .log();
                                 handle.notify(&crate::i18n::tr_args(
                                     "withheld-failed",
                                     &[("reason", e.into())],
@@ -1381,7 +1504,7 @@ pub mod system {
                         let handle = self.handle.clone();
                         std::thread::spawn(move || {
                             if let Err(e) = crate::missing::resolve(&projects, &state, &choice) {
-                                handle.notify(&e);
+                                handle.notify_error(Component::Files, "files/resolve_missing", &e);
                             }
                             if let Some(poke) = handle.compare_missing.get() {
                                 let _ = poke.send(());
@@ -1401,7 +1524,7 @@ pub mod system {
                             access.resume_work()
                         };
                         if let Err(e) = done {
-                            self.notify(&e);
+                            self.notify_error(Component::App, "app/stop_work", &e);
                         }
                     }
                     #[cfg(not(feature = "mcp"))]
@@ -1414,11 +1537,17 @@ pub mod system {
             }
         }
 
+        fn notify_error(&self, component: Component, code: &'static str, text: &str) {
+            self.handle.notify_error(component, code, text);
+        }
+
         fn notify(&self, text: &str) {
             let handle = self.handle.clone();
             let open = move || handle.send(Signal::Core(Event::OpenRequested));
             if let Err(e) = tray::system::notify(crate::DISPLAY_NAME, text, open) {
-                eprintln!("cannot show a notification: {e}");
+                crate::events::error("core", "notification-failed")
+                    .detail(e)
+                    .send();
             }
         }
 
@@ -1440,12 +1569,14 @@ pub mod system {
                     if self.icon_attempts < ICON_ATTEMPTS {
                         return;
                     }
+                    crate::events::error("core", "icon-start-failed")
+                        .detail(&e)
+                        .send();
                     if ICON_REQUIRED {
                         // Without the icon the user could not quit the app.
                         self.error = Some(tr_args("core-icon-failed", &[("reason", e.into())]));
                         self.core_event(Event::QuitRequested);
                     } else {
-                        eprintln!("the core runs without the icon: {e}");
                         self.icon_given_up = true;
                     }
                 }
@@ -1460,7 +1591,7 @@ pub mod system {
             if let Some(thread) = self.stopping.take()
                 && thread.join().is_err()
             {
-                eprintln!("stopping the background work panicked");
+                crate::events::error("core", "stop-work-panicked").send();
             }
             true
         }
@@ -1469,7 +1600,21 @@ pub mod system {
         fn reap_window(&mut self) -> bool {
             let ended = match &mut self.child {
                 None => return true,
-                Some(child) => !matches!(child.try_wait(), Ok(None)),
+                Some(child) => match child.try_wait() {
+                    Ok(None) => false,
+                    #[cfg(feature = "mcp")]
+                    Ok(Some(status)) if !status.success() && self.quit_deadline.is_none() => {
+                        crate::logbook::failure(
+                            crate::logbook::Component::Window,
+                            "ended_unexpectedly",
+                            "window/process_ended",
+                        )
+                        .log();
+                        crate::health::report(crate::health::Problem::WindowCrashed);
+                        true
+                    }
+                    _ => true,
+                },
             };
             if ended {
                 self.child = None;
@@ -1496,7 +1641,7 @@ pub mod system {
                         let _ = child.wait();
                     }
                     if !self.work_stopped() {
-                        eprintln!("the background work did not stop in time");
+                        crate::events::error("core", "stop-work-timeout").send();
                     }
                     return Next::Exit;
                 }
@@ -1663,7 +1808,15 @@ pub fn template_action(
                             {
                                 tokio::time::sleep(std::time::Duration::from_millis(500)).await;
                             }
-                            Err(e) => return eprintln!("template packages: Linux {e:?}"),
+                            Err(e) => {
+                                return crate::logbook::failure(
+                                    crate::logbook::Component::Templates,
+                                    "packages_not_installed",
+                                    "templates/linux_not_ready",
+                                )
+                                .detail(format!("{e:?}"))
+                                .log();
+                            }
                         }
                     };
                     for name in packages {
@@ -1674,7 +1827,13 @@ pub fn template_action(
                                     Ok(())
                                 });
                             }
-                            Err(e) => eprintln!("template package {name}: {e}"),
+                            Err(e) => crate::logbook::failure(
+                                crate::logbook::Component::Templates,
+                                "packages_not_installed",
+                                "templates/package_install",
+                            )
+                            .detail(format!("{name}: {e}"))
+                            .log(),
                         }
                     }
                 });

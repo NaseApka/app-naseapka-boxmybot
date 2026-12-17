@@ -300,7 +300,16 @@ impl Cdp {
                 }
                 Ok(m) => self.events.push(m),
                 Err(RecvTimeoutError::Timeout) => return Err(format!("{method}: no answer")),
-                Err(RecvTimeoutError::Disconnected) => return Err("Chromium ended".into()),
+                Err(RecvTimeoutError::Disconnected) => {
+                    crate::logbook::failure(
+                        crate::logbook::Component::Browser,
+                        "ended_unexpectedly",
+                        "browser/process_ended",
+                    )
+                    .log();
+                    crate::health::report(crate::health::Problem::BrowserCrashed);
+                    return Err("Chromium ended".into());
+                }
             }
         }
     }

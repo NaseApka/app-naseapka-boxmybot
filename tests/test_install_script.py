@@ -95,15 +95,41 @@ class InstallScriptTest(unittest.TestCase):
         keys = [FIXTURES / "other-key.pem", FIXTURES / "test-key.pem"]
         release.write_scripts(self.root / "scripts", "app", self.url, keys, settings)
 
-    def install(self, *args: str) -> subprocess.CompletedProcess:
+    def install(self, *args: str, tools: Path | None = None) -> subprocess.CompletedProcess:
         env = {**os.environ, "HOME": str(self.home), "CURL_CA_BUNDLE": str(self.cert)}
-        for name in ("XDG_DATA_HOME", "XDG_CONFIG_HOME"):
+        if tools:
+            env["PATH"] = f"{tools}:{env['PATH']}"
+        for name in ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
             env.pop(name, None)
         # A new session has no terminal to ask in.
         return subprocess.run(
             ["sh", str(self.root / "scripts" / "install.sh"), *args],
             env=env, capture_output=True, text=True, start_new_session=True, timeout=60,
         )
+
+    def fake_mac(self, version: str) -> Path:
+        """Commands that make the script believe it runs on a Mac."""
+        tools = self.root / f"mac-{version}"
+        tools.mkdir()
+        for name, body in {
+            "uname": 'if [ "$1" = -m ]; then echo arm64; else echo Darwin; fi',
+            "sw_vers": f"echo {version}",
+            "sysctl": "echo 17179869184",
+        }.items():
+            (tools / name).write_text(f"#!/bin/sh\n{body}\n")
+            (tools / name).chmod(0o755)
+        return tools
+
+    def record(self, cache: str = ".cache/app") -> dict[str, str]:
+        """Record of the failure for the app (SPEC.md §Záznam o selhání instalace)."""
+        path = self.home / cache / "install-failure.txt"
+        record = dict(line.split("=", 1) for line in path.read_text().splitlines())
+        self.assertRegex(record.pop("time"), r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertEqual(record.pop("source"), "script")
+        return record
+
+    def assert_no_record(self):
+        self.assertFalse((self.home / ".cache").exists())
 
     def wait_for(self, path: Path) -> str:
         for _ in range(50):
@@ -120,6 +146,7 @@ class InstallScriptTest(unittest.TestCase):
         self.assertEqual(self.wait_for(self.home / "register.log"), "registered\n")
         self.assertEqual(self.wait_for(self.home / "start.log"), "started --separate-account\n")
         self.assertEqual(sorted(p.name for p in program.parent.parent.iterdir()), ["app"])
+        self.assert_no_record()
 
     def test_installs_from_github_release_without_directory(self):
         shutil.rmtree(self.site / "1.3.0")
@@ -132,6 +159,7 @@ class InstallScriptTest(unittest.TestCase):
         result = self.install("--nope")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("--nope", result.stderr)
+        self.assert_no_record()
 
     def test_changed_package_is_refused_and_installed_version_stays(self):
         self.assertEqual(self.install().returncode, 0)
@@ -142,6 +170,13 @@ class InstallScriptTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("součet", result.stderr)
         self.assertTrue((self.home / ".local" / "lib" / "app" / "app").exists())
+        expected = {"version": "1.3.0", "step": "verify-package", "code": "bad-checksum"}
+        self.assertEqual(self.record(), expected)
+        self.assertIn("krok verify-package, kód bad-checksum", result.stderr)
+        # A later success leaves the record for the app.
+        archive.write_bytes(data)
+        self.assertEqual(self.install().returncode, 0)
+        self.assertEqual(self.record(), expected)
 
     def test_foreign_signature_is_refused(self):
         (self.site / "release.json").write_text(
@@ -151,6 +186,43 @@ class InstallScriptTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("podpis", result.stderr)
         self.assertFalse((self.home / ".local" / "lib" / "app").exists())
+        self.assertEqual(self.record(), {"step": "verify-description", "code": "bad-signature"})
+
+    def test_failed_download_is_recorded_without_the_address(self):
+        (self.site / "release.json").unlink()
+        self.assertNotEqual(self.install().returncode, 0)
+        self.assertEqual(
+            self.record(),
+            {"step": "download-description", "code": "download-failed", "error": "22"},
+        )
+
+    def test_version_of_macos_is_not_recorded_as_the_version_of_the_app(self):
+        (self.site / "release.json").unlink()
+        for version, step, code in (
+            ("1.0", "check-computer", "unsupported-system"),
+            ("99.1", "download-description", "download-failed"),
+        ):
+            with self.subTest(code):
+                result = self.install(tools=self.fake_mac(version))
+                self.assertNotEqual(result.returncode, 0)
+                record = self.record("Library/Caches/cz.naseapka.app")
+                self.assertEqual((record["step"], record["code"]), (step, code))
+                self.assertNotIn("version", record)
+
+    def test_unexpected_failure_is_recorded(self):
+        (self.home / ".local").write_text("not a directory")
+        result = self.install()
+        self.assertNotEqual(result.returncode, 0)
+        record = self.record()
+        self.assertEqual((record["step"], record["code"]), ("unpack", "unexpected"))
+        self.assertIn("kód unexpected", result.stderr)
+
+    def test_unwritable_record_does_not_hide_the_failure(self):
+        (self.home / ".cache").write_text("not a directory")
+        (self.site / "release.json").unlink()
+        result = self.install()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("kód download-failed", result.stderr)
 
     def test_unmet_requirement_without_terminal_needs_force(self):
         self.publish(FAKE_APP, {**SETTINGS, "min_memory_mb": "99999999", "linux_min_os": "nix 99"})
@@ -159,6 +231,7 @@ class InstallScriptTest(unittest.TestCase):
         self.assertIn("paměť aspoň 99999999 MB", result.stderr)
         self.assertIn("nix 99", result.stderr)
         self.assertIn("--force", result.stderr)
+        self.assertEqual(self.record(), {"step": "check-computer", "code": "unmet-requirements"})
         self.assertEqual(self.install("--force").returncode, 0)
 
     def test_unverified_linux_gets_only_a_warning(self):

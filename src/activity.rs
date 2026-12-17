@@ -68,15 +68,42 @@ impl Snapshot {
     }
 }
 
-/// Marks an open connection of an agent; the session holds it.
-pub type Connection = Arc<()>;
+/// An open connection of an agent; the session holds it.
+pub type Connection = Arc<Session>;
+
+/// Writes the end of the connection into the records (`logging/R4`).
+#[derive(Default)]
+pub struct Session(Mutex<Option<(String, String)>>);
+
+impl Session {
+    fn known(&self) -> MutexGuard<'_, Option<(String, String)>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// Both among operations and among decisions about security.
+fn note(name: &'static str, client: &str, version: &str) {
+    use crate::logbook::{Actor, Component, event, security};
+    event(Component::Mcp, name).client(client, version).log();
+    security(Component::Mcp, name, Actor::Agent)
+        .client(client, version)
+        .log();
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if let Some((client, version)) = self.known().take() {
+            note("agent_disconnected", &client, &version);
+        }
+    }
+}
 
 #[derive(Default)]
 struct Seen {
     /// Agents of projects: when the last request came and whether the user
     /// has removed the access since.
     requests: BTreeMap<PathBuf, BTreeMap<String, (u64, bool)>>,
-    connections: Vec<(Weak<()>, String)>,
+    connections: Vec<(Weak<Session>, String)>,
 }
 
 /// Requests of agents by project, and their connections.
@@ -89,7 +116,11 @@ impl Activity {
     }
 
     /// An agent introduced itself on this connection.
-    pub fn connected(&self, connection: &Connection, client: &str) {
+    pub fn connected(&self, connection: &Connection, client: &str, version: &str) {
+        let introduced = (client.to_owned(), version.to_owned());
+        if connection.known().replace(introduced).is_none() {
+            note("agent_connected", client, version);
+        }
         let connection = Arc::downgrade(connection);
         let agent = display_name(client).to_owned();
         let mut seen = self.lock();
@@ -256,7 +287,7 @@ mod tests {
         a.record(&web, "claude-ai", 1000);
         a.record(&web, "codex", 1100);
         let claude = Connection::default();
-        a.connected(&claude, "claude-ai");
+        a.connected(&claude, "claude-ai", "1");
         let api = PathBuf::from("/r/api");
         let s = snapshot(
             a.agents(),
@@ -291,8 +322,8 @@ mod tests {
         let web = PathBuf::from("/r/web");
         // The chat and the Code tab of Claude Desktop are one agent (U-38).
         let (chat, code) = (Connection::default(), Connection::default());
-        a.connected(&chat, "claude-ai");
-        a.connected(&code, "local-agent-mode-boxmybot");
+        a.connected(&chat, "claude-ai", "1");
+        a.connected(&code, "local-agent-mode-boxmybot", "1");
         let shown = |a: &Activity| {
             let s = snapshot(a.agents(), LinuxState::Stopped, &[], &[], 0);
             let mut shown = lines(&s, &web, 1010);

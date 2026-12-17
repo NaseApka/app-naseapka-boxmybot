@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 use tokio::sync::OnceCell;
 
 use crate::folder_watch::{self, Known, Watching};
+use crate::health::{self, Problem};
+use crate::logbook::{self, Component};
 use crate::output::{BACKGROUND_LIMIT, BackgroundOutput, BackgroundRead, Masker};
 use crate::project_fs::ProjectFs;
 use crate::sftp;
@@ -139,7 +141,13 @@ async fn measure(shared: &Arc<Shared>, running: &Arc<Running>) {
     let homes = match running.control("du -sxk /home/*/ 2>/dev/null; true").await {
         Ok(listing) => parse_du(&listing),
         Err(e) => {
-            eprintln!("linux: sizes of homes: {e}");
+            crate::logbook::warning(
+                crate::logbook::Component::Linux,
+                "sizes_not_measured",
+                "linux/measure",
+            )
+            .detail(&e)
+            .log();
             return;
         }
     };
@@ -153,7 +161,13 @@ async fn measure(shared: &Arc<Shared>, running: &Arc<Running>) {
         .map_err(|e| e.to_string())
         .and_then(|text| std::fs::write(Sizes::path(data), text).map_err(|e| e.to_string()));
     if let Err(e) = saved {
-        eprintln!("linux: sizes: {e}");
+        crate::logbook::warning(
+            crate::logbook::Component::Linux,
+            "sizes_not_saved",
+            "linux/sizes_write",
+        )
+        .detail(&e)
+        .log();
     }
 }
 
@@ -172,7 +186,13 @@ pub fn tools(image: &Path) -> Vec<Tool> {
     match crate::store::read_yaml::<Vec<Tool>>(&image.join("tools.yaml")) {
         Ok(list) => list,
         Err(e) => {
-            eprintln!("linux: {e}");
+            crate::logbook::warning(
+                crate::logbook::Component::Linux,
+                "tools_not_read",
+                "linux/tools_list",
+            )
+            .detail(&e)
+            .log();
             Vec::new()
         }
     }
@@ -200,7 +220,13 @@ async fn set_clock(running: &Running) {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
     if let Err(e) = running.control(&clock_command(now)).await {
-        eprintln!("linux: clock: {e}");
+        crate::logbook::warning(
+            crate::logbook::Component::Linux,
+            "clock_not_set",
+            "linux/clock",
+        )
+        .detail(&e)
+        .log();
     }
 }
 
@@ -331,7 +357,8 @@ impl Linux {
         if matches!(*phase, Phase::Stopped) {
             // The task waits for `phase`, so it cannot finish before it is
             // written down as starting.
-            let task = tokio::spawn(start(self.0.clone()));
+            let request = logbook::request_id();
+            let task = tokio::spawn(logbook::within(request, start(self.0.clone())));
             *phase = Phase::Starting(task.abort_handle());
         }
         Err(NotReady::Starting)
@@ -397,6 +424,10 @@ impl Linux {
             Phase::Starting(task) => task.abort(),
             Phase::Running(running) => {
                 running.stop(limit).await;
+                logbook::event(Component::Linux, "stopped")
+                    .tag("reason", "requested")
+                    .log();
+                health::clear(Problem::LinuxNotResponding);
                 compact(&self.0.config).await;
             }
             Phase::Stopped | Phase::Stopping | Phase::Failed(_) => {}
@@ -406,6 +437,8 @@ impl Linux {
 }
 
 async fn start(shared: Arc<Shared>) {
+    logbook::event(Component::Linux, "start_began").log();
+    let began = Instant::now();
     let result = boot(&shared.config).await;
     let mut phase = lock(&shared.phase);
     if !matches!(*phase, Phase::Starting(_)) {
@@ -414,6 +447,11 @@ async fn start(shared: Arc<Shared>) {
     match result {
         Ok(running) => {
             let running = Arc::new(running);
+            logbook::event(Component::Linux, "started")
+                .took(began.elapsed())
+                .log();
+            health::clear(Problem::LinuxCrashed);
+            health::clear(Problem::LinuxNotResponding);
             *lock(&shared.last_use) = Instant::now();
             *phase = Phase::Running(running.clone());
             tokio::spawn(watch(shared.clone(), running));
@@ -421,8 +459,11 @@ async fn start(shared: Arc<Shared>) {
                 listener(Ok(()));
             }
         }
-        Err(reason) => {
-            eprintln!("linux: cannot start: {reason}");
+        Err((code, reason)) => {
+            logbook::failure(Component::Linux, "start_failed", code)
+                .took(began.elapsed())
+                .detail(&reason)
+                .log();
             if let Some(listener) = shared.on_start.get() {
                 listener(Err(&reason));
             }
@@ -454,14 +495,20 @@ async fn reconcile(shared: &Arc<Shared>, running: &Arc<Running>) {
         for user in present {
             if !known.contains(&user) {
                 call.remove_user(&user).await?;
-                eprintln!("linux: removed user {user} and its home, no project has it");
+                logbook::event(Component::Linux, "home_without_project_removed").log();
                 (users.removed)(&user);
             }
         }
         Ok::<_, String>(())
     };
     if let Err(e) = result.await {
-        eprintln!("linux: comparing users with projects: {e}");
+        crate::logbook::warning(
+            crate::logbook::Component::Linux,
+            "homes_not_compared",
+            "linux/compare_homes",
+        )
+        .detail(&e)
+        .log();
     }
 }
 
@@ -473,7 +520,15 @@ async fn reinstall(shared: &Arc<Shared>, running: &Arc<Running>) {
     };
     let names = match installed() {
         Ok(names) => names,
-        Err(e) => return eprintln!("linux: installed packages: {e}"),
+        Err(e) => {
+            return crate::logbook::warning(
+                crate::logbook::Component::Linux,
+                "packages_not_installed_again",
+                "linux/packages_list",
+            )
+            .detail(&e)
+            .log();
+        }
     };
     for name in names {
         if check_package(&name).is_err() {
@@ -483,7 +538,13 @@ async fn reinstall(shared: &Arc<Shared>, running: &Arc<Running>) {
             .control(&format!("apk add --no-cache -- {name}"))
             .await
         {
-            eprintln!("linux: package {name} not installed again: {e}");
+            crate::logbook::warning(
+                crate::logbook::Component::Linux,
+                "packages_not_installed_again",
+                "linux/package_install",
+            )
+            .detail(format!("{name}: {e}"))
+            .log();
         }
     }
 }
@@ -496,8 +557,10 @@ async fn watch(shared: Arc<Shared>, running: Arc<Running>) {
     measure(&shared, &running).await;
     reinstall(&shared, &running).await;
     set_clock(&running).await;
+    let mut answering = Answering::new();
     loop {
         tokio::time::sleep(WATCH).await;
+        answering.check(&running);
         if compared.elapsed() >= RECONCILE {
             compared = Instant::now();
             reconcile(&shared, &running).await;
@@ -516,7 +579,14 @@ async fn watch(shared: Arc<Shared>, running: Arc<Running>) {
                 return;
             }
             if running.machine.ended() {
-                eprintln!("linux: ended unexpectedly: {}", running.machine.messages());
+                logbook::failure(
+                    Component::Linux,
+                    "ended_unexpectedly",
+                    "linux/emulator_ended",
+                )
+                .detail(running.machine.messages())
+                .log();
+                health::report(Problem::LinuxCrashed);
                 *phase = Phase::Stopped;
                 return;
             }
@@ -530,9 +600,79 @@ async fn watch(shared: Arc<Shared>, running: Arc<Running>) {
             *phase = Phase::Stopping;
         }
         running.stop(STOP).await;
+        logbook::event(Component::Linux, "stopped")
+            .tag("reason", "idle")
+            .log();
         compact(&shared.config).await;
         *lock(&shared.phase) = Phase::Stopped;
         return;
+    }
+}
+
+/// Asks Linux whether it lives (`logging/R5`); it is not a use of Linux.
+struct Answering {
+    /// Updated by the answers.
+    answered: Arc<Mutex<Instant>>,
+    asked: Instant,
+    looked: Instant,
+    told: bool,
+}
+
+const ASK: Duration = Duration::from_secs(30);
+const SILENT: Duration = Duration::from_secs(120);
+/// A longer pause between looks: the computer slept.
+const SLEPT: Duration = Duration::from_secs(10);
+
+impl Answering {
+    fn new() -> Self {
+        let now = Instant::now();
+        Self {
+            answered: Arc::new(Mutex::new(now)),
+            asked: now,
+            looked: now,
+            told: false,
+        }
+    }
+
+    fn check(&mut self, running: &Arc<Running>) {
+        let now = Instant::now();
+        if self.is_time_to_ask(now) {
+            let (running, answered) = (running.clone(), self.answered.clone());
+            tokio::spawn(async move {
+                let asking = running.control.run("true");
+                if matches!(tokio::time::timeout(SILENT, asking).await, Ok(Ok(_))) {
+                    *lock(&answered) = Instant::now();
+                }
+            });
+        }
+        match (self.is_silent(now), self.told) {
+            (true, false) => {
+                logbook::failure(Component::Linux, "not_responding", "linux/no_answer").log();
+                health::report(Problem::LinuxNotResponding);
+            }
+            (false, true) => {
+                logbook::event(Component::Linux, "responds_again").log();
+                health::clear(Problem::LinuxNotResponding);
+            }
+            _ => {}
+        }
+        self.told = self.is_silent(now);
+    }
+
+    fn is_time_to_ask(&mut self, now: Instant) -> bool {
+        if now.duration_since(self.looked) > SLEPT {
+            *lock(&self.answered) = now;
+        }
+        self.looked = now;
+        let time = now.duration_since(self.asked) >= ASK;
+        if time {
+            self.asked = now;
+        }
+        time
+    }
+
+    fn is_silent(&self, now: Instant) -> bool {
+        now.saturating_duration_since(*lock(&self.answered)) >= SILENT
     }
 }
 
@@ -545,7 +685,9 @@ async fn compact(config: &Config) {
     let done = tokio::task::spawn_blocking(move || vm_process::compact(&folder, &data)).await;
     match done {
         Ok(Ok(Some(saved))) => {
-            eprintln!("linux: data disk smaller by {} MB", saved >> 20);
+            logbook::event(Component::Linux, "disk_compacted")
+                .number("saved_mb", saved >> 20)
+                .log();
             if let Some(mut sizes) = Sizes::load(&config.data) {
                 sizes.disk =
                     std::fs::metadata(config.data.join("data.qcow2")).map_or(0, |m| m.len());
@@ -555,16 +697,34 @@ async fn compact(config: &Config) {
             }
         }
         Ok(Ok(None)) => {}
-        Ok(Err(e)) => eprintln!("linux: data disk not compacted: {e}"),
-        Err(e) => eprintln!("linux: data disk not compacted: {e}"),
+        Ok(Err(e)) => crate::logbook::warning(
+            crate::logbook::Component::Linux,
+            "disk_not_compacted",
+            "linux/compact",
+        )
+        .detail(&e)
+        .log(),
+        Err(e) => crate::logbook::warning(
+            crate::logbook::Component::Linux,
+            "disk_not_compacted",
+            "linux/compact_task",
+        )
+        .detail(&e)
+        .log(),
     }
 }
 
-async fn boot(config: &Config) -> Result<Running, String> {
-    let memory = (config.memory_mb)()?;
-    std::fs::create_dir_all(&config.data).map_err(|e| format!("{}: {e}", config.data.display()))?;
-    let keys = Keys::generate()?;
-    let machine = Machine::start(&config.image, &config.data, &keys, memory, None).await?;
+/// A failure has the code of its step for the records.
+async fn boot(config: &Config) -> Result<Running, (&'static str, String)> {
+    let at = |code: &'static str| move |reason: String| (code, reason);
+    let memory = (config.memory_mb)().map_err(at("linux/settings_unreadable"))?;
+    std::fs::create_dir_all(&config.data)
+        .map_err(|e| format!("{}: {e}", config.data.display()))
+        .map_err(at("linux/data_folder_failed"))?;
+    let keys = Keys::generate().map_err(at("linux/keys_failed"))?;
+    let machine = Machine::start(&config.image, &config.data, &keys, memory, None)
+        .await
+        .map_err(at("linux/emulator_start_failed"))?;
     let connecting = machine.connect(CONTROL_PORT, &keys, "root", None);
     let failing = async {
         loop {
@@ -575,8 +735,10 @@ async fn boot(config: &Config) -> Result<Running, String> {
         }
     };
     let control = tokio::select! {
-        control = connecting => control.map_err(|e| machine.failure().unwrap_or(e))?,
-        reason = failing => return Err(reason),
+        control = connecting => control
+            .map_err(|e| machine.failure().unwrap_or(e))
+            .map_err(at("linux/control_connection_failed"))?,
+        reason = failing => return Err(("linux/boot_kernel_failed", reason)),
     };
     // Linux has read them; nobody needs them on the disk any more.
     machine.forget_keys(&config.data);
@@ -843,7 +1005,8 @@ impl Call {
             let stream = link.stream(MOUNT).await?;
             let (end, ended) = tokio::sync::oneshot::channel();
             let fs = project.fs.clone();
-            let known = Arc::new(Known::new(fs.root()));
+            let known = Known::new(fs.root()).of_project(self.project_id(project));
+            let known = Arc::new(known);
             sftp::serve_until(stream, fs, Arc::default(), Some(ended), known.clone()).await;
             let touched = Arc::downgrade(slot);
             let watching = folder_watch::watch(known, move |command| {
@@ -860,7 +1023,13 @@ impl Call {
                 }
             })
             .inspect_err(|e| {
-                eprintln!("linux: {} is not watched: {e}", project.folder.display());
+                crate::logbook::warning(
+                    crate::logbook::Component::Files,
+                    "changes_not_watched",
+                    "files/watch",
+                )
+                .detail(e)
+                .log();
             });
             *lock(&slot.folder) = Some(Connected {
                 _end: end,
@@ -990,6 +1159,12 @@ impl Call {
         Ok(listens(&String::from_utf8_lossy(&output.stdout), port))
     }
 
+    /// Id of the project for the records.
+    fn project_id(&self, project: &Project) -> Option<String> {
+        let gate = self.shared.config.gate.as_ref()?;
+        gate.project_id(&project.folder)
+    }
+
     fn id(&self) -> String {
         let id = self.running.next_id.fetch_add(1, Ordering::Relaxed);
         format!("c{id}")
@@ -1085,7 +1260,8 @@ impl Call {
             Ok(Ok(ended)) => ended.map(drop).map_err(|e| self.broken(e)),
             Ok(Err(e)) => Err(e.to_string()),
             Err(_) => {
-                eprintln!("linux: command {id} is still being ended, Linux is overloaded");
+                logbook::warning(Component::Linux, "command_still_ending", "linux/overloaded")
+                    .log();
                 Ok(())
             }
         }
@@ -1169,7 +1345,14 @@ impl Call {
             all.insert(id.clone(), background.clone());
         }
         let line = format!("/usr/lib/boxmybot/run {id} {}", quoted(&command.text));
+        let work = &self.shared.work;
+        let attributed = work.attribute(&project.folder, logbook::request_id());
+        let record = logbook::event(Component::Command, "background_command_ended")
+            .project(self.project_id(project).as_deref())
+            .program(&command.text)
+            .single();
         tokio::spawn(async move {
+            let _attributed = attributed;
             // The slot holds the port of the project while the command runs.
             let mut maskers = [masker(&command.secrets), masker(&command.secrets)];
             let on_output = |stream: Stream, piece: &[u8]| {
@@ -1184,6 +1367,11 @@ impl Call {
                 state.output.push(&masker.finish());
             }
             state.ended = Some(code);
+            record
+                .exit_code(code)
+                .number("output_bytes", state.output.end())
+                .took(background.started.elapsed())
+                .log();
         });
         Ok(id)
     }
@@ -1289,7 +1477,13 @@ impl Running {
         let _ = tokio::time::timeout(limit, off).await;
         let left = limit.saturating_sub(started.elapsed());
         if let Err(e) = self.machine.wait(left).await {
-            eprintln!("linux: {e}, ending it by force");
+            crate::logbook::warning(
+                crate::logbook::Component::Linux,
+                "ended_by_force",
+                "linux/stop_timeout",
+            )
+            .detail(&e)
+            .log();
         }
         self.machine.kill();
     }
@@ -1324,7 +1518,13 @@ async fn start_gate(
     // Keeps the gate running with the connection; its messages go to the log.
     tokio::spawn(async move {
         while let Ok(Some(line)) = lines.next_line().await {
-            eprintln!("netgate: {line}");
+            crate::logbook::warning(
+                crate::logbook::Component::Network,
+                "gate_message",
+                "network/gate_in_linux",
+            )
+            .detail(line)
+            .log();
         }
     });
     Ok(())
@@ -1480,5 +1680,22 @@ mod tests {
         ] {
             assert!(check_package(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn linux_is_silent_after_two_minutes_but_not_after_sleep() {
+        let mut answering = Answering::new();
+        let start = answering.looked;
+        let after = |seconds| start + Duration::from_secs(seconds);
+        for second in 1..120 {
+            let asks = answering.is_time_to_ask(after(second));
+            assert_eq!(asks, second % 30 == 0, "{second}");
+            assert!(!answering.is_silent(after(second)));
+        }
+        answering.is_time_to_ask(after(120));
+        assert!(answering.is_silent(after(120)));
+        // The computer slept for an hour: the time starts again.
+        answering.is_time_to_ask(after(3720));
+        assert!(!answering.is_silent(after(3720)));
     }
 }

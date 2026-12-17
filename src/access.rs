@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::linux::Linux;
+use crate::logbook::Actor;
 use crate::project_access::{Interrupted, WorkStopped};
 use crate::project_requests::{Decision, ProjectRequests};
 use crate::published::Published;
@@ -92,6 +93,9 @@ impl Access {
                     Err(e) => Err(e),
                 }
             };
+            if result.is_ok() {
+                crate::decisions::project_backup(&state, &folder, on, Actor::User);
+            }
             done(result);
         });
     }
@@ -292,7 +296,15 @@ impl Access {
                     user,
                     fs: std::sync::Arc::new(fs),
                 },
-                Err(e) => return eprintln!("template: {e}"),
+                Err(e) => {
+                    return crate::logbook::failure(
+                        crate::logbook::Component::Templates,
+                        "first_state_failed",
+                        "templates/open_project",
+                    )
+                    .detail(&e)
+                    .log();
+                }
             };
             let started = std::time::Instant::now();
             let call = loop {
@@ -301,7 +313,15 @@ impl Access {
                     Err(crate::linux::NotReady::Starting) if started.elapsed().as_secs() < 180 => {
                         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
                     }
-                    Err(e) => return eprintln!("template: Linux {e:?}"),
+                    Err(e) => {
+                        return crate::logbook::failure(
+                            crate::logbook::Component::Templates,
+                            "first_state_failed",
+                            "templates/linux_not_ready",
+                        )
+                        .detail(format!("{e:?}"))
+                        .log();
+                    }
                 }
             };
             let command = crate::linux::Command {
@@ -317,11 +337,21 @@ impl Access {
                 .await
             {
                 Ok(done) if done.exit_code == Some(0) => {}
-                Ok(done) => eprintln!(
-                    "template: first state: {}",
-                    String::from_utf8_lossy(&done.stderr.bytes)
-                ),
-                Err(e) => eprintln!("template: first state: {e}"),
+                Ok(done) => crate::logbook::failure(
+                    crate::logbook::Component::Templates,
+                    "first_state_failed",
+                    "templates/first_commit",
+                )
+                .exit_code(done.exit_code)
+                .detail(String::from_utf8_lossy(&done.stderr.bytes))
+                .log(),
+                Err(e) => crate::logbook::failure(
+                    crate::logbook::Component::Templates,
+                    "first_state_failed",
+                    "templates/first_commit_not_run",
+                )
+                .detail(&e)
+                .log(),
             }
         });
         Ok(())
@@ -427,7 +457,13 @@ impl Access {
             if let Some(call) = linux.current()
                 && let Err(e) = call.end_project(&folder).await
             {
-                eprintln!("access: cannot end {}: {e}", folder.display());
+                crate::logbook::warning(
+                    crate::logbook::Component::Linux,
+                    "project_not_ended",
+                    "linux/end_project",
+                )
+                .detail(&e)
+                .log();
             }
         });
     }
@@ -480,7 +516,13 @@ impl Access {
         std::thread::spawn(move || {
             loop {
                 if let Err(e) = self.expire() {
-                    eprintln!("access: {e}");
+                    crate::logbook::warning(
+                        crate::logbook::Component::App,
+                        "access_expiry_not_checked",
+                        "app/access_expiry",
+                    )
+                    .detail(&e)
+                    .log();
                 }
                 std::thread::sleep(EXPIRY_CHECK);
             }
@@ -723,6 +765,12 @@ fn save_view(
         Ok(())
     });
     if let Err(e) = saved {
-        eprintln!("git view: {e}");
+        crate::logbook::warning(
+            crate::logbook::Component::Files,
+            "git_view_not_saved",
+            "files/state_write",
+        )
+        .detail(&e)
+        .log();
     }
 }

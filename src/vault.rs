@@ -16,9 +16,47 @@ pub trait Vault: Send + Sync {
 
 pub fn open() -> Result<Arc<dyn Vault>, String> {
     #[cfg(any(windows, target_os = "linux"))]
-    return Ok(Arc::new(system::Credentials::open()?));
+    return Ok(Arc::new(Noted(system::Credentials::open()?)));
     #[cfg(not(any(windows, target_os = "linux")))]
     Err("no credential store for this system yet".to_owned())
+}
+
+/// Tells every value that passes to the records, which then mask it.
+#[cfg(any(windows, target_os = "linux"))]
+struct Noted<V>(V);
+
+#[cfg(any(windows, target_os = "linux"))]
+fn note(value: &[u8]) {
+    #[cfg(feature = "vm")]
+    if let Ok(text) = std::str::from_utf8(value) {
+        crate::logbook::secret(text);
+    }
+    #[cfg(not(feature = "vm"))]
+    let _ = value;
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+impl<V: Vault> Vault for Noted<V> {
+    fn get(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        let value = self.0.get(name)?;
+        if let Some(value) = &value {
+            note(value);
+        }
+        Ok(value)
+    }
+
+    fn set(&self, name: &str, value: &[u8]) -> Result<(), String> {
+        note(value);
+        self.0.set(name, value)
+    }
+
+    fn delete(&self, name: &str) -> Result<(), String> {
+        self.0.delete(name)
+    }
+
+    fn clear(&self) -> Result<(), String> {
+        self.0.clear()
+    }
 }
 
 #[cfg(any(windows, target_os = "linux"))]

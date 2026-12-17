@@ -168,6 +168,19 @@ pub async fn serve_until(
 
 type Reply<T> = Result<T, StatusReply>;
 
+/// An attempt to cross a boundary of the project from Linux (`logging/R4`).
+fn note_rejected(known: &Known, e: &FsError) {
+    use crate::logbook::{Actor, Component, rejected};
+    let what = match e {
+        FsError::Outside => "path_outside_project",
+        FsError::Protected(_) => "protected_file",
+        _ => return,
+    };
+    rejected(Component::Files, what, Actor::Agent)
+        .project(known.project_id())
+        .log();
+}
+
 fn refused(e: FsError) -> StatusReply {
     let code = match &e {
         FsError::Outside | FsError::Protected(_) => StatusCode::PermissionDenied,
@@ -262,7 +275,9 @@ impl Server {
 
     fn attributes_of(&self, id: u32, path: &str, follow: bool) -> Reply<Attrs> {
         let path = relative(path);
-        let entry = block_in_place(|| self.fs.metadata(path, follow)).map_err(refused)?;
+        let entry = block_in_place(|| self.fs.metadata(path, follow))
+            .inspect_err(|e| note_rejected(&self.known, e))
+            .map_err(refused)?;
         Ok(Attrs {
             id,
             attrs: attributes(&entry),
@@ -321,6 +336,7 @@ impl Handler for Server {
             };
             self.fs.open_write(path, mode)
         })
+        .inspect_err(|e| note_rejected(&self.known, e))
         .map_err(refused);
         if writes && file.is_err() {
             block_in_place(|| self.known.written(path));
@@ -407,12 +423,20 @@ impl Handler for Server {
         let _time = Timer::start(&self.stats, "setstat");
         let path = relative(&path);
         block_in_place(|| {
-            let entry = self.fs.metadata(path, true).map_err(refused)?;
+            let entry = self
+                .fs
+                .metadata(path, true)
+                .inspect_err(|e| note_rejected(&self.known, e))
+                .map_err(refused)?;
             if entry.kind != Kind::File || (wanted.size.is_none() && wanted.mtime.is_none()) {
                 return Ok(());
             }
             let mode = WriteMode::default();
-            let file = self.fs.open_write(path, mode).map_err(refused)?;
+            let file = self
+                .fs
+                .open_write(path, mode)
+                .inspect_err(|e| note_rejected(&self.known, e))
+                .map_err(refused)?;
             self.known.writes(path);
             let applied = apply(&file.into_std(), &wanted).map_err(|e| io(&e));
             self.known.written(path);
@@ -436,7 +460,9 @@ impl Handler for Server {
     async fn opendir(&mut self, id: u32, path: String) -> Reply<Handle> {
         let _time = Timer::start(&self.stats, "opendir");
         let path = relative(&path);
-        let entries = block_in_place(|| self.fs.list(path)).map_err(refused)?;
+        let entries = block_in_place(|| self.fs.list(path))
+            .inspect_err(|e| note_rejected(&self.known, e))
+            .map_err(refused)?;
         Ok(self.remember(id, Open::Dir(entries.into_iter())))
     }
 
@@ -463,6 +489,7 @@ impl Handler for Server {
             self.known.changed_by_linux(path);
             done
         })
+        .inspect_err(|e| note_rejected(&self.known, e))
         .map_err(refused)?;
         Ok(ok(id))
     }
@@ -475,6 +502,7 @@ impl Handler for Server {
             self.known.changed_by_linux(path);
             done
         })
+        .inspect_err(|e| note_rejected(&self.known, e))
         .map_err(refused)?;
         Ok(ok(id))
     }
@@ -487,6 +515,7 @@ impl Handler for Server {
             self.known.changed_by_linux(path);
             done
         })
+        .inspect_err(|e| note_rejected(&self.known, e))
         .map_err(refused)?;
         Ok(ok(id))
     }
@@ -512,6 +541,7 @@ impl Handler for Server {
             self.known.changed_by_linux(to);
             done
         })
+        .inspect_err(|e| note_rejected(&self.known, e))
         .map_err(refused)?;
         Ok(ok(id))
     }
@@ -519,7 +549,9 @@ impl Handler for Server {
     async fn readlink(&mut self, id: u32, path: String) -> Reply<Name> {
         let _time = Timer::start(&self.stats, "readlink");
         let path = relative(&path);
-        let target = block_in_place(|| self.fs.read_link(path)).map_err(refused)?;
+        let target = block_in_place(|| self.fs.read_link(path))
+            .inspect_err(|e| note_rejected(&self.known, e))
+            .map_err(refused)?;
         Ok(Name {
             id,
             files: vec![Item::dummy(target)],

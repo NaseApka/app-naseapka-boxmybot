@@ -8,6 +8,7 @@ use boxmybot::app::App;
 use boxmybot::backend::Backend;
 use boxmybot::cleanup;
 use boxmybot::cli::{self, Action};
+use boxmybot::events;
 use boxmybot::i18n::{self, tr_args};
 use boxmybot::settings::{self, Settings};
 use eframe::egui;
@@ -25,39 +26,135 @@ fn show_error(message: &str) {
     let _ = message;
 }
 
-/// Without a console a panic would leave no trace: append it to
-/// `crash.log` in the local data (`doc/operations.md`) and keep the default output.
+/// Without a console a panic would leave no trace: the records get the place
+/// in the code, never the text, which may contain anything (`logging/R2`).
 fn log_panics() {
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         default(info);
-        let backtrace = std::backtrace::Backtrace::force_capture();
-        write_crash_log(&format!("{info}\n{backtrace}"));
+        #[cfg(feature = "vm")]
+        if let Some(place) = info.location() {
+            use boxmybot::logbook::{Component, failure, finish};
+            let thread = std::thread::current();
+            failure(Component::App, "panicked", "app/panic")
+                .place(place.file(), place.line())
+                .id("thread", thread.name().unwrap_or("unnamed"))
+                .log();
+            if thread.name() != Some("logbook") {
+                finish();
+            }
+        }
     }));
 }
 
-/// Appends a line to `crash.log` in the local data (`doc/operations.md`).
-fn write_crash_log(text: &str) {
-    let Ok(dir) = boxmybot::paths::dir(boxmybot::paths::Kind::LocalData) else {
-        return;
-    };
-    let seconds = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or_default();
-    let line = format!(
-        "{seconds} {} {}: {text}\n",
-        boxmybot::VERSION,
-        std::env::args().skip(1).collect::<Vec<_>>().join(" ")
-    );
-    let _ = std::fs::create_dir_all(&dir);
-    if let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(dir.join("crash.log"))
+/// `abort()` in linked C code: addresses in the program, to be resolved with
+/// the symbols of the same build (`doc/development.md`).
+#[cfg(all(windows, feature = "vm"))]
+fn log_abort(offsets: &str) {
+    use boxmybot::logbook::{Component, failure, finish};
+    failure(Component::App, "aborted", "app/native_abort")
+        .offsets(offsets)
+        .log();
+    finish();
+}
+
+/// Connects the records to a process that is to be the core or the window;
+/// the others give their result to whoever started them (spec
+/// features/app/logging.md §Události ze šablony).
+fn connect_logbook(action: &Action) {
+    #[cfg(feature = "vm")]
     {
-        let _ = std::io::Write::write_all(&mut file, line.as_bytes());
+        use boxmybot::logbook::{self, Process};
+        match action {
+            Action::Run | Action::Background | Action::AfterUpdate => {
+                logbook::connect(Process::Core);
+            }
+            Action::Window => logbook::connect(Process::Window),
+            _ => {}
+        }
     }
+    #[cfg(not(feature = "vm"))]
+    let _ = action;
+}
+
+/// The process has become the core or the window.
+#[cfg(feature = "vm")]
+fn note_start(process: boxmybot::logbook::Process) {
+    use boxmybot::logbook::{self, Component, Process};
+    let previous_crash = match (process, logbook::folder()) {
+        (Process::Core, Ok(folder)) => boxmybot::health::previous_crash(&folder),
+        _ => None,
+    };
+    let (component, event) = match process {
+        Process::Core => (Component::App, "core_started"),
+        Process::Window => (Component::Window, "window_started"),
+    };
+    let cpus = std::thread::available_parallelism().map_or(0, |n| n.get());
+    logbook::event(component, event)
+        .version("app_version", boxmybot::VERSION)
+        .version("system", std::env::consts::OS)
+        .version("processor", std::env::consts::ARCH)
+        .number("cpus", cpus as u64)
+        .number("memory_mb", boxmybot::computer::memory_mb().unwrap_or(0))
+        .log();
+    if process == Process::Core
+        && let Ok(folder) = logbook::folder()
+    {
+        boxmybot::health::core_starts(&folder, previous_crash);
+        logbook::note_version(&folder);
+    }
+}
+
+/// Signing out ends programs by a signal: the core quits as from the menu,
+/// so Linux saves its data and it does not look like a crash.
+#[cfg(all(unix, core_process, feature = "mcp"))]
+fn quit_on_signal(runtime: &tokio::runtime::Handle) {
+    use tokio::signal::unix::{SignalKind, signal};
+    runtime.spawn(async {
+        let (Ok(mut term), Ok(mut hang_up)) = (
+            signal(SignalKind::terminate()),
+            signal(SignalKind::hangup()),
+        ) else {
+            return;
+        };
+        tokio::select! {
+            _ = term.recv() => {}
+            _ = hang_up.recv() => {}
+        }
+        std::thread::spawn(quit);
+    });
+}
+
+#[cfg(feature = "vm")]
+fn end_logbook(component: boxmybot::logbook::Component, event: &'static str, ok: bool) {
+    use boxmybot::logbook;
+    let reason = if ok { "requested" } else { "error" };
+    logbook::event(component, event).tag("reason", reason).log();
+    logbook::finish();
+}
+
+/// A smaller failure the app goes on without; the text stays out of the
+/// records (`logging/R2`).
+fn note(event: &'static str, code: &'static str, detail: &str) {
+    #[cfg(feature = "vm")]
+    {
+        use boxmybot::logbook::{Component, warning};
+        warning(Component::App, event, code).detail(detail).log();
+    }
+    #[cfg(not(feature = "vm"))]
+    let _ = (event, code, detail);
+}
+
+#[cfg(feature = "mcp")]
+fn no_diagnostics(detail: &str) {
+    use boxmybot::logbook::{Component, failure};
+    failure(
+        Component::Diagnostics,
+        "not_started",
+        "diagnostics/prepare_failed",
+    )
+    .detail(detail)
+    .log();
 }
 
 fn main() -> ExitCode {
@@ -72,12 +169,14 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
-    log_panics();
-    #[cfg(all(windows, feature = "vm"))]
-    boxmybot::log_aborts(write_crash_log);
+    let args: Vec<String> = std::env::args().skip(1).collect();
     // Errors before the settings are loaded speak the system language.
     i18n::apply(None);
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let action = cli::parse(args.iter().filter(|a| *a != cli::SEPARATE_ACCOUNT));
+    connect_logbook(&action);
+    log_panics();
+    #[cfg(all(windows, feature = "vm"))]
+    boxmybot::log_aborts(log_abort);
     // The first start after installing for a separate account skips the
     // welcome screen (`ui/R11`); later starts keep the saved choice.
     if args.iter().any(|a| a == cli::SEPARATE_ACCOUNT) {
@@ -90,16 +189,26 @@ fn main() -> ExitCode {
             })
         });
         if let Err(e) = saved {
-            eprintln!("state.yaml: {e}");
+            note("account_choice_not_saved", "app/state_write", &e);
         }
     }
-    let action = cli::parse(args.iter().filter(|a| *a != cli::SEPARATE_ACCOUNT));
     #[cfg(target_os = "macos")]
     if matches!(action, Action::Run | Action::Background) && misplaced() {
+        #[cfg(feature = "vm")]
+        boxmybot::logbook::finish();
         return ExitCode::FAILURE;
     }
     // The installer calls the others and reports their errors itself.
     let for_user = matches!(action, Action::Run | Action::Background | Action::Window);
+    let failed = match &action {
+        Action::Run | Action::AfterUpdate => "run-failed",
+        Action::Background => "background-failed",
+        Action::Window => "window-failed",
+        Action::Quit => "quit-failed",
+        Action::UninstallCleanup { .. } | Action::Uninstall { .. } => "uninstall-failed",
+        Action::Register => "register-failed",
+        Action::Version | Action::Test | Action::Error(_) => "cli-failed",
+    };
     let result = match action {
         Action::Version => {
             println!("{}", cli::version_line());
@@ -122,7 +231,9 @@ fn main() -> ExitCode {
             if let (Err(reason), Some(path)) = (&result, report)
                 && let Err(e) = cleanup::write_report(&path, reason)
             {
-                eprintln!("{}: {e}", path.display());
+                events::warning("main", "cleanup-report-failed")
+                    .io(&e)
+                    .send();
             }
             result
         }
@@ -134,10 +245,18 @@ fn main() -> ExitCode {
         }
         Action::Uninstall { delete_data } => uninstall(delete_data),
     };
+    if let Err(message) = &result {
+        eprintln!("{message}");
+        events::error("main", failed).detail(message).send_printed();
+    }
+    #[cfg(feature = "vm")]
+    {
+        boxmybot::health::core_ends();
+        boxmybot::logbook::finish();
+    }
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
-            eprintln!("{message}");
             if for_user {
                 show_error(&message);
             }
@@ -161,7 +280,7 @@ fn promote_tray_icon() {
             match promoted {
                 Ok(true) => return,
                 Ok(false) => {}
-                Err(e) => eprintln!("cannot show the icon in the taskbar: {e}"),
+                Err(e) => note("tray_icon_not_promoted", "app/tray_promote", &e),
             }
         }
     });
@@ -177,6 +296,7 @@ fn misplaced() -> bool {
     }
     let message = i18n::tr("misplaced");
     eprintln!("{message}");
+    events::error("main", "misplaced").send_printed();
     // The texts are arguments, not a part of the script.
     let shown = std::process::Command::new("osascript")
         .args(["-e", "on run argv"])
@@ -187,7 +307,7 @@ fn misplaced() -> bool {
         .args(["-e", "end run", boxmybot::APP_NAME, &message])
         .status();
     if let Err(e) = shown {
-        eprintln!("osascript: {e}");
+        events::warning("main", "alert-failed").io(&e).send();
     }
     true
 }
@@ -239,7 +359,7 @@ fn uninstall(delete_data: bool) -> Result<(), String> {
         Box::new(|cc| Ok(Box::new(Report::new(&cc.egui_ctx, left)))),
     );
     if let Err(e) = shown {
-        eprintln!("cannot show the window: {e}");
+        note("uninstall_report_not_shown", "app/window", &e.to_string());
         return Err(notified(text));
     }
     Err(text)
@@ -291,7 +411,10 @@ fn show_window(
 
 #[cfg(not(core_process))]
 fn run() -> Result<(), String> {
-    use boxmybot::backend::Local;
+    use boxmybot::{backend::Local, paths};
+
+    let cache = paths::dir(paths::Kind::Cache).map_err(|e| e.to_string())?;
+    events::take_install_failure(&cache);
     show_window(|ctx, settings| Box::new(Local::start(ctx, settings)))
 }
 
@@ -447,6 +570,9 @@ fn background(open_window: bool) -> Result<(), String> {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         if let Some(primary) = ipc::acquire(&dir)? {
+            #[cfg(feature = "vm")]
+            note_start(boxmybot::logbook::Process::Core);
+            events::take_install_failure(&dir);
             let settings = settings::load()?;
             i18n::apply(settings.language.as_deref());
             // The app starts its background work here and returns a function
@@ -461,11 +587,11 @@ fn background(open_window: bool) -> Result<(), String> {
                 backup_requests,
                 activity,
             } = start_mcp()?;
-            return background::system::run(primary, &settings, open_window, |core| {
+            let ended = background::system::run(primary, &settings, open_window, |core| {
                 let initialized = store::state_path()
                     .and_then(|path| autostart::initialize(&path, autostart::system::set));
                 if let Err(e) = initialized {
-                    eprintln!("cannot turn on the start after sign-in: {e}");
+                    note("autostart_not_set", "app/autostart", &e);
                     core.notify(&e);
                 }
                 #[cfg(windows)]
@@ -501,6 +627,8 @@ fn background(open_window: bool) -> Result<(), String> {
                 }
                 #[cfg(feature = "mcp")]
                 core.serve_mcp(mcp.clone());
+                #[cfg(all(unix, feature = "mcp"))]
+                quit_on_signal(mcp.handle());
                 #[cfg(feature = "mcp")]
                 match (store::projects_path(), store::state_path()) {
                     (Ok(projects), Ok(state)) => {
@@ -533,7 +661,7 @@ fn background(open_window: bool) -> Result<(), String> {
                                 let data =
                                     match boxmybot::paths::dir(boxmybot::paths::Kind::LocalData) {
                                         Ok(data) => data,
-                                        Err(e) => return eprintln!("diagnostics: {e}"),
+                                        Err(e) => return no_diagnostics(&e.to_string()),
                                     };
                                 let real = boxmybot::diagnostics_run::Real::new(
                                     linux.clone(),
@@ -552,7 +680,7 @@ fn background(open_window: bool) -> Result<(), String> {
                                             real, report,
                                         ));
                                     }
-                                    Err(e) => eprintln!("diagnostics: {e}"),
+                                    Err(e) => no_diagnostics(&e),
                                 }
                             }));
                         }
@@ -564,7 +692,9 @@ fn background(open_window: bool) -> Result<(), String> {
                         );
                         core.serve_domain_requests(requests, published, projects, state)
                     }
-                    (Err(e), _) | (_, Err(e)) => core.notify(&e),
+                    (Err(e), _) | (_, Err(e)) => {
+                        core.notify_error(boxmybot::logbook::Component::App, "app/data_folder", &e)
+                    }
                 }
                 Box::new(move || {
                     #[cfg(feature = "mcp")]
@@ -573,15 +703,20 @@ fn background(open_window: bool) -> Result<(), String> {
                         // The whole quitting may take 5 seconds.
                         let started = Instant::now();
                         mcp.handle().block_on(linux.stop(Duration::from_secs(4)));
-                        let linux_off = started.elapsed();
                         mcp.stop();
-                        eprintln!(
-                            "quit: Linux off in {linux_off:.1?}, sessions closed in {:.1?}",
-                            started.elapsed() - linux_off
-                        );
+                        boxmybot::logbook::event(boxmybot::logbook::Component::App, "work_stopped")
+                            .took(started.elapsed())
+                            .log();
                     }
                 })
             });
+            #[cfg(feature = "vm")]
+            end_logbook(
+                boxmybot::logbook::Component::App,
+                "core_ended",
+                ended.is_ok(),
+            );
+            return ended;
         }
         if !open_window {
             return Ok(());
@@ -631,7 +766,7 @@ fn start_mcp() -> Result<McpParts, String> {
         boxmybot::agent_setup::update_copy(&installed, &local)
     });
     if let Err(e) = copied {
-        eprintln!("cannot prepare the connector for Codex: {e}");
+        note("codex_connector_not_prepared", "app/connector_copy", &e);
     }
     let linux = Linux::new(Config {
         image: exe.with_file_name("vm"),
@@ -666,7 +801,7 @@ fn start_mcp() -> Result<McpParts, String> {
                 s.pending_home_removals.remove(&user);
                 Ok(())
             }) {
-                eprintln!("state.yaml: {e}");
+                note("home_removal_not_saved", "app/state_write", &e);
             }
         },
     );
@@ -697,7 +832,16 @@ fn window() -> Result<(), String> {
     let dir = paths::dir(paths::Kind::Cache).map_err(|e| e.to_string())?;
     match backend::connect(&dir)? {
         Some(connection) => {
-            show_window(|ctx, _settings| Box::new(CoreLink::start(ctx, connection)))
+            #[cfg(feature = "vm")]
+            note_start(boxmybot::logbook::Process::Window);
+            let shown = show_window(|ctx, _settings| Box::new(CoreLink::start(ctx, connection)));
+            #[cfg(feature = "vm")]
+            end_logbook(
+                boxmybot::logbook::Component::Window,
+                "window_ended",
+                shown.is_ok(),
+            );
+            shown
         }
         None => Ok(()),
     }

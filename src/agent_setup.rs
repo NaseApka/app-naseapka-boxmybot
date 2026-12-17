@@ -216,7 +216,13 @@ fn end_programs_in(dir: &Path) {
         command
     };
     if let Err(e) = command.output() {
-        eprintln!("cannot end the copies of the connector: {e}");
+        crate::logbook::warning(
+            crate::logbook::Component::App,
+            "connector_copies_not_ended",
+            "app/connector_end",
+        )
+        .detail(&e)
+        .log();
     }
 }
 

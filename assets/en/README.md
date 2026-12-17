@@ -2,6 +2,9 @@
 
 [🇨🇿 Čeština](../../README.md) · 🇬🇧 **English**
 
+[Description](#description) · Installation: [Windows](#install-windows), [Mac](#install-macos),
+[Linux](#install-linux) · [License](#license) · [Website](https://boxmybot.com)
+
 **A unified environment for people who want to work with AI but are not programmers
 or administrators. Chatbots use it to run potentially dangerous operations
 separately from your computer and data, and they can only get where you let them.**
@@ -55,20 +58,22 @@ projects and settings on it fairly easily from the backup on GitHub.
 
 - [Description](#description)
 - [Architecture](#architecture)
-    - [Windows](#windows)
-    - [Mac](#mac)
-    - [Linux](#linux)
-- [Installation](#installation)
-    - [Windows](#installing-on-windows)
-    - [Mac](#installing-on-mac)
-    - [Linux](#installing-on-linux)
-    - [Verifying a package's origin](#verifying-a-packages-origin)
-    - [If your antivirus blocks the app](#if-your-antivirus-blocks-the-app)
-    - [Uninstalling](#uninstalling)
+    - [Windows](#architecture-windows)
+    - [Mac](#architecture-macos)
+    - [Linux](#architecture-linux)
+- [Installation](#install)
+    - [Windows](#install-windows)
+    - [Mac](#install-macos)
+    - [Linux](#install-linux)
+    - [Verifying a package's origin](#verify-package)
+    - [If your antivirus blocks the app](#antivirus)
+    - [Uninstalling](#uninstall)
 - [Development](#development)
     - [Build](#build)
-    - [Running and checks](#running-and-checks)
+    - [Running and checks](#run-and-check)
 - [License](#license)
+
+<a id="description"></a>
 
 ## Description
 
@@ -76,6 +81,8 @@ BoxMyBot lets you use AI safely for programming, data processing, and similar
 work. The chatbot, which we call the agent from here on, gets only the folders you
 choose and only the internet addresses you allow. It has to ask for anything more.
 It runs commands in an isolated environment.
+
+<a id="your-part"></a>
 
 ### What is expected of you
 
@@ -92,6 +99,8 @@ For BoxMyBot to help you and keep your data safe, it needs this from you:
 - **Keep in mind that BoxMyBot only controls what the agent does through
   it.** What else it may do is set in the agent itself.
 
+<a id="responsibility"></a>
+
 ### Who is responsible for what
 
 When you use BoxMyBot as instructed, the app is designed to keep the agent from
@@ -104,7 +113,11 @@ BoxMyBot is an open project that we make available for free. We do what we can t
 make it work reliably and safely, but we provide it without warranty. See the
 [license](#license) for details.
 
+<a id="architecture"></a>
+
 ## Architecture
+
+<a id="security-layers"></a>
 
 ### Security is like an ogre… ahem, an onion
 
@@ -125,17 +138,25 @@ the next one can still stop the attack. BoxMyBot therefore follows these princip
 - **Keep passwords out of the way.** They are in the system keychain, not in files
   on disk.
 
+<a id="architecture-windows"></a>
+
 ### Windows
 
 ![Isolation layers on Windows: a computer with my account containing the ChatGPT / Claude desktop app and my data. ChatGPT / Claude is connected to BoxMyBot via MCP. Inside BoxMyBot, a virtual machine (QEMU) with Linux (Alpine) runs in Windows isolation (AppContainer). Linux provides Python, a shell, Git, ImageMagick, curl, jq, and standard Linux tools; the project user there has a project folder and runs commands that work with the project folder. The project folder reaches the project data inside my data through the BoxMyBot firewall, and commands reach the internet through the firewall. Next to the virtual machine, BoxMyBot provides a browser (Chromium), Git (GitHub), and copying to servers (SFTP, FTPS).](../media/isolation-layers-windows-en.svg)
+
+<a id="architecture-macos"></a>
 
 ### Mac
 
 ![Isolation layers on a Mac: a computer with my account containing the ChatGPT / Claude desktop app and my data. ChatGPT / Claude is connected to BoxMyBot via MCP. Inside BoxMyBot, a virtual machine (Virtualization.framework) runs Linux (Alpine). Linux provides Python, a shell, Git, ImageMagick, curl, jq, and standard Linux tools; the project user there has a project folder and runs commands that work with the project folder. The project folder reaches the project data inside my data through the BoxMyBot firewall, and commands reach the internet through the firewall. Next to the virtual machine, BoxMyBot provides a browser (Chromium), Git (GitHub), and copying to servers (SFTP, FTPS).](../media/isolation-layers-macos-en.svg)
 
+<a id="architecture-linux"></a>
+
 ### Linux
 
 ![Isolation layers on Linux: a computer with my account containing the ChatGPT / Claude desktop app and my data. ChatGPT / Claude is connected to BoxMyBot via MCP. Inside BoxMyBot, a virtual machine (QEMU, KVM) with Linux (Alpine) runs in Linux isolation (Landlock, seccomp). Linux provides Python, a shell, Git, ImageMagick, curl, jq, and standard Linux tools; the project user there has a project folder and runs commands that work with the project folder. The project folder reaches the project data inside my data through the BoxMyBot firewall, and commands reach the internet through the firewall. Next to the virtual machine, BoxMyBot provides a browser (Chromium), Git (GitHub), and copying to servers (SFTP, FTPS).](../media/isolation-layers-linux-en.svg)
+
+<a id="install"></a>
 
 ## Installation
 
@@ -143,6 +164,12 @@ You don't have to find out yourself whether your computer meets the
 requirements. The installation command checks it before downloading the app.
 If something doesn't meet them, it tells you what and asks whether to continue.
 On an unsupported system or processor, you can't continue.
+
+If the installation fails, it shows the step and the error code in Czech, for
+example "krok download-package, kód download-failed" (krok = step, kód = code).
+Copy them and send them to podpora@naseapka.cz.
+
+<a id="install-windows"></a>
 
 ### Installing on Windows
 
@@ -163,6 +190,8 @@ Neither the installer nor the program is digitally signed, so Windows may displa
 enabled, and no later than October 12, 2027. [Microsoft](https://learn.microsoft.com/windows/whats-new/extended-security-updates)
 explains how to enable ESU.
 
+<a id="install-macos"></a>
+
 ### Installing on Mac
 
 Open Terminal and run:
@@ -176,6 +205,8 @@ and 4 logical processors. The app installs into `~/Applications` without an
 administrator password.
 
 If macOS blocks the app, open **System Settings → Privacy & Security**, find the message about this app near the bottom, and click **Open Anyway**. Your Mac may ask for an administrator password. If that doesn't help, write to us at podpora@naseapka.cz.
+
+<a id="install-linux"></a>
 
 ### Installing on Linux
 
@@ -191,6 +222,8 @@ versions, but we don't guarantee it. If you want to run it on another system
 or help us test it there, let us know. The app installs into `~/.local/lib/boxmybot/`
 without administrator rights and appears in the application list.
 
+<a id="verify-package"></a>
+
 ### Verifying a package's origin
 
 For every package, GitHub publishes an attestation that it was built from the
@@ -200,6 +233,8 @@ app's public source code. You can verify a downloaded package with
 ```sh
 gh attestation verify <file> --repo NaseApka/app-naseapka-boxmybot
 ```
+
+<a id="antivirus"></a>
 
 ### If your antivirus blocks the app
 
@@ -218,6 +253,8 @@ it if you send it this text. Fill in the details in parentheses:
 
 The folder is `%LOCALAPPDATA%\Programs\boxmybot` on Windows,
 `~/Applications/boxmybot.app` on Mac, and `~/.local/lib/boxmybot/` on Linux.
+
+<a id="uninstall"></a>
 
 ### Uninstalling
 
@@ -238,9 +275,13 @@ Remove the connection to your agent yourself:
   `~/.codex/` on Mac and Linux), delete the `mcp_servers` section that belongs to
   BoxMyBot.
 
+<a id="development"></a>
+
 ## Development
 
 The whole app is written with AI. People decide what it should do and check the result.
+
+<a id="build"></a>
 
 ### Build
 
@@ -253,6 +294,8 @@ make windows   # dist/boxmybot-<version>-x86_64-windows.zip
 The built binaries are in `dist/` at the repository root (ignored by git).
 The version comes from `version` in `Cargo.toml`.
 
+<a id="run-and-check"></a>
+
 ### Running and checks
 
 ```sh
@@ -261,6 +304,8 @@ make check                    # text checks, formatting, clippy, tests
 python3 scripts/check_docs.py
 python3 scripts/check_reqvis.py
 ```
+
+<a id="license"></a>
 
 ## License
 

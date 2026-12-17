@@ -104,7 +104,7 @@ odinstalace.
 |---|---|
 | `settings.yaml`: složka pro projekty, vzhled a další volby | `%APPDATA%\naseapka\boxmybot\config\` |
 | `state.yaml`: vnitřní stav appky na tomto počítači; u povolených projektů jen otisk SHA-256 tokenu agenta, ne token | `%LOCALAPPDATA%\naseapka\boxmybot\data\` |
-| `crash.log`: záznam pádu appky (chyba a místo v kódu) pro diagnostiku; smí se smazat | `%LOCALAPPDATA%\naseapka\boxmybot\data\` |
+| `logs/`: záznamy o činnosti a o pádech pro diagnostiku (§Záznamy o činnosti); smí se smazat | `%LOCALAPPDATA%\naseapka\boxmybot\data\` |
 | `linux\data.qcow2`: disk Linuxu s domovy projektů, roste podle potřeby až do 32 GB; po vypnutí Linuxu se zmenší, pokud by to uvolnilo víc než 1 GB (`qemu-img` v AppContaineru emulátoru, do nového souboru a výměna) | `%LOCALAPPDATA%\naseapka\boxmybot\data\` |
 | `linux\sizes.json`: poslední zjištěné velikosti domovů a disku Linuxu pro okno; smí se smazat | `%LOCALAPPDATA%\naseapka\boxmybot\data\` |
 | pomocné soubory běžící appky, jdou kdykoli vytvořit znovu | `%LOCALAPPDATA%\naseapka\boxmybot\cache\` |
@@ -144,6 +144,32 @@ složek projektů se hodnoty nezapisují.
 
 Odkaz na web NašíApky v okně „O aplikaci“ otevře až uživatel ve svém
 prohlížeči.
+
+Když selže instalace skriptem nebo instalátorem, zůstane v cache malý soubor
+`install-failure.txt` s časem, krokem a kódem selhání, bez osobních údajů.
+Appka ho po příštím startu převezme do záznamů o činnosti a smaže.
+
+## Záznamy o činnosti
+
+Appka si ve složce `logs/` ve svých datech vede záznamy, jeden řádek JSON na
+událost. Nic z nich nikam neposílá.
+
+| Soubory | Co v nich je | Jak dlouho |
+|---|---|---|
+| `operational-…` | start a konec appky a Linuxu, volání nástrojů, příkazy, zablokovaná spojení, zálohy, přenosy a chyby | 14 dní, nejvýš 50 MB |
+| `security-…` | povolení a zamítnutí, změny vzdálených serverů, připojení agentů a GitHubu, odmítnuté pokusy o překročení hranic | 90 dní, nejvýš 5 MB |
+
+Záznam má čas (UTC), část appky, událost, kód chyby a náhodné číslo projektu.
+Vše, co vyvolalo jedno volání agenta, má stejné `request_id`. Opakovaná stejná
+chyba se zapíše jednou a pak souhrnem s počtem (`repeat_count`). Hesla, obsah
+souborů, argumenty ani výstup příkazů a názvy projektů a souborů v záznamech
+nejsou; u příkazu je jen název programu.
+
+Uživatel je uloží do jednoho souboru v Nastavení, oddíl Záznamy. Odinstalace je
+smaže vždy.
+
+Soubor `logs/running` existuje, jen když appka běží. Najde-li ho při startu,
+ohlásí, že minule nečekaně skončila.
 
 ## Kontrola, že vše funguje
 
@@ -215,6 +241,9 @@ v okénku s chybou. Pomůže soubor opravit, nebo smazat a složku vybrat znovu.
   z jiného účtu se připojit nejde.
 - Zápis mnoha malých souborů z Linuxu do složky projektu je pomalý, desítky
   milisekund na soubor. Agent má pokyn držet balíčky a mezivýsledky v domově.
+- Změnu obsahu souboru provedenou v počítači zaznamenají programy v Linuxu
+  do sekundy. Nový, smazaný nebo přejmenovaný soubor je hned vidět ve výpisu,
+  ale některé programy sledující soubory je potřeba restartovat.
 - Projekty jsou v Linuxu oddělené uživateli. Kdo by v něm získal práva správce,
   viděl by domovy všech projektů a připojené složky povolených projektů, nic
   dalšího na počítači.
@@ -223,10 +252,8 @@ v okénku s chybou. Pomůže soubor opravit, nebo smazat a složku vybrat znovu.
   `~/tmp` je v paměti Linuxu (nejvýš 1 GB na projekt) a nezapisuje se na disk.
 - První spuštění Linuxu po instalaci může zdržet antivirus, který čte nové
   soubory.
-- Příkazy v Linuxu se zatím nedostanou na internet.
 - Instalátor počítá logické procesory, takže dvoujádrový procesor se čtyřmi
   vlákny neohlásí.
-- Upozornění appky se zobrazují pod odesílatelem „Windows PowerShell“.
 - Zákaz spouštění ve Správci úloh Windows appka nevidí.
 - Složka pro projekty nesmí být na síti ani obsahovat soubory appky, tedy ani
   celá domovská složka uživatele.

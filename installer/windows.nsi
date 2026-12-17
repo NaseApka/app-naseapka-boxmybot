@@ -45,11 +45,69 @@ Var DeleteData
 Var DeleteDataBox
 Var Unmet    ; unmet requirements, one per line
 Var Replaced ; 1 = the previous version waits in $INSTDIR.old
+Var Recorded ; 1 = the failure is already in the record for the app
 Var RunArgs  ; /RUNARGS=<switches> from the install script, for the first start
+
+; --- Record of a failure --------------------------------------------------
+
+; For the app, which takes it over after its next start (SPEC.md §Záznam
+; o selhání instalace). Only codes, never a path or a text. A record that
+; cannot be written changes nothing.
+!macro RecordFailure STEP CODE
+  Push "${STEP}"
+  Push "${CODE}"
+  Call RecordFailure
+!macroend
+
+Function RecordFailure
+  Exch $R1 ; code
+  Exch
+  Exch $R0 ; step
+  Push $R2
+  Push $R3
+  Push $R4
+  Push $R5
+  Push $R6
+  Push $R7
+  Push $R8
+  StrCpy $Recorded 1
+  ; SYSTEMTIME in UTC: year, month, day of week, day, hour, minute, second, ms
+  System::Call "*(&i2, &i2, &i2, &i2, &i2, &i2, &i2, &i2) p .R2"
+  System::Call "kernel32::GetSystemTime(p R2)"
+  System::Call "*$R2(&i2 .R3, &i2 .R4, &i2, &i2 .R5, &i2 .R6, &i2 .R7, &i2 .R8, &i2)"
+  System::Free $R2
+  IntFmt $R4 "%02d" $R4
+  IntFmt $R5 "%02d" $R5
+  IntFmt $R6 "%02d" $R6
+  IntFmt $R7 "%02d" $R7
+  IntFmt $R8 "%02d" $R8
+  CreateDirectory "$LOCALAPPDATA\naseapka\${APP_ID}\cache"
+  ClearErrors
+  FileOpen $R2 "$LOCALAPPDATA\naseapka\${APP_ID}\cache\install-failure.txt" w
+  ${IfNot} ${Errors}
+    FileWrite $R2 "time=$R3-$R4-$R5T$R6:$R7:$R8Z$\r$\n"
+    FileWrite $R2 "version=${VERSION}$\r$\n"
+    FileWrite $R2 "source=installer$\r$\n"
+    FileWrite $R2 "step=$R0$\r$\n"
+    FileWrite $R2 "code=$R1$\r$\n"
+    FileClose $R2
+  ${EndIf}
+  ClearErrors
+  Pop $R8
+  Pop $R7
+  Pop $R6
+  Pop $R5
+  Pop $R4
+  Pop $R3
+  Pop $R2
+  Pop $R0
+  Pop $R1
+FunctionEnd
 
 ; --- Requirements ---------------------------------------------------------
 
 Function .onInit
+  StrCpy $Recorded 0
   StrCpy $Replaced 0
   StrCpy $Unmet ""
   ${GetParameters} $0
@@ -63,7 +121,8 @@ Function .onInit
   ; ARM) runs emulated.
 !if "${ARCH}" == "aarch64"
   ${IfNot} ${IsNativeARM64}
-    MessageBox MB_OK|MB_ICONSTOP "Tahle verze je jen pro počítače s procesorem ARM. Stáhněte si verzi x86_64." /SD IDOK
+    !insertmacro RecordFailure "check-computer" "unsupported-processor"
+    MessageBox MB_OK|MB_ICONSTOP "Tahle verze je jen pro počítače s procesorem ARM. Stáhněte si verzi x86_64. (krok check-computer, kód unsupported-processor)" /SD IDOK
     SetErrorLevel 2
     Quit
   ${EndIf}
@@ -71,7 +130,8 @@ Function .onInit
   ${If} ${IsNativeARM64}
     StrCpy $Unmet "$Unmet$\n• procesor x86-64 (tenhle počítač má ARM, program poběží pomaleji nebo vůbec)"
   ${ElseIfNot} ${IsNativeAMD64}
-    MessageBox MB_OK|MB_ICONSTOP "Program potřebuje 64bitový počítač." /SD IDOK
+    !insertmacro RecordFailure "check-computer" "unsupported-processor"
+    MessageBox MB_OK|MB_ICONSTOP "Program potřebuje 64bitový počítač. (krok check-computer, kód unsupported-processor)" /SD IDOK
     SetErrorLevel 2
     Quit
   ${EndIf}
@@ -139,6 +199,9 @@ Function Rollback
 FunctionEnd
 
 Function .onInstFailed
+  ${If} $Recorded <> 1
+    !insertmacro RecordFailure "install" "unexpected"
+  ${EndIf}
   Call Rollback
 FunctionEnd
 
@@ -175,7 +238,8 @@ Section "Install"
       Sleep 500
     ${Loop}
     ${If} $Replaced <> 1
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${DISPLAY_NAME} nebo jeho součást ještě běží. Zavřete ho i programy, které ho používají, a zkuste to znovu." /SD IDCANCEL IDRETRY move
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${DISPLAY_NAME} nebo jeho součást ještě běží. Zavřete ho i programy, které ho používají, a zkuste to znovu. (krok replace, kód app-running)" /SD IDCANCEL IDRETRY move
+      !insertmacro RecordFailure "replace" "app-running"
       Call Fail
     ${EndIf}
   ${EndIf}
@@ -190,7 +254,8 @@ Section "Install"
   SetDetailsPrint lastused
   WriteUninstaller "$INSTDIR\uninstall.exe"
   ${If} ${Errors}
-    MessageBox MB_OK|MB_ICONSTOP "Soubory se nepodařilo zapsat. Zůstává předchozí stav." /SD IDOK
+    !insertmacro RecordFailure "unpack" "write-failed"
+    MessageBox MB_OK|MB_ICONSTOP "Soubory se nepodařilo zapsat. Zůstává předchozí stav. (krok unpack, kód write-failed)" /SD IDOK
     Call Fail
   ${EndIf}
   StrCpy $Replaced 0

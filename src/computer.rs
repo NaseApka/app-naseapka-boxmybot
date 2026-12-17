@@ -8,6 +8,35 @@ pub fn memory_mb() -> Option<u64> {
     bytes().filter(|b| *b > 0).map(whole_gb)
 }
 
+/// When the computer was started, in Unix seconds.
+#[cfg(feature = "vm")]
+pub fn started_at() -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        let text = std::fs::read_to_string("/proc/stat").ok()?;
+        let line = text.lines().find_map(|l| l.strip_prefix("btime "))?;
+        line.trim().parse().ok()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        // `{ sec = 1797500000, usec = 0 } Thu Dec 17 …`
+        let out = std::process::Command::new("/usr/sbin/sysctl")
+            .args(["-n", "kern.boottime"])
+            .output()
+            .ok()?;
+        let text = String::from_utf8(out.stdout).ok()?;
+        let (_, rest) = text.split_once("sec = ")?;
+        rest.split(',').next()?.trim().parse().ok()
+    }
+    #[cfg(windows)]
+    {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?;
+        Some((now.checked_sub(crate::win32::uptime())?).as_secs())
+    }
+}
+
 fn whole_gb(bytes: u64) -> u64 {
     bytes.div_ceil(1024 * MB) * 1024
 }

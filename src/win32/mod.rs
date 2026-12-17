@@ -44,6 +44,15 @@ pub fn memory_bytes() -> Option<u64> {
     Some(status.ullTotalPhys)
 }
 
+/// Time since the computer was started.
+#[cfg(feature = "vm")]
+pub fn uptime() -> std::time::Duration {
+    // SAFETY: no arguments and no conditions.
+    std::time::Duration::from_millis(unsafe {
+        windows::Win32::System::SystemInformation::GetTickCount64()
+    })
+}
+
 static ABORT_LOG: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
 
 pub fn log_aborts(write: fn(&str)) {

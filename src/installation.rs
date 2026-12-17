@@ -124,7 +124,9 @@ fn unpack_image(image: &Path, new: &Path) -> Result<(), String> {
         "hdiutil",
         &["detach".as_ref(), "-quiet".as_ref(), mount.as_ref()],
     ) {
-        eprintln!("cannot detach the disk image: {e}");
+        crate::events::warning("installation", "detach-image-failed")
+            .detail(e)
+            .send();
     }
     copied?;
     run(
@@ -198,7 +200,9 @@ pub fn remove_previous() {
     if let Some(dir) = program_dir()
         && let Err(e) = remove_dir(&sibling(&dir, "old"))
     {
-        eprintln!("cannot remove the previous version: {e}");
+        crate::events::warning("installation", "remove-previous-failed")
+            .detail(e)
+            .send();
     }
 }
 

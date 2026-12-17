@@ -201,7 +201,7 @@ pub(crate) fn dialog_with(
     dialog_of_width(ctx, id, title, DIALOG_WIDTH, add, footer)
 }
 
-fn dialog_of_width(
+pub(crate) fn dialog_of_width(
     ctx: &egui::Context,
     id: &str,
     title: &str,
@@ -245,6 +245,8 @@ pub struct App {
     github: crate::github_ui::GithubPanel,
     #[cfg(feature = "mcp")]
     settings_backup: crate::settings_backup_ui::SettingsBackupPanel,
+    #[cfg(feature = "mcp")]
+    logs: crate::logs_ui::LogsPanel,
     /// The folder of projects of a restored backup, offered (`backup/R5`).
     root_offer: Option<PathBuf>,
     /// Zkontrolovat, že vše funguje (`ui/R5`).
@@ -331,6 +333,8 @@ impl App {
             github: Default::default(),
             #[cfg(feature = "mcp")]
             settings_backup: Default::default(),
+            #[cfg(feature = "mcp")]
+            logs: Default::default(),
             root_offer: None,
             diagnostics_open: false,
             diagnostics_copied: false,
@@ -869,7 +873,12 @@ impl App {
             }
             #[cfg(feature = "mcp")]
             self.settings_backup.show(ui, self.backend.as_ref());
+            #[cfg(feature = "mcp")]
+            self.logs.show(ui);
         });
+        // Esc or a click outside belongs to the preview.
+        #[cfg(feature = "mcp")]
+        let open = open || self.logs.is_open();
         // While uninstall asks, Esc or a click outside belongs to it.
         #[cfg(unix)]
         let open = open || self.uninstall_confirm.is_some();
@@ -1276,6 +1285,33 @@ impl App {
             }
         });
         ui.separator();
+    }
+
+    /// Parts of the app that failed, with the way to find out more
+    /// (`logging/R5`).
+    #[cfg(feature = "mcp")]
+    fn problems_bar(&mut self, ui: &mut egui::Ui) {
+        for problem in self.backend.problems() {
+            ui.colored_label(ui.visuals().error_fg_color, problem.text());
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(tr("problem-diagnostics")).clicked() {
+                    self.diagnostics_open = true;
+                    self.diagnostics_copied = false;
+                    if !self.backend.diagnostics().running() {
+                        self.backend.run_diagnostics();
+                    }
+                }
+                if problem == crate::health::Problem::LinuxNotResponding
+                    && ui.button(tr("linux-stop-confirm")).clicked()
+                {
+                    self.backend.stop_linux();
+                }
+                if ui.button(tr("close")).clicked() {
+                    self.backend.dismiss_problem(problem);
+                }
+            });
+            ui.separator();
+        }
     }
 
     /// Once, when Linux runs in the software mode (spec ubuntu.md
@@ -1862,6 +1898,8 @@ impl App {
             }
             self.blocked_bar(ui);
             #[cfg(feature = "mcp")]
+            self.problems_bar(ui);
+            #[cfg(feature = "mcp")]
             self.slow_linux_bar(ui);
             self.update_bar(ui);
             if let Some(e) = &self.error {
@@ -1887,6 +1925,8 @@ impl App {
         self.about_window(ctx);
         #[cfg(feature = "mcp")]
         self.license_window(ctx);
+        #[cfg(feature = "mcp")]
+        self.logs.window(ctx);
         #[cfg(feature = "mcp")]
         {
             self.github.progress = self.backend.downloads();

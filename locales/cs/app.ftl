@@ -734,3 +734,25 @@ passwords-others = Hesla v zálohách { $backups } jsou zašifrovaná starým k�
 vault-keyring = Klíčenka systému neběží nebo je zamčená, hesla proto nejde uložit ani přečíst. Odemkněte ji v aplikaci Hesla a klíče, případně se odhlaste a znovu přihlaste, a zkuste to znovu. ({ $reason })
 linux-slow = Linux běží v pomalejším softwarovém režimu, protože appka nemá přístup k virtualizaci procesoru (/dev/kvm). Příkazy agenta fungují stejně, jen trvají déle.
 linux-slow-understood = Rozumím
+
+# Záznamy o činnosti
+logs-title = Záznamy
+logs-text = Záznamy zůstávají v tomto počítači. Nikam se samy neodesílají a staré se mažou samy.
+logs-preview = Prohlédnout obsah
+logs-preview-title = Obsah záznamů
+logs-contains = Záznamy neobsahují hesla, obsah souborů ani výstup příkazů. Obsahují časy, názvy spuštěných programů, adresy vzdálených serverů a domény.
+logs-save = Uložit do souboru
+logs-saved = Soubor je uložený. Můžete ho předat podpoře nebo své AI.
+logs-disk-full = Na disku není dost místa. Uvolněte místo a zkuste to znovu.
+logs-save-failed = Soubor nejde uložit. Vyberte jiné místo a zkuste to znovu. ({ $reason })
+logs-read-failed = Záznamy nejde přečíst. Zkuste to znovu. ({ $reason })
+logs-try-again = Zkusit znovu
+
+# Nefunkční části appky
+problem-core-crashed = BoxMyBot minule nečekaně skončil. Rozpracované příkazy agenta se přerušily, teď už zase běží. Když se to opakuje, spusťte diagnostiku.
+problem-window-crashed = Okno BoxMyBot nečekaně skončilo. Agent mohl pracovat dál. Když se to opakuje, spusťte diagnostiku.
+problem-linux-crashed = Linux nečekaně skončil a příkazy agenta se přerušily. Spustí se znovu s dalším požadavkem agenta. Když se to opakuje, spusťte diagnostiku.
+problem-linux-not-responding = Linux už dvě minuty neodpovídá, příkazy agenta nejspíš stojí. Chvíli počkejte, nebo Linux vypněte; spustí se znovu s dalším požadavkem agenta.
+problem-browser-crashed = Vestavěný prohlížeč nečekaně skončil, takže agent nedostal snímek stránky. Může to zkusit znovu. Když se to opakuje, spusťte diagnostiku.
+problem-repeated = V BoxMyBot se opakuje stejná chyba a některá část nejspíš nefunguje. Diagnostika ukáže, co s tím.
+problem-diagnostics = Spustit diagnostiku

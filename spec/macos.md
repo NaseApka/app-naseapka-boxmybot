@@ -67,7 +67,7 @@ Platí `features/mcp/connection.md`. Spojka je v `boxmybot.app/Contents/MacOS/` 
 Tlačítko Odinstalovat BoxMyBot v Nastavení, jen na Macu. Dialog vyjmenuje totéž co odinstalátor ve Windows, upozorní na běžící příkazy a má nezaškrtnutou volbu smazat i data s jejich velikostí. Po potvrzení:
 
 1. skončí MCP, Chromium a Linux;
-2. provede se tentýž úklid jako ve Windows (`features/app/distribution.md` §Odinstalace): Klíčenka, kopie spojky, spouštění po přihlášení, s volbou i data a cache;
+2. provede se tentýž úklid jako ve Windows (`features/app/distribution.md` §Odinstalace): Klíčenka, kopie spojky, spouštění po přihlášení, záznamy o činnosti, s volbou i data a cache;
 3. `.app` se přesune do koše a appka skončí, předtím připomene odebrání propojení v agentech.
 
 Selže-li krok, zbytek se dokončí a okno řekne, co zbylo a kde. Návod ke stažení a text v Nastavení upozorní, že samotné přesunutí appky do koše data ani přihlašovací údaje nesmaže.

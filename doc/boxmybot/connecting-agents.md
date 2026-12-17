@@ -6,6 +6,8 @@ prvním spuštění se otevře sám, hned po výběru složky pro projekty.
 BoxMyBot hlídá jen to, co agent dělá přes něj. Co smí jinak, se nastavuje
 přímo v agentovi.
 
+<a id="project-access"></a>
+
 ## Povolení projektu
 
 Agent na začátku chatu požádá o projekt, se kterým chcete pracovat, případně
@@ -14,6 +16,8 @@ a vy ji povolíte, nebo zamítnete. Povolení najdete v okně v oddílu
 **Povolené projekty** a můžete ho kdykoli odebrat.
 
 Agent se může ptát i na povolení samotných nástrojů BoxMyBot; ty povolte.
+
+<a id="claude"></a>
 
 ## Claude
 
@@ -30,6 +34,8 @@ v terminálu návod nepokrývá.
 
 Rozšíření připravené na jednom systému na jiném nefunguje.
 
+<a id="codex"></a>
+
 ## ChatGPT/Codex
 
 1. Stiskněte **Propojit agenta**, vyberte ChatGPT/Codex a pokračujte.
@@ -45,10 +51,14 @@ Soubor nastavení je `%USERPROFILE%\.codex\config.toml`, na Macu a Linuxu
 Pokud současný soubor nejde přečíst, appka to řekne a připraví jen vlastní část;
 tu do souboru doplňte a zbytek nemažte.
 
+<a id="tool-approval"></a>
+
 ## Povolování nástrojů
 
 Agent se může ptát, jestli smí použít nástroj BoxMyBot. To je v pořádku
 a nástroje BoxMyBot povolte.
+
+<a id="project-instructions"></a>
 
 ## Text do pokynů projektu (nepovinné)
 
@@ -57,6 +67,8 @@ BoxMyBot, projekt …“ s tlačítkem **Zkopírovat**. Vložíte-li ho do pokyn
 projektu v Claude nebo ChatGPT, agentovi v novém chatu napoví, ať si o projekt
 požádá sám a pracuje přes appku. Text jen radí, nic nevynucuje a povolení projektu
 nenahrazuje. Appka funguje i bez něj.
+
+<a id="check-connection"></a>
 
 ## Ověření spojení
 
@@ -73,6 +85,8 @@ sekund. Poprvé po instalaci to může trvat i přes půl minuty, protože nové
 soubory kontroluje antivirus; agent pak dostane zprávu, že se Linux teprve
 spouští, a příkaz zopakuje. Není to chyba.
 
+<a id="troubleshooting"></a>
+
 ## Když se agent nepřipojí
 
 | Co vidíte | Co s tím |
@@ -83,6 +97,8 @@ spouští, a příkaz zopakuje. Není to chyba.
 | „Spojka … je pro tuto verzi appky … nepoužitelná“ | propojení připravte znovu pro novou verzi appky |
 | „Nová verze appky nepokračuje v původní relaci“ | restartujte agenta |
 | Agent nevidí žádný projekt | v okně appky zkontrolujte složku pro projekty; projekt je její přímá podsložka |
+
+<a id="disconnect"></a>
 
 ## Odebrání propojení
 

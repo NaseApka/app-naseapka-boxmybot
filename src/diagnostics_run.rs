@@ -352,7 +352,13 @@ impl Real {
         if let Some(call) = self.linux.current()
             && let Err(e) = call.end_project(&self.folder).await
         {
-            eprintln!("diagnostics: {e}");
+            crate::logbook::warning(
+                crate::logbook::Component::Diagnostics,
+                "test_not_cleaned",
+                "diagnostics/end_project",
+            )
+            .detail(&e)
+            .log();
         }
         let user = State::load(&self.state)
             .ok()
@@ -365,7 +371,13 @@ impl Real {
         );
         let files = move || clean_up_files(&projects, &state, &folder);
         if let Err(e) = tokio::task::spawn_blocking(files).await {
-            eprintln!("diagnostics: {e}");
+            crate::logbook::warning(
+                crate::logbook::Component::Diagnostics,
+                "test_not_cleaned",
+                "diagnostics/files_task",
+            )
+            .detail(&e)
+            .log();
         }
         // Without Linux the home waits in pending_home_removals.
         if let (Some(user), Some(call)) = (user, self.linux.current()) {
@@ -377,7 +389,13 @@ impl Real {
                 Err(e) => Err(e),
             };
             if let Err(e) = removed {
-                eprintln!("diagnostics: {e}");
+                crate::logbook::warning(
+                    crate::logbook::Component::Diagnostics,
+                    "test_not_cleaned",
+                    "diagnostics/home_removal",
+                )
+                .detail(&e)
+                .log();
             }
         }
     }
@@ -389,14 +407,27 @@ pub fn clean_up_files(projects: &Path, state: &Path, folder: &Path) {
     if let Ok(mut loaded) = State::load(state)
         && let Err(e) = store::delete_data(&mut file, &mut loaded, state, folder)
     {
-        eprintln!("diagnostics: {e}");
+        crate::logbook::warning(
+            crate::logbook::Component::Diagnostics,
+            "test_not_cleaned",
+            "diagnostics/data_removal",
+        )
+        .detail(&e)
+        .log();
     }
     // Windows frees the folder a moment after its last user.
     for attempt in 0..20 {
         match std::fs::remove_dir_all(folder) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
                 if attempt == 19 {
-                    eprintln!("diagnostics: {}: {e}", folder.display());
+                    crate::logbook::warning(
+                        crate::logbook::Component::Diagnostics,
+                        "test_not_cleaned",
+                        "diagnostics/folder_removal",
+                    )
+                    .os_error(&e)
+                    .detail(&e)
+                    .log();
                 }
                 std::thread::sleep(Duration::from_millis(100));
             }

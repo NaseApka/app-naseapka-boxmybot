@@ -44,8 +44,31 @@ pub fn clean(delete_data: bool) -> Left {
             crate::store::state_path().and_then(|path| crate::autostart::forget_initialized(&path));
         others.extend(forgotten.err());
         left.passwords = crate::vault::open().and_then(|v| v.clear()).err();
+        // The last one, so nothing makes them again (`logging/R1`).
+        #[cfg(feature = "vm")]
+        if let Ok(folder) = crate::logbook::folder()
+            && let Err(e) = std::fs::remove_dir_all(&folder)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            left.others.push(format!("{}: {e}", folder.display()));
+        }
+        // A failed installation the app has not taken over yet.
+        if let Ok(cache) = crate::paths::dir(crate::paths::Kind::Cache) {
+            left.others.extend(remove_install_failure(&cache).err());
+        }
     }
     left
+}
+
+#[cfg(any(core_process, test))]
+fn remove_install_failure(cache: &Path) -> Result<(), String> {
+    let record = cache.join(crate::events::INSTALL_FAILURE_FILE);
+    match std::fs::remove_file(&record) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err(format!("{}: {e}", record.display()))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// [`clean`] for the uninstaller of Windows, which shows one line.
@@ -70,6 +93,17 @@ pub fn write_report(path: &Path, reason: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn record_of_a_failed_installation_goes_too() {
+        // Criterion 10 of features/app/logging.md.
+        let dir = tempfile::tempdir().unwrap();
+        let record = dir.path().join(crate::events::INSTALL_FAILURE_FILE);
+        std::fs::write(&record, "step=replace").unwrap();
+        remove_install_failure(dir.path()).unwrap();
+        assert!(!record.exists());
+        remove_install_failure(dir.path()).unwrap();
+    }
 
     #[test]
     fn report_is_utf16le_with_bom() {

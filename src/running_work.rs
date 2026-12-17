@@ -24,6 +24,12 @@ impl Progress {
         self.bytes(bytes);
     }
 
+    /// Files and bytes.
+    pub fn done(&self) -> (u64, u64) {
+        let (files, bytes) = &*self.0;
+        (files.load(Ordering::Relaxed), bytes.load(Ordering::Relaxed))
+    }
+
     pub fn bytes(&self, bytes: usize) {
         self.0.1.fetch_add(bytes as u64, Ordering::Relaxed);
     }
@@ -41,6 +47,9 @@ struct Item {
 struct Inner {
     items: Mutex<BTreeMap<u64, Item>>,
     next: AtomicU64,
+    /// Requests of agents working in projects now, for records of blocked
+    /// connections (`logging/R1`).
+    requests: Mutex<BTreeMap<u64, (PathBuf, String)>>,
     /// Number of presses of Zastavit práci.
     stops: watch::Sender<u64>,
 }
@@ -77,6 +86,26 @@ impl Work {
         }
     }
 
+    /// Until the returned guard is dropped, what happens in the project may
+    /// belong to this request.
+    pub fn attribute(&self, folder: &Path, request: Option<String>) -> Attributed {
+        let id = self.0.next.fetch_add(1, Ordering::Relaxed);
+        if let Some(request) = request {
+            let mut requests = self.0.requests.lock().unwrap_or_else(|e| e.into_inner());
+            requests.insert(id, (folder.to_owned(), request));
+        }
+        Attributed {
+            work: self.clone(),
+            id,
+        }
+    }
+
+    pub fn requests(&self, folder: &Path) -> Vec<String> {
+        let requests = self.0.requests.lock().unwrap_or_else(|e| e.into_inner());
+        let of_folder = requests.values().filter(|(f, _)| f == folder);
+        of_folder.map(|(_, request)| request.clone()).collect()
+    }
+
     /// What runs now, for the window.
     pub fn running(&self) -> Vec<Interrupted> {
         let items = self.lock();
@@ -92,6 +121,23 @@ impl Work {
     /// Ends everything that runs; work started later is not affected.
     pub fn stop_all(&self) {
         self.0.stops.send_modify(|n| *n += 1);
+    }
+}
+
+pub struct Attributed {
+    work: Work,
+    id: u64,
+}
+
+impl Drop for Attributed {
+    fn drop(&mut self) {
+        let mut requests = self
+            .work
+            .0
+            .requests
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        requests.remove(&self.id);
     }
 }
 

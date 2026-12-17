@@ -994,3 +994,92 @@ fn emulator_is_isolated_and_ends_with_the_app() {
     let state = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
     assert!(state.is_empty() || state.contains(") Z "), "{state}");
 }
+
+/// Saves every event over the project folder with the names it then has.
+const WATCH: &str = r#"
+import ctypes, os, select, struct, sys, time
+libc = ctypes.CDLL(None)
+fd = libc.inotify_init()
+os.chdir(os.path.expanduser('~/project'))
+for path in ['.', 'src', 'src/a.js']:
+    libc.inotify_add_watch(fd, path.encode(), 0x4 | 0x8)
+print('ready', flush=True)
+end = time.time() + 60
+while time.time() < end:
+    if not select.select([fd], [], [], 1)[0]:
+        continue
+    data, at = os.read(fd, 65536), 0
+    while at < len(data):
+        _, mask, _, size = struct.unpack_from('iIII', data, at)
+        name = data[at + 16:at + 16 + size].rstrip(b'\\0').decode()
+        at += 16 + size
+        print('event', hex(mask & 0xfff), name, sorted(os.listdir('src')), flush=True)
+"#;
+
+/// Spec projects/files.md criterion 4: programs in Linux that watch files
+/// notice changes made on the computer within a second, not their own twice.
+#[tokio::test(flavor = "multi_thread")]
+async fn changes_on_the_computer_are_noticed_in_linux() {
+    let Some(image) = image() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("web");
+    std::fs::create_dir_all(folder.join("src")).unwrap();
+    std::fs::write(folder.join("src/a.js"), "1").unwrap();
+    let linux = Linux::new(Config {
+        image,
+        data: dir.path().join("data"),
+        memory_mb: Box::new(|| Ok(512)),
+        gate: None,
+    });
+    let call = ready(&linux).await;
+    let project = Project {
+        fs: Arc::new(ProjectFs::open(&folder).unwrap()),
+        user: "web".to_owned(),
+        folder: folder.clone(),
+    };
+    let watching = command(&format!("python3 -c '{}'", WATCH.replace('\'', "'\\''")));
+    let id = call.start(&project, watching).await.unwrap();
+    let seen = async |from: u64| {
+        let report = call.read(&project, &id, from, 1_000_000).unwrap();
+        (report.part.text, report.part.next_offset)
+    };
+    let wait = async |from: u64, what: &str, limit: Duration| {
+        let started = Instant::now();
+        loop {
+            let (text, next) = seen(from).await;
+            if text.contains(what) {
+                eprintln!("{what}: {:?}", started.elapsed());
+                return next;
+            }
+            assert!(started.elapsed() < limit, "{what} not in {text:?}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let second = Duration::from_secs(1);
+    let mut at = wait(0, "ready", Duration::from_secs(30)).await;
+    tokio::time::sleep(second).await;
+    // Closed after writing, as inotifywait and editors' watchers expect.
+    std::fs::write(folder.join("src/a.js"), "22").unwrap();
+    at = wait(at, "0x8 a.js", second).await;
+    tokio::time::sleep(second).await;
+    std::fs::write(folder.join("src/new.js"), "1").unwrap();
+    at = wait(at, "'new.js'", second).await;
+    tokio::time::sleep(second).await;
+    std::fs::rename(folder.join("src/new.js"), folder.join("src/b.js")).unwrap();
+    at = wait(at, "['a.js', 'b.js']", second).await;
+    tokio::time::sleep(second).await;
+    std::fs::remove_file(folder.join("src/b.js")).unwrap();
+    at = wait(at, "['a.js']", second).await;
+    // What Linux writes itself comes once.
+    tokio::time::sleep(second).await;
+    at = seen(at).await.1;
+    run(&call, &project, "echo 333 > src/a.js", 30).await;
+    tokio::time::sleep(2 * second).await;
+    let own = seen(at).await.0;
+    assert_eq!(own.matches("0x8 a.js").count(), 1, "{own}");
+    assert_eq!(std::fs::read(folder.join("src/a.js")).unwrap(), b"333\n");
+    drop(call);
+    linux.stop(Duration::from_secs(20)).await;
+}
