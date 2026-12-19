@@ -746,23 +746,64 @@ pub fn current_content(state: &Path) -> Result<Content, String> {
     Ok(all)
 }
 
-/// How often the core looks for changes; a change waits [`MERGE`] for
-/// more of them (`backup/R6`).
-const TICK: std::time::Duration = std::time::Duration::from_secs(10);
-const MERGE: u64 = 30;
+/// How often a change that waits is looked at; it waits [`MERGE`] for more of
+/// them and is written within 30 s (`backup/R6`).
+const TICK: std::time::Duration = std::time::Duration::from_secs(5);
+const MERGE: u64 = 20;
+/// Otherwise: files tell of their changes, passwords in the keychain do not.
+const REST: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Why to look at the backup.
+pub enum Poke {
+    /// Zkusit znovu.
+    Now,
+    /// A file has changed.
+    Changed,
+}
 
 /// Writes the backup of this computer after changes, in a thread of its
 /// own, for the whole life of the core. `poke` asks for a try right now
 /// (Zkusit znovu).
-pub fn serve(state: std::path::PathBuf) -> std::sync::mpsc::Sender<()> {
-    let (poke, wait) = std::sync::mpsc::channel::<()>();
+pub fn serve(state: std::path::PathBuf) -> std::sync::mpsc::Sender<Poke> {
+    let (poke, wait) = std::sync::mpsc::channel::<Poke>();
+    let changed = poke.clone();
     std::thread::spawn(move || {
         let mut dirty_since: Option<(u64, String)> = None;
         let mut failures = 0u32;
         let mut next_try = 0u64;
         let mut tried: Option<String> = None;
+        let files: Vec<_> = [
+            Ok(state.clone()),
+            crate::store::projects_path(),
+            crate::settings::file_path(),
+            crate::access::templates_dir().map(|dir| dir.join("templates")),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let _watch = crate::file_watch::FileWatch::new(&files, move || {
+            let _ = changed.send(Poke::Changed);
+        });
         loop {
-            let forced = matches!(wait.recv_timeout(TICK), Ok(()));
+            let pause = match &dirty_since {
+                None => REST,
+                Some((at, _)) => {
+                    let now = crate::project_access::now();
+                    // After a failure nothing is due before the next try.
+                    let due = next_try.max(at + MERGE).saturating_sub(now);
+                    std::time::Duration::from_secs(due).clamp(TICK, REST)
+                }
+            };
+            let forced = match wait.recv_timeout(pause) {
+                Ok(Poke::Now) => true,
+                Ok(Poke::Changed) => {
+                    // One change makes several events.
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                    wait.try_iter().any(|p| matches!(p, Poke::Now))
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => false,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+            };
             let now = crate::project_access::now();
             let local = load_local(&state);
             let account = crate::store::State::load(&state)

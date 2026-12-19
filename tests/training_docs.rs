@@ -11,6 +11,10 @@ const FILES: &[&str] = &[
     "connecting-agents.md",
     "mcp-interface.md",
     "limitations.md",
+    "separate-account.md",
+    "project-templates.md",
+    "features.md",
+    "settings-backup.md",
 ];
 
 fn folder() -> PathBuf {

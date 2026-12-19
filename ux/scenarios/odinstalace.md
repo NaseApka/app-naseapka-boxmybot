@@ -4,7 +4,7 @@
 Pokrývá: platform/R13
 1. Odinstaluji přes Nastavení Windows → Aplikace.
 
-Očekávám: volba „Smazat i moje data a nastavení“ s velikostí dat; připomenutí odebrat propojení v Claude a Codexu; neběží žádný proces; složky projektů zůstanou.
+Očekávám: volba „Smazat i moje data a nastavení“ s velikostí dat; poslední stránka odinstalátoru vypadá jako ostatní kroky (žádný starý obrázek, changelog „Konec odinstalace bez starého obrázku“) a obsahuje připomenutí odebrat propojení v Claude a Codexu; neběží žádný proces; složky projektů zůstanou.
 
 ## S2 Odinstalace se smazáním dat
 Pokrývá: platform/R13

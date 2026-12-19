@@ -32,6 +32,7 @@ struct Request {
     id: u64,
     create: bool,
     template: Option<String>,
+    template_label: Option<String>,
     reason: String,
     /// `Some(Some(token))` allowed, `Some(None)` denied.
     decision: Option<Option<String>>,
@@ -45,9 +46,39 @@ pub struct View {
     pub client: String,
     pub folder: PathBuf,
     pub create: bool,
+    /// Id of the template; the project is made from it (U-69).
     pub template: Option<String>,
+    /// Name and version of the template, as the window shows it (U-67).
+    #[serde(default)]
+    pub template_label: Option<String>,
     /// Text of the agent, shown as its words.
     pub reason: String,
+}
+
+/// The sentence of the request, the same in the window and the notice
+/// (U-41, U-67).
+pub fn title(client: &str, project: &str, create: bool, template: Option<&str>) -> String {
+    use crate::i18n::tr_args;
+    let client = crate::agents::display_name(client);
+    let project = project.to_owned();
+    match (create, template) {
+        (true, Some(template)) => tr_args(
+            "project-request-create-template",
+            &[
+                ("client", client.into()),
+                ("project", project.into()),
+                ("template", template.to_owned().into()),
+            ],
+        ),
+        (true, None) => tr_args(
+            "project-request-create",
+            &[("client", client.into()), ("project", project.into())],
+        ),
+        (false, _) => tr_args(
+            "project-request-open",
+            &[("client", client.into()), ("project", project.into())],
+        ),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,12 +122,14 @@ impl ProjectRequests {
     }
 
     /// Joins or creates the request and waits for the decision.
+    #[allow(clippy::too_many_arguments)]
     pub fn ask(
         &self,
         client: &str,
         folder: &Path,
         create: bool,
         template: Option<&str>,
+        template_label: Option<&str>,
         reason: &str,
         wait: Duration,
     ) -> Answer {
@@ -117,6 +150,7 @@ impl ProjectRequests {
                     id,
                     create,
                     template: template.map(str::to_owned),
+                    template_label: template_label.map(str::to_owned),
                     reason: reason.to_owned(),
                     decision: None,
                     waiting: 0,
@@ -203,6 +237,7 @@ impl ProjectRequests {
                 folder: folder.clone(),
                 create: r.create,
                 template: r.template.clone(),
+                template_label: r.template_label.clone(),
                 reason: r.reason.clone(),
             })
             .collect()
@@ -236,14 +271,35 @@ mod tests {
     fn undecided_request_is_pending_and_the_next_call_joins_it() {
         let requests = ProjectRequests::default();
         let wait = Duration::from_millis(10);
-        let first = requests.ask("claude", &folder(), false, None, "why", wait);
+        let first = requests.ask("claude", &folder(), false, None, None, "why", wait);
         let Answer::Pending(id) = first else {
             panic!("{first:?}")
         };
         assert_eq!(requests.open().len(), 1);
-        let again = requests.ask("claude", &folder(), false, None, "why", wait);
+        let again = requests.ask("claude", &folder(), false, None, None, "why", wait);
         assert_eq!(again, Answer::Pending(id));
         assert_eq!(requests.open().len(), 1);
+    }
+
+    /// U-69: the project is made from the id, the window shows the name.
+    #[test]
+    fn request_keeps_the_id_and_the_name_of_the_template() {
+        let requests = ProjectRequests::default();
+        requests.ask(
+            "claude",
+            &folder(),
+            true,
+            Some("web-v-pythonu"),
+            Some("Jednoduchý web v Pythonu 1.1.0"),
+            "",
+            Duration::ZERO,
+        );
+        let open = requests.open();
+        assert_eq!(open[0].template.as_deref(), Some("web-v-pythonu"));
+        assert_eq!(
+            open[0].template_label.as_deref(),
+            Some("Jednoduchý web v Pythonu 1.1.0")
+        );
     }
 
     #[test]
@@ -255,6 +311,7 @@ mod tests {
                 "claude",
                 &folder(),
                 false,
+                None,
                 None,
                 "",
                 Duration::from_secs(10),
@@ -273,12 +330,12 @@ mod tests {
     fn decision_without_a_waiting_call_is_kept_for_the_next_one() {
         let requests = ProjectRequests::default();
         let wait = Duration::from_millis(5);
-        let Answer::Pending(id) = requests.ask("c", &folder(), false, None, "", wait) else {
+        let Answer::Pending(id) = requests.ask("c", &folder(), false, None, None, "", wait) else {
             panic!()
         };
         requests.decide(id, Some("bmb_y".into()));
         assert_eq!(
-            requests.ask("c", &folder(), false, None, "", wait),
+            requests.ask("c", &folder(), false, None, None, "", wait),
             Answer::Granted("bmb_y".into())
         );
     }
@@ -287,22 +344,22 @@ mod tests {
     fn denied_project_is_refused_without_asking_for_a_while() {
         let requests = ProjectRequests::default();
         let wait = Duration::from_millis(5);
-        let Answer::Pending(id) = requests.ask("c", &folder(), false, None, "", wait) else {
+        let Answer::Pending(id) = requests.ask("c", &folder(), false, None, None, "", wait) else {
             panic!()
         };
         requests.decide(id, None);
         assert_eq!(
-            requests.ask("c", &folder(), false, None, "", wait),
+            requests.ask("c", &folder(), false, None, None, "", wait),
             Answer::Denied
         );
         assert_eq!(
-            requests.ask("c", &folder(), false, None, "", wait),
+            requests.ask("c", &folder(), false, None, None, "", wait),
             Answer::Denied
         );
         assert!(requests.open().is_empty());
         // Another client still asks.
         assert!(matches!(
-            requests.ask("codex", &folder(), false, None, "", wait),
+            requests.ask("codex", &folder(), false, None, None, "", wait),
             Answer::Pending(_)
         ));
     }

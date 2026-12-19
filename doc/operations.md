@@ -125,6 +125,15 @@ v detailu projektu, ukládá jen do Správce pověření Windows (položky s př
 `boxmybot/`). Odinstalace je smaže. Do souborů appky, protokolu ani
 složek projektů se hodnoty nezapisují.
 
+Na Macu je v Klíčence jen jedna položka appky, klíč `boxmybot/` /
+`vault-key`. Token i tajemství leží zašifrované tímto klíčem v souboru
+`vault.bin` v místních datech appky (`~/Library/Application
+Support/cz.naseapka.boxmybot/`). Appka má jen místní podpis, takže se po
+každé aktualizaci macOS jednou zeptá na heslo účtu, aby nová verze klíč
+přečetla. Volba „Always Allow“ dotaz do další aktualizace vypne. Bez klíče
+soubor nejde přečíst; Nastavení pak nabídne uložená hesla a tajemství
+smazat. Odinstalace smaže klíč i soubor.
+
 ## Co appka volá ven
 
 - Kontrola nové verze na GitHubu (vypíná se v Nastavení).

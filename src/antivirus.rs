@@ -20,8 +20,12 @@ const REFUSED_ERRORS: [&str; 4] = [
 ];
 
 /// Files of Linux in the installation, relative to its `vm` folder.
-fn linux_files() -> [&'static str; 5] {
-    [
+fn linux_files() -> Vec<&'static str> {
+    if cfg!(target_os = "macos") {
+        // No QEMU and no empty disks on a Mac (spec macos.md).
+        return vec!["kernel", "initramfs", "linux.img"];
+    }
+    vec![
         if cfg!(windows) {
             "qemu/qemu-system-x86_64.exe"
         } else {
@@ -141,12 +145,54 @@ pub fn reported_antivirus() -> String {
             return String::from_utf8_lossy(&output.stdout).trim().to_owned();
         }
     }
+    // Security extensions of the system (spec macos.md §Antivirus a diagnostika).
+    #[cfg(target_os = "macos")]
+    if let Ok(output) = std::process::Command::new("/usr/bin/systemextensionsctl")
+        .arg("list")
+        .output()
+    {
+        return security_extensions(&String::from_utf8_lossy(&output.stdout));
+    }
     String::new()
+}
+
+/// Names of active endpoint security extensions in `systemextensionsctl list`.
+#[cfg(any(target_os = "macos", test))]
+fn security_extensions(listing: &str) -> String {
+    let mut security = false;
+    let mut names = Vec::new();
+    for line in listing.lines() {
+        if let Some(category) = line.strip_prefix("--- ") {
+            security = category.trim().ends_with("endpoint_security");
+        } else if security
+            && line.contains("[activated enabled]")
+            && let Some(name) = line
+                .split('\t')
+                .nth(4)
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+        {
+            names.push(name.to_owned());
+        }
+    }
+    names.join(", ")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn active_security_extensions_of_a_mac_are_named() {
+        let listing = "2 extension(s)\n--- com.apple.system_extension.endpoint_security\n\
+            enabled\tactive\tteamID\tbundleID (version)\tname\t[state]\n\
+            *\t*\tABCD\tcom.example.av (1.0/1)\tExample AV\t[activated enabled]\n\
+            \t\tABCD\tcom.example.old (0.9/1)\tOld AV\t[terminated waiting to uninstall on reboot]\n\
+            --- com.apple.system_extension.network_extension\n\
+            *\t*\tEFGH\tcom.example.vpn (2/2)\tVPN\t[activated enabled]\n";
+        assert_eq!(security_extensions(listing), "Example AV");
+        assert_eq!(security_extensions("0 extension(s)\n"), "");
+    }
 
     fn installation() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
@@ -173,6 +219,8 @@ mod tests {
         assert!(diagnose(&vm, "whatever").unwrap().incomplete);
     }
 
+    // A Mac starts Linux without an emulator (Virtualization.framework).
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn refused_start_is_named_by_the_emulator() {
         let dir = installation();

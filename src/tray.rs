@@ -83,21 +83,24 @@ pub fn menu(info: MenuInfo) -> Vec<MenuLine> {
         .collect()
 }
 
-/// Draws the mark of connected agents: a green dot at the bottom left, the
-/// marks of the states are at the bottom right.
+/// Draws the connected agents indicator at the bottom left.
 #[cfg(feature = "tray")]
 fn draw_connected(rgba: &mut [u8], width: u32, height: u32) {
     let size = width.min(height) as f32;
     let radius = size * 0.17;
     let (cx, cy) = (radius + size * 0.06, height as f32 - radius - size * 0.06);
+    #[cfg(target_os = "macos")]
+    let (dot, border) = ([0, 0, 0, 255], [0, 0, 0, 0]);
+    #[cfg(not(target_os = "macos"))]
+    let (dot, border) = ([0x2e, 0xcc, 0x71, 0xff], [0xff, 0xff, 0xff, 0xff]);
     for (i, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let (x, y) = (i as u32 % width, i as u32 / width);
         let distance = (x as f32 + 0.5 - cx).hypot(y as f32 + 0.5 - cy);
         if distance <= radius {
-            *pixel = [0x2e, 0xcc, 0x71, 0xff];
+            *pixel = dot;
         } else if distance <= radius + size * 0.06 {
             // Sets it apart from the picture under it.
-            *pixel = [0xff, 0xff, 0xff, 0xff];
+            *pixel = border;
         }
     }
 }
@@ -172,7 +175,17 @@ impl MenuCommand {
     }
 }
 
-#[cfg(feature = "tray")]
+#[cfg(all(feature = "tray", target_os = "macos"))]
+fn icon_bytes(state: TrayState) -> &'static [u8] {
+    match state {
+        TrayState::Normal => include_bytes!("../assets/media/tray/macos/normal.png"),
+        TrayState::Attention => include_bytes!("../assets/media/tray/macos/attention.png"),
+        TrayState::Stopped => include_bytes!("../assets/media/tray/macos/stopped.png"),
+        TrayState::Error => include_bytes!("../assets/media/tray/macos/error.png"),
+    }
+}
+
+#[cfg(all(feature = "tray", not(target_os = "macos")))]
 fn icon_bytes(state: TrayState) -> &'static [u8] {
     match state {
         TrayState::Normal => include_bytes!("../assets/media/tray/normal.png"),
@@ -307,7 +320,9 @@ pub mod system {
 
     fn icon(state: TrayState) -> Result<Icon, String> {
         let (rgba, width, height) = super::rgba(state)?;
-        Icon::from_rgba(rgba, width, height).map_err(|e| e.to_string())
+        // macOS: drawn in double resolution, 36 px are 18 points (Retina).
+        let scale = if cfg!(target_os = "macos") { 2.0 } else { 1.0 };
+        Icon::from_rgba_with_scale(rgba, width, height, scale).map_err(|e| e.to_string())
     }
 
     fn menu() -> Result<Menu, String> {
@@ -345,14 +360,16 @@ pub mod system {
             }
         }
 
-        let tray = TrayIconBuilder::new()
+        let builder = TrayIconBuilder::new()
             .with_menu(Box::new(menu()?))
             // On macOS a click opens the menu.
             .with_menu_on_left_click(cfg!(target_os = "macos"))
-            .with_tooltip(super::tooltip(state, super::info()))
-            .with_icon(icon(state)?)
-            .build()
-            .map_err(|e| e.to_string())?;
+            .with_tooltip(super::tooltip(state, super::info()));
+        #[cfg(target_os = "macos")]
+        let builder = builder.with_icon_templated(icon(state)?);
+        #[cfg(not(target_os = "macos"))]
+        let builder = builder.with_icon(icon(state)?);
+        let tray = builder.build().map_err(|e| e.to_string())?;
         ICON.with_borrow_mut(|slot| *slot = Some(tray));
 
         let on_click = on_command.clone();
@@ -381,6 +398,10 @@ pub mod system {
         let icon = icon(state)?;
         ICON.with_borrow(|slot| {
             let tray = slot.as_ref().ok_or("the icon is not running")?;
+            #[cfg(target_os = "macos")]
+            tray.set_icon_templated(Some(icon))
+                .map_err(|e| e.to_string())?;
+            #[cfg(not(target_os = "macos"))]
             tray.set_icon(Some(icon)).map_err(|e| e.to_string())?;
             tray.set_tooltip(Some(super::tooltip(state, super::info())))
                 .map_err(|e| e.to_string())
@@ -634,6 +655,10 @@ mod tests {
             include_bytes!("../assets/media/tray/stopped.png").as_slice(),
             include_bytes!("../assets/media/tray/menu-stop.png").as_slice(),
             include_bytes!("../assets/media/tray/menu-resume.png").as_slice(),
+            include_bytes!("../assets/media/tray/macos/normal.png").as_slice(),
+            include_bytes!("../assets/media/tray/macos/attention.png").as_slice(),
+            include_bytes!("../assets/media/tray/macos/stopped.png").as_slice(),
+            include_bytes!("../assets/media/tray/macos/error.png").as_slice(),
         ] {
             assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
         }

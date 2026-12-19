@@ -116,6 +116,9 @@ pub fn mac_name_problem(name: &str) -> Option<&'static str> {
     if name.contains(['/', ':', '\0']) {
         return Some("the name contains a character a Mac does not allow");
     }
+    if name == "." || name == ".." {
+        return Some("the name is reserved by the system");
+    }
     fold_on_mac(name)
         .starts_with("..NAMEDFORK")
         .then_some("the name is reserved by the system")
@@ -267,6 +270,8 @@ mod tests {
             "..namedfork",
             "..NamedFork",
             "",
+            ".",
+            "..",
             &"\u{e9}".repeat(128),
         ] {
             assert!(mac_name_problem(name).is_some(), "{name:?}");
@@ -327,9 +332,14 @@ mod tests {
         assert!(root.path().join("Web").is_dir());
         let err = create(root.path(), "web").unwrap_err().to_string();
         assert!(err.contains("already exists"), "{err}");
-        for bad in [
-            "", "..", "a/b", "a\\b", "a:b", "nul", "Com1.txt", "x.", "x ", "a\nb",
-        ] {
+        let bad: &[&str] = if cfg!(target_os = "macos") {
+            &["", ".", "..", "a/b", "a:b", "..namedfork"]
+        } else {
+            &[
+                "", "..", "a/b", "a\\b", "a:b", "nul", "Com1.txt", "x.", "x ", "a\nb",
+            ]
+        };
+        for bad in bad {
             assert!(
                 matches!(create(root.path(), bad), Err(ProjectError::InvalidName(_))),
                 "{bad:?}"

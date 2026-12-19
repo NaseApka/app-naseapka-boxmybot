@@ -8,8 +8,12 @@ set -e
 case "$1" in ''|*[!a-z0-9-]*) echo "bad user" >&2; exit 2 ;; esac
 case "$4" in *[!A-Za-z0-9._/-]*) echo "bad repository" >&2; exit 2 ;; esac
 mkdir -p /etc/boxmybot/users
+# Two first commands of a project may arrive at once: one writes, the other
+# waits, so neither loses the file the other renamed.
+exec 9>/etc/boxmybot/users.lock
+flock 9
 file=/etc/boxmybot/users/$1.gitconfig
-new=$file.new
+new=$file.new.$$
 rm -f "$new"
 git config --file "$new" user.name "$2"
 git config --file "$new" user.email "$3"

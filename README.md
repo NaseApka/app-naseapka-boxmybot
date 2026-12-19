@@ -2,8 +2,7 @@
 
 🇨🇿 **Čeština** · [🇬🇧 English](assets/en/README.md)
 
-[Popis](#description) · Instalace: [Windows](#install-windows), [Mac](#install-macos),
-[Linux](#install-linux) · [Licence](#license) · [Web](https://boxmybot.com)
+Instalace: [Windows](#install-windows) · [Mac](#install-macos) · [Linux](#install-linux) | [Web](https://boxmybot.com)
 
 **Jednotné prostředí pro lidi, kteří chtějí pracovat s AI, ale nejsou programátoři
 ani administrátoři. Chatboti v něm spouštějí potenciálně nebezpečné operace
@@ -133,7 +132,10 @@ může útok zastavit další. BoxMyBot se proto drží těchto zásad:
   jen balíčky pro Python a Alpine Linux.
 - **Dávat jen nejnutnější práva.** Appka nepotřebuje práva správce. Přístup
   k projektu můžete agentovi kdykoli odebrat a po 7 dnech bez použití vyprší sám.
-- **Držet hesla stranou.** Jsou v systémové klíčence, ne v souborech na disku.
+- **Držet hesla stranou.** Jsou v systémové klíčence, na Macu v souboru
+  zašifrovaném klíčem z Klíčenky. Na disku nikdy nejsou v čitelné podobě.
+- **Vědět, co se stalo.** Appka si zapisuje, co agent dělal a co mu zakázala.
+  Záznamy zůstávají ve vašem počítači a neobsahují hesla ani obsah souborů.
 
 <a id="architecture-windows"></a>
 
@@ -280,7 +282,7 @@ Celá appka je napsaná pomocí AI. Lidé určují, co má umět, a kontrolují 
 ### Build
 
 ```sh
-make linux     # dist/boxmybot-<verze>-x86_64-linux.tar.gz
+make linux     # dist/boxmybot-<verze>-x86_64-linux.tar.xz
 make windows   # dist/boxmybot-<verze>-x86_64-windows.zip
                # a instalátor …-windows-setup.exe
 ```

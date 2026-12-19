@@ -336,7 +336,18 @@ where
             {
                 guard(upstream.as_ref(), &repository, &wants)?;
             }
-            Ok((upstream.rpc(&repository, service, request.body)?, false))
+            let started = std::time::Instant::now();
+            let reply = upstream.rpc(&repository, service, request.body);
+            let result = match &reply {
+                Ok(reply) if reply.status == 200 => Ok(()),
+                Ok(_) => Err("github/fetch_refused"),
+                Err(_) => Err("github/fetch_failed"),
+            };
+            crate::logbook::event(crate::logbook::Component::Github, "fetched")
+                .took(started.elapsed())
+                .result(result)
+                .log();
+            Ok((reply?, false))
         } else {
             Ok(push_whole(
                 upstream.as_ref(),

@@ -44,6 +44,20 @@ impl Access {
             return Ok(());
         }
         let folder = &request.folder;
+        // A template removed meanwhile: no empty folder (U-69).
+        if let Some(id) = &request.template {
+            let templates = crate::templates::Templates {
+                dir: templates_dir()?,
+            };
+            if templates.find(id).is_err() {
+                self.requests.decide(decision.id, None);
+                let name = request.template_label.as_deref().unwrap_or(id);
+                return Err(crate::i18n::tr_args(
+                    "template-gone",
+                    &[("template", name.to_owned().into())],
+                ));
+            }
+        }
         if request.create {
             let root = folder.parent().ok_or("the project has no root folder")?;
             let name = folder.file_name().unwrap_or_default().to_string_lossy();

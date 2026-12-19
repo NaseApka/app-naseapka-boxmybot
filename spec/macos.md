@@ -11,14 +11,24 @@ Instalační skript a odinstalaci tlačítkem v Nastavení dává šablona (v24)
 | QEMU v AppContaineru | Virtualization.framework (§Virtuální počítač) |
 | objekt Job | virtuální počítač patří procesu jádra a končí s ním; Chromium skončí po zavření své ovládací roury |
 | pojmenovaná roura s právy uživatele | místní spojení ze šablony přístupné jen přihlášenému uživateli, ne síťový port (`mcp/R5`) |
-| Správce pověření | Klíčenka (`mcp/R18`, `projects/R9`); stejná předpona názvů i limity hodnot |
+| Správce pověření | zašifrovaný soubor `vault.bin` s jediným klíčem v Klíčence (§Tajemství); stejné názvy i limity hodnot |
 | koš Windows | koš macOS (`projects/R8`) |
-| oznamovací oblast | horní lišta (`ui/R6`); ikony stavů čitelné na světlé i tmavé liště. Kliknutí na ikonu otevře menu, okno otevírá položka Otevřít. Jádro nemá ikonu v Docku (`LSUIElement` v `installer/Info.plist`), okno ji má, dokud je otevřené; Cmd+Q zavře jen okno (šablona v34) |
+| oznamovací oblast | horní lišta (`ui/R6`); ikony stavů jsou jednobarevné šablonové obrázky `assets/media/tray/macos/normal.png` a `error.png` (36 × 36 px, chyba s malou značkou), které macOS obarví podle lišty (šablona v50). Kliknutí na ikonu otevře menu, okno otevírá položka Otevřít. Jádro nemá ikonu v Docku (`LSUIElement` v `installer/Info.plist`), okno ji má, dokud je otevřené; Cmd+Q zavře jen okno (šablona v34). Okno má českou nabídku šablony s názvem „BoxMyBot“ (`APP_NAME`, zároveň `CFBundleDisplayName`; šablona v50) |
 | `src/win32/` | `src/macos/` podle šablony §Volání systému s `unsafe` |
 | `%USERPROFILE%` | `~`; nastavení Codexu `~/.codex/config.toml` |
 | kontrola Defenderem | ochrana systému ve výchozím nastavení (`platform/R9`) |
 
 Nastavení, data i místní data leží na Macu v jednom adresáři; názvy souborů v `entities.md` se proto nesmějí opakovat.
+
+## Tajemství (`mcp/R18`, `platform/R5`)
+
+Appka má jen místní podpis, takže Klíčenka po každé aktualizaci pustí k položce novou verzi až po hesle účtu. Aby se systém ptal nejvýš jednou (`platform/R5`), drží Klíčenka jedinou položku appky a všechna tajemství jsou v souboru zašifrovaném jejím klíčem:
+
+- **Klíč:** 32 náhodných bajtů z generátoru systému v Klíčence, služba se společnou předponou appky, účet `vault-key`. Vznikne při prvním uložení tajemství. Nikam jinam se nezapisuje, ani do záznamů.
+- **Soubor:** `vault.bin` v místních datech (`Kind::LocalData`, `entities.md`): verze formátu, náhodná nonce a obsah zašifrovaný XChaCha20-Poly1305 (`chacha20poly1305`). Uvnitř je mapa „název položky → hodnota“ se stejnými názvy a limity jako ve Windows (tajemství projektů, připojení GitHubu, ostatní hesla). Každá změna zapíše celý soubor znovu s novou nonce, atomicky (dočasný soubor a přejmenování), s právy jen pro uživatele.
+- Jádro soubor dešifruje při prvním potřebném čtení a obsah drží jen v paměti. V čitelné podobě na disk nejde nikdy (`mcp/R18`).
+- **Chyby (fail fast):** Uživatel dotaz Klíčenky odmítne nebo je Klíčenka zamčená: operace s tajemstvím selže se srozumitelnou zprávou a nic se nezmění; další pokus se zeptá znovu. Soubor nejde dešifrovat (chybí klíč, poškozený soubor, neznámá verze): appka nic nepřepíše, tajemství hlásí jako nedostupná a v Nastavení nabídne jejich smazání, po kterém je uživatel zadá znovu. Klíč existuje bez souboru: znamená prázdný trezor.
+- **Úklid při odinstalaci** (`features/app/distribution.md` §Odinstalace) smaže položku klíče podle předpony a vždy i `vault.bin`, bez ohledu na volbu mazání dat.
 
 ## Virtuální počítač (`sandbox/R1`, `sandbox/R7`)
 
@@ -68,9 +78,9 @@ Tlačítko Odinstalovat BoxMyBot v Nastavení, jen na Macu. Dialog vyjmenuje tot
 
 1. skončí MCP, Chromium a Linux;
 2. provede se tentýž úklid jako ve Windows (`features/app/distribution.md` §Odinstalace): Klíčenka, kopie spojky, spouštění po přihlášení, záznamy o činnosti, s volbou i data a cache;
-3. `.app` se přesune do koše a appka skončí, předtím připomene odebrání propojení v agentech.
+3. `.app` se přesune do koše a appka skončí.
 
-Selže-li krok, zbytek se dokončí a okno řekne, co zbylo a kde. Návod ke stažení a text v Nastavení upozorní, že samotné přesunutí appky do koše data ani přihlašovací údaje nesmaže.
+Výsledek ukáže okénko odinstalace ze šablony (v51, §Instalace na Linuxu a macOS), na Macu systémová hláška s ikonou appky, na Ubuntu malé okno. Vlastní věta appky `uninstall-done-note` řekne, že složky projektů zůstaly a propojení v agentech je potřeba odebrat v nich (`platform/R13`). Selže-li krok, zbytek se dokončí a okénko vypíše všechny chyby. Návod ke stažení a text v Nastavení upozorní, že samotné přesunutí appky do koše data ani přihlašovací údaje nesmaže.
 
 ## Antivirus a diagnostika
 
@@ -83,8 +93,8 @@ Na celém fyzickém Macu s procesorem Apple, ne ve virtuálním; dělá to člov
 1. Start Linuxu z appky podepsané aspoň místně, 31 portů konzole, trvalá spojení a střídání SSH podle `runtime.md`. Nepovolí-li virtualizace dost portů, nahlásit editorovi specifikace, `vsock` nezavádět.
 2. Soubory přes `sshfs` a SFTP jádra: stejné testy a rychlost jako ve Windows, chráněné cesty i s rozloženým Unicode.
 3. Obraz pro `aarch64`: všechny balíčky, `uv` a jeho verze Pythonu.
-4. Paměť (`platform/R8`) včetně systémového procesu virtualizace; vracení místa na disku; čas po uspání.
-5. Přibalené Chromium se svým sandboxem v appce s místním podpisem; aktualizace z `~/Applications` proběhne bez dotazu systému a macOS se po ní znovu neptá na přístup ke Klíčence ani na oprávnění. Ptá-li se, nahlásit editorovi specifikace.
+4. Paměť (`platform/R8`) včetně systémového procesu virtualizace; vracení místa na disku; čas po uspání; zátěž v klidu (`platform/R16`, `runtime.md` §Zátěž v klidu).
+5. Přibalené Chromium se svým sandboxem v appce s místním podpisem; aktualizace z `~/Applications` proběhne bez dotazu systému; po ní se macOS zeptá na přístup ke Klíčence nejvýš jednou (§Tajemství) a znovu se neptá na oprávnění. Jinak nahlásit editorovi specifikace.
 8. Ikona, menu, upozornění a spouštění po přihlášení ze šablony (v34) i s přibaleným jádrem appky; spojka ze šablony (v35) s Claude a Codexem.
 6. Propojení Claude a Codexu a text do pokynů projektu (`mcp/R3`, `mcp/R23`).
 7. Po pádu jádra nezůstane běžet Linux ani Chromium.
@@ -94,8 +104,10 @@ Na celém fyzickém Macu s procesorem Apple, ne ve virtuálním; dělá to člov
 Platí kritéria ostatních souborů i na Macu (kromě těch o AppContaineru a SmartScreenu) a navíc:
 
 1. Automatický test konfigurace: přidání sítě, `vsock` nebo sdílené složky start zastaví (`sandbox/R7`, `sandbox/R3`).
-2. V Linuxu není jiné síťové rozhraní než loopback a nejde otevřít soubor počítače mimo projekt (`sandbox/R3`, `success-criteria/R2`).
+2. V Linuxu nejsou jiná síťová rozhraní než loopback a `gate0` (`features/network/domains.md`) a nejde otevřít soubor počítače mimo projekt (`sandbox/R3`, `success-criteria/R2`).
 3. Na čistém Macu s macOS 15 i nejnovějším jde appku nainstalovat příkazem a spustit pod běžným účtem bez práv správce, se zapnutou ochranou systému bez výjimek (`platform/R2`, `platform/R9`).
 4. Zápis do `.git/config` selže i s jinou velikostí písmen, rozloženým Unicode a neviditelným znakem (`projects/R16`).
-5. Po odinstalaci z nastavení nezůstane v Klíčence žádná položka appky, neběží její proces a po přihlášení se nespustí; bez zaškrtnuté volby data zůstanou, složky projektů vždy (`platform/R13`).
+5. Po odinstalaci z nastavení nezůstane v Klíčence žádná položka appky ani soubor `vault.bin`, neběží její proces a po přihlášení se nespustí; bez zaškrtnuté volby data zůstanou, složky projektů vždy (`platform/R13`).
 6. Agent jiného účtu Macu ani proces z Linuxu se k appce nepřipojí (`mcp/R5`).
+7. Automatický test trezoru: po uložení několika tajemství neobsahuje `vault.bin` žádnou jejich hodnotu ani název v čitelné podobě a Klíčenka obsahuje jedinou položku appky; poškozený soubor ani chybějící klíč nic nepřepíše a appka nespadne (`mcp/R18`).
+8. Po aktualizaci na novou verzi s několika uloženými tajemstvími a připojeným GitHubem se macOS zeptá na heslo účtu nejvýš jednou (`platform/R5`).

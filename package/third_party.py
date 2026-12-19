@@ -3,7 +3,7 @@
 one processor) or package/qemu-alpine.lock and the copyleft packages of the Linux image from
 copyleft.tsv. Never written by hand.
 
-  third_party.py <lock file> <processor> <copyleft.tsv>  > section.md
+  third_party.py <lock file or -> <processor> <copyleft.tsv>  > section.md
 """
 
 import sys
@@ -57,7 +57,13 @@ def msys2(lock: str, processor: str) -> list[str]:
 
 
 def main(lock: str, processor: str, copyleft: str) -> None:
-    out = alpine(lock) if Path(lock).name == "qemu-alpine.lock" else msys2(lock, processor)
+    if lock == "-":
+        # A Mac runs Linux without QEMU (spec macos.md §Balíček a instalace).
+        out = []
+    elif Path(lock).name == "qemu-alpine.lock":
+        out = alpine(lock)
+    else:
+        out = msys2(lock, processor)
     out += [
         "",
         "## Programy pod GPL a podobnými licencemi v obrazu Linuxu",

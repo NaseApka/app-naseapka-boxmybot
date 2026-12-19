@@ -1,14 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Description of the app for macOS (template-rust-desktop SPEC.md §macOS).
-     `make macos` fills in @VERSION@ and @MACOS_MIN@. An app with the `tray`
+     `make macos` fills in @VERSION@, @MACOS_MIN@ and @DISPLAY_NAME@
+     (DISPLAY_NAME from src/lib.rs). An app with the `tray`
      feature adds the key LSUIElement set to true (§Běh na pozadí s ikonou). -->
 <plist version="1.0">
 <dict>
 	<key>CFBundleIdentifier</key>
 	<string>cz.naseapka.boxmybot</string>
 	<key>CFBundleName</key>
-	<string>boxmybot</string>
+	<string>BoxMyBot</string>
+	<key>CFBundleDisplayName</key>
+	<string>@DISPLAY_NAME@</string>
 	<key>CFBundleExecutable</key>
 	<string>boxmybot</string>
 	<key>CFBundleIconFile</key>
@@ -24,6 +27,8 @@
 	<key>LSMinimumSystemVersion</key>
 	<string>@MACOS_MIN@</string>
 	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>LSUIElement</key>
 	<true/>
 </dict>
 </plist>

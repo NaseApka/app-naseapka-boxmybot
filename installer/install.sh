@@ -110,7 +110,7 @@ case "$(uname -s)" in
     Linux)
         [ "$ARCH" = x86_64 ] || fail unsupported-processor "procesor $ARCH, pro Linux je jen verze pro x86-64"
         SYSTEM=linux
-        SUFFIX=.tar.gz
+        SUFFIX=.tar.xz
         os=$(. /etc/os-release 2>/dev/null && printf '%s %s' "${ID:-?}" "${VERSION_ID:-0}") || os="? 0"
         if [ -n "$LINUX_DISTRO" ]; then
             if [ "${os% *}" != "$LINUX_DISTRO" ] || ! at_least "${os#* }" "$LINUX_MIN_VERSION"; then
@@ -161,7 +161,9 @@ if [ -n "$UNMET" ]; then
     fi
 fi
 
-for tool in openssl tar awk sed; do
+tools="openssl tar awk sed"
+[ "$SYSTEM" = linux ] && tools="$tools xz"
+for tool in $tools; do
     command -v "$tool" >/dev/null 2>&1 || fail missing-tool "chybí program $tool"
 done
 fetch() {
@@ -228,7 +230,7 @@ mkdir -p "$(dirname "$dest")"
 rm -rf "$dest.new"
 if [ "$SYSTEM" = linux ]; then
     mkdir "$dest.new"
-    tar -xzf "$TMP/$name" -C "$dest.new" --strip-components=1 --no-same-owner || fail unpack-failed "balíček nejde rozbalit" $?
+    tar -xf "$TMP/$name" -C "$dest.new" --strip-components=1 --no-same-owner || fail unpack-failed "balíček nejde rozbalit" $?
 else
     mkdir "$TMP/mnt"
     hdiutil attach -nobrowse -readonly -quiet -mountpoint "$TMP/mnt" "$TMP/$name" || fail attach-failed "obraz disku nejde otevřít" $?

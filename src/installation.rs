@@ -85,13 +85,13 @@ fn run(program: &str, args: &[&std::ffi::OsStr]) -> Result<(), String> {
     }
 }
 
-/// Linux: the `.tar.gz` of a release into `new`.
+/// Linux: the `.tar.xz` of a release into `new`.
 fn unpack_archive(archive: &Path, new: &Path) -> Result<(), String> {
     std::fs::create_dir(new).map_err(|e| format!("{}: {e}", new.display()))?;
     run(
         "tar",
         &[
-            "-xzf".as_ref(),
+            "-xf".as_ref(),
             archive.as_ref(),
             "-C".as_ref(),
             new.as_ref(),
@@ -140,7 +140,7 @@ fn unpack_image(image: &Path, new: &Path) -> Result<(), String> {
     )
 }
 
-/// Puts the version from `package` (`.tar.gz` on Linux, `.dmg` on macOS) in
+/// Puts the version from `package` (`.tar.xz` on Linux, `.dmg` on macOS) in
 /// place of `dir`; the previous one stays in `<dir>.old` until the new one
 /// starts. On failure `dir` is as before. Returns the new binary.
 pub fn replace(dir: &Path, package: &Path) -> Result<PathBuf, String> {
@@ -261,9 +261,78 @@ pub fn uninstall(delete_data: bool) -> Result<Left, String> {
     Ok(left)
 }
 
+/// Copy of the app icon for the result of the uninstall, which removes the
+/// program (macOS: `Contents/Resources/app.icns`). The caller deletes it.
+pub fn keep_icon() -> Option<PathBuf> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let icon = program_dir()?.join("Contents/Resources/app.icns");
+    let copy = std::env::temp_dir().join(format!("{}-uninstall.icns", crate::APP_NAME));
+    std::fs::copy(icon, &copy).ok()?;
+    Some(copy)
+}
+
+/// Text of the result of the uninstall from the window (SPEC.md §Instalace
+/// na Linuxu a macOS, spec macos.md §Odinstalace): done, or what was left,
+/// or why it failed.
+pub fn uninstall_report(result: &Result<Left, String>, delete_data: bool) -> String {
+    use crate::i18n::{tr, tr_args};
+    match result {
+        Ok(left) => {
+            let mut parts = if left.is_empty() {
+                vec![tr_args(
+                    "uninstall-done",
+                    &[("app", crate::DISPLAY_NAME.into())],
+                )]
+            } else {
+                vec![crate::uninstall_report::text(left)]
+            };
+            if !delete_data {
+                parts.push(tr("uninstall-data-kept"));
+            }
+            let note = tr("uninstall-done-note");
+            if !note.trim().is_empty() {
+                parts.push(note);
+            }
+            parts.join("\n\n")
+        }
+        Err(reason) => tr_args("uninstall-failed", &[("reason", reason.clone().into())]),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uninstall_report_says_what_stayed() {
+        crate::i18n::apply(Some("cs"));
+        let done = format!("{} je odinstalovaný.", crate::DISPLAY_NAME);
+        let kept = uninstall_report(&Ok(Left::default()), false);
+        assert!(kept.starts_with(&done), "{kept}");
+        assert!(kept.contains("Nastavení a data zůstala"), "{kept}");
+        assert!(kept.contains("Složky projektů zůstaly"), "{kept}");
+        let deleted = uninstall_report(&Ok(Left::default()), true);
+        assert!(!deleted.contains("Nastavení a data zůstala"), "{deleted}");
+        assert!(deleted.contains("Codexu"), "{deleted}");
+    }
+
+    #[test]
+    fn uninstall_report_lists_all_failures() {
+        crate::i18n::apply(Some("cs"));
+        let left = Left {
+            passwords: None,
+            others: vec!["první".into(), "druhá".into()],
+        };
+        let report = uninstall_report(&Ok(left), true);
+        assert!(
+            report.contains("první") && report.contains("druhá"),
+            "{report}"
+        );
+        let failed = uninstall_report(&Err("nejde".into()), true);
+        assert!(failed.starts_with("Odinstalace se nepovedla"), "{failed}");
+    }
 
     const APP: &str = crate::APP_NAME;
 
@@ -321,9 +390,9 @@ mod tests {
         std::fs::write(dir.join(APP), "old").unwrap();
         std::fs::create_dir_all(&source).unwrap();
         std::fs::write(source.join(APP), "new").unwrap();
-        let archive = root.join("pkg.tar.gz");
+        let archive = root.join("pkg.tar.xz");
         let packed = std::process::Command::new("tar")
-            .arg("-czf")
+            .arg("-cJf")
             .arg(&archive)
             .arg("-C")
             .arg(&root)
@@ -341,7 +410,7 @@ mod tests {
         );
 
         // A broken archive leaves the installed version alone.
-        std::fs::write(&archive, "not gzip").unwrap();
+        std::fs::write(&archive, "not xz").unwrap();
         assert!(replace_with(&dir, Path::new(APP), unpack).is_err());
         assert_eq!(std::fs::read_to_string(dir.join(APP)).unwrap(), "new");
         assert!(!sibling(&dir, "new").exists());

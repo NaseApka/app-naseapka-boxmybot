@@ -18,9 +18,14 @@ Pracuje v dočasném testovacím projektu mimo kořenový adresář, který agen
 
 U každého neúspěšného kroku je česky, co má uživatel udělat, např. „Počítač není připojený k internetu. Zkontrolujte Wi-Fi nebo kabel a spusťte kontrolu znovu.“ V pokročilém režimu (`ui/R12`) je pod ním technický detail. Kroky se ukazují průběžně: v pořádku, chyba, přeskočeno kvůli předchozí chybě. Nezávislé kroky se dokončí i po chybě jiného. Chyba nabídne Zkopírovat text pro AI: krok, popis chyby, verze appky a systému, paměť a jádra, antivirus. Nikdy tajemství, tokeny, názvy projektů, jméno uživatele ani obsah souborů; cesty v profilu se zkrátí na `%USERPROFILE%` (`ui/R10`).
 
+## Zastavená práce
+
+Dokud je práce zastavená (`ui/R14`, `ui.md` §Zastavit práci), diagnostika nic nespustí, protože appka do stisku Pokračovat Linux znovu nespustí. Tlačítko v okně je neaktivní s vysvětlením „Práce je zastavená, kontrolu spustíte po stisku Pokračovat.“ `--test` vypíše tutéž větu a skončí kódem 1 bez provedení jediného kroku.
+
 ## Akceptační kritéria
 
 1. Na zdravém počítači projdou všechny kroky i bez jediného projektu (`ui/R5`).
 2. Bez internetu selže krok internet s radou zkontrolovat připojení a krok povolené domény se přeskočí; když s funkčním internetem proxy spojení odmítne (test s podvrženou odpovědí proxy), výsledek řekne, že spojení zablokovala appka (`ui/R5`).
 3. Po testu nezůstane projekt, domov, zpřístupněný server ani záznam zablokovaného spojení.
 4. Text pro AI neobsahuje testovací tajemství ani jméno uživatele (`ui/R10`).
+5. Při zastavené práci je tlačítko kontroly neaktivní s vysvětlením a `--test` skončí kódem 1 s hláškou o zastavené práci; Linux se nespustí a nevznikne testovací projekt (`ui/R14`, `ui/R5`).

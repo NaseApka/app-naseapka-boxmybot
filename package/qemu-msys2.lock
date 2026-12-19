@@ -31,7 +31,7 @@ x86_64	mingw-w64-ucrt-x86_64-jbigkit	mingw-w64-jbigkit	2.2-1	19cca297cc393036972
 x86_64	mingw-w64-ucrt-x86_64-lcms2	mingw-w64-lcms2	2.20-1	4e1d12047e72c63832f2b50c2fc87c7ec9d2e5a8bd40ce6e820ccbeedf2e7b8f	MIT AND GPL-3.0-or-later
 x86_64	mingw-w64-ucrt-x86_64-lerc	mingw-w64-lerc	4.3.1-1	80336f65b73bf6eaa3e84581dc1ddfce8b6bdba2f53031c128bb764501bf9ed0	Apache-2.0
 x86_64	mingw-w64-ucrt-x86_64-libavif	mingw-w64-libavif	1.4.2-2	61c5a3c3c24905a4d4b726c209a19660b7e69bb7d91ffdd5ac4aa501f26aa2b3	BSD-2-Clause
-x86_64	mingw-w64-ucrt-x86_64-libcacard	mingw-w64-libcacard	2.8.1-2	3049d30666a5943d40e4469c556455ec2dffdd81326b1db111a46a44bd9cac2b	LGPL-2.1-or-later
+x86_64	mingw-w64-ucrt-x86_64-libcacard	mingw-w64-libcacard	2.8.2-1	e8e6fa9972ebc85bea5186d4877152881635f1e5f4f2a225d87f2f0e0fc07f35	LGPL-2.1-or-later
 x86_64	mingw-w64-ucrt-x86_64-libdatrie	mingw-w64-libdatrie	0.2.14-1	ea92777801ad325278193a362967540752ae37035016df2f6bcee2d89928a195	LGPL
 x86_64	mingw-w64-ucrt-x86_64-libdeflate	mingw-w64-libdeflate	1.27-1	eb22af2c0fa5c4873073fbc5f3741cc153a494d9e39fbadf33f0d8983f69bbe4	MIT
 x86_64	mingw-w64-ucrt-x86_64-libepoxy	mingw-w64-libepoxy	1.5.10-7	c6c6994e8ec49071f06cc1fae475406bdf17603d4687ad0bcac2e11078cfd7c8	MIT
@@ -72,7 +72,7 @@ x86_64	mingw-w64-ucrt-x86_64-opus	mingw-w64-opus	1.6.1-2	bb114bcf26225f50f874497
 x86_64	mingw-w64-ucrt-x86_64-orc	mingw-w64-orc	0.4.44-1	f333a8207fbec0178e34d6293e412015c7450e3e73dfa1627279cd922f5d622f	custom
 x86_64	mingw-w64-ucrt-x86_64-p11-kit	mingw-w64-p11-kit	0.26.6-1	837ec9421987bc663bcac1bdc6bb4d3250e1449bc5cc406cdb769d2a89d6df6f	BSD-3-Clause
 x86_64	mingw-w64-ucrt-x86_64-pango	mingw-w64-pango	1.59.0-1	28358ded1df195f4c9838f4be0de12a5762299709a97c5850b160399899316ed	LGPL-2.1
-x86_64	mingw-w64-ucrt-x86_64-pcre2	mingw-w64-pcre2	10.49-2	44ca7a873b71f1e6ce2b7b671d60bc067249009bd6c732733caa822153ebc4f9	BSD-3-Clause
+x86_64	mingw-w64-ucrt-x86_64-pcre2	mingw-w64-pcre2	10.50-2	27d024ddb232d43f899f7f0e858a27606d4948b97b206d9cd1046b0bffc3e9c2	BSD-3-Clause
 x86_64	mingw-w64-ucrt-x86_64-pixman	mingw-w64-pixman	0.46.4-3	4c01b986563d2b5f7ad6fcec2d0ec9915d2f242ddac5eacddc19971964241cc5	MIT
 x86_64	mingw-w64-ucrt-x86_64-qemu	mingw-w64-qemu	11.1.4-1	5762d06e1ffa4eaea4fd2a0a471719f6f3b6fb1103535c3fd919926736d3d271	GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-2-Clause AND BSD-3-Clause AND MIT
 x86_64	mingw-w64-ucrt-x86_64-qemu-common	mingw-w64-qemu	11.1.4-1	962f8ec507c466ef7fb9fc223b8e30d1e282c1903fb6ae4a647958f17757daee	GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-2-Clause AND BSD-3-Clause AND MIT
@@ -119,8 +119,8 @@ aarch64	mingw-w64-clang-aarch64-jbigkit	mingw-w64-jbigkit	2.2-1	bb3ca523eebff2ee
 aarch64	mingw-w64-clang-aarch64-lcms2	mingw-w64-lcms2	2.20-1	55a62d89a14a230b544fc6e5f0a9af3f6b159ac704dc895292ef1eb9a4601d1d	MIT AND GPL-3.0-or-later
 aarch64	mingw-w64-clang-aarch64-lerc	mingw-w64-lerc	4.3.1-1	7d70ad049ff842a41928f22f28fa1bdbc16d8e1e7e4cb357bf33c17be248b2b3	Apache-2.0
 aarch64	mingw-w64-clang-aarch64-libavif	mingw-w64-libavif	1.4.2-2	5956e3337702f4079be10a4c9f78284b7acba533c8c82f698401d17fe2226255	BSD-2-Clause
-aarch64	mingw-w64-clang-aarch64-libc++-runtime	mingw-w64-libc++	23.1.7-1	f45ee83d388c3246c2358924279696e1caf553b849a500c2aef6119c7a9b1317	Apache-2.0 WITH LLVM-exception
-aarch64	mingw-w64-clang-aarch64-libcacard	mingw-w64-libcacard	2.8.1-2	6ff0acb0ae69632635fafe15a53aff98ee6d91ca26b8a01cfc133537324b0166	LGPL-2.1-or-later
+aarch64	mingw-w64-clang-aarch64-libc++-runtime	mingw-w64-libc++	23.1.8-1	93dea03dc2b424653b34462dea5039a5de011947cdf51fc51140aa9353f5cc5a	Apache-2.0 WITH LLVM-exception
+aarch64	mingw-w64-clang-aarch64-libcacard	mingw-w64-libcacard	2.8.2-1	4e597776950c636e9859560a5810bcaf6dd883090cba817ba2924cb3adac00e6	LGPL-2.1-or-later
 aarch64	mingw-w64-clang-aarch64-libdatrie	mingw-w64-libdatrie	0.2.14-1	07cf5a19ea98e059fa390ad8b9a4937b0bb3d8cda381cbd47c85e14ff6529c31	LGPL
 aarch64	mingw-w64-clang-aarch64-libdeflate	mingw-w64-libdeflate	1.27-1	35fb0d1a71c33190cdc49ef8e2d061573b360943881dbd2e3c9618a05a521732	MIT
 aarch64	mingw-w64-clang-aarch64-libepoxy	mingw-w64-libepoxy	1.5.10-7	78f31bafa6b3bbbd11eebefa3301dcc6e0ce2f7be690f379320bb89a170d7956	MIT
@@ -159,7 +159,7 @@ aarch64	mingw-w64-clang-aarch64-opus	mingw-w64-opus	1.6.1-2	bca99279b9b39ca8c2e3
 aarch64	mingw-w64-clang-aarch64-orc	mingw-w64-orc	0.4.44-1	03851279d9697e7185c5b3a0928f66df1555224c0cd6d5655fd6bc042b645a50	custom
 aarch64	mingw-w64-clang-aarch64-p11-kit	mingw-w64-p11-kit	0.26.6-1	8b94890c621468768c2fcf0eade1efbbc1d64f2d87c365d1db7565efe5de2ca3	BSD-3-Clause
 aarch64	mingw-w64-clang-aarch64-pango	mingw-w64-pango	1.59.0-1	0423926cef7f6d78803b131735c627b6acc689e929d0df55144c0dadf5c4ca1a	LGPL-2.1
-aarch64	mingw-w64-clang-aarch64-pcre2	mingw-w64-pcre2	10.49-2	aaf8c4ade10e86f702cf3e5844363826ebb4c548bef83529b40053cbc119c6c1	BSD-3-Clause
+aarch64	mingw-w64-clang-aarch64-pcre2	mingw-w64-pcre2	10.50-2	e046146ca60a5ad702ec2954f531bec44e3263337b1fc76fef8fd6ffbe0d7a39	BSD-3-Clause
 aarch64	mingw-w64-clang-aarch64-pixman	mingw-w64-pixman	0.46.4-3	c9bf9c5ab01e23a3bf775703be86fc70142431433ce286b06b50956a2b1af9b8	MIT
 aarch64	mingw-w64-clang-aarch64-qemu	mingw-w64-qemu	11.1.4-1	e844c0fcb22961b7a51cb864784c8dc6c6550263db0b82d738a9ce44639ac311	GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-2-Clause AND BSD-3-Clause AND MIT
 aarch64	mingw-w64-clang-aarch64-qemu-common	mingw-w64-qemu	11.1.4-1	49d45b2d30a79781d64df2b31ba953fc9ac562adbf1513bc4c75cf82fb18b62a	GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-2-Clause AND BSD-3-Clause AND MIT

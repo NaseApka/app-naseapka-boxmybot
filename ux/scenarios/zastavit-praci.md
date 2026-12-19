@@ -19,3 +19,10 @@ Pokrývá: ui/R14, changelog „Zastavit práci ukončí i přenosy“
 1. Agent spustí dlouhý příkaz na popředí a další na pozadí. Stisknu Zastavit práci.
 
 Očekávám: do 5 sekund nic neběží, agent dostane odpověď hned; okno ukáže projekt, začátek příkazu a jak dlouho běžel. Přerušený přenos na server a na GitHub jen s testovacím serverem a účtem.
+
+## S4 Kontrola při zastavené práci
+Pokrývá: ui/R14, ui/R5, changelog „Kontrola po zastavení práce“
+1. Stisknu Zastavit práci a pak zkusím Zkontrolovat, že vše funguje (z okna i menu ikony, myší i klávesnicí).
+2. Stisknu Pokračovat a kontrolu spustím znovu.
+
+Očekávám: při zastavené práci kontrolu nejde spustit a okno srozumitelně řekne proč a že pomůže Pokračovat; Linux se nespustí; po Pokračovat kontrola normálně proběhne.

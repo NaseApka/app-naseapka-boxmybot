@@ -337,7 +337,7 @@ impl GithubPanel {
             None => {
                 ui.ctx().request_repaint_after(Duration::from_millis(300));
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    crate::app::busy(ui);
                     ui.label(tr("download-reading"));
                 });
             }
@@ -404,7 +404,7 @@ impl GithubPanel {
             }
             Step::Starting => {
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    crate::app::busy(ui);
                     ui.label(tr("github-starting"));
                 });
             }
@@ -423,10 +423,7 @@ impl GithubPanel {
                     ui.weak(tr("github-copied"));
                 }
                 ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(tr("github-waiting"));
-                });
+                ui.label(tr("github-waiting"));
             }
             Step::Failed(e) => {
                 ui.colored_label(ui.visuals().error_fg_color, e.as_str());

@@ -14,6 +14,8 @@ Unicode true
 ; --- App-specific: name, requirements, shortcuts ---------------------
 !define DISPLAY_NAME "BoxMyBot"
 !define PUBLISHER "NašeApka"
+; Where the user sends the step and code of a failure: SUPPORT_CONTACT comes
+; from support_contact in [package.metadata.install] through the Makefile.
 ; What the computer should have (MIN_BUILD, MIN_RAM_MB, MIN_CPUS) comes from
 ; [package.metadata.install] in Cargo.toml through the Makefile; an unmet one
 ; only warns, not defined = not checked.
@@ -30,23 +32,39 @@ RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\${APP_ID}"
 SetCompressor /SOLID lzma
 
-!insertmacro MUI_PAGE_INSTFILES
-!insertmacro MUI_UNPAGE_CONFIRM
-UninstPage custom un.DataPage un.DataPageLeave
-!insertmacro MUI_UNPAGE_INSTFILES
-; The app does not change the agents' settings (spec distribution.md §Odinstalace).
-!define MUI_FINISHPAGE_TEXT_LARGE
-!define MUI_FINISHPAGE_TITLE "BoxMyBot je odinstalovaný"
-!define MUI_FINISHPAGE_TEXT "Propojení s agenty si odeberte sami:$\r$\n$\r$\n- Claude: Settings, Desktop app, Extensions, BoxMyBot, Uninstall.$\r$\n- Codex: v souboru $PROFILE\.codex\config.toml smažte část [mcp_servers.boxmybot].$\r$\n$\r$\nPostup je i v návodu ke stažení. Složky projektů zůstaly beze změny."
-!insertmacro MUI_UNPAGE_FINISH
-!insertmacro MUI_LANGUAGE "Czech"
-
 Var DeleteData
 Var DeleteDataBox
 Var Unmet    ; unmet requirements, one per line
 Var Replaced ; 1 = the previous version waits in $INSTDIR.old
 Var Recorded ; 1 = the failure is already in the record for the app
 Var RunArgs  ; /RUNARGS=<switches> from the install script, for the first start
+Var WasRunning ; 1 = the installer stopped the running app
+Var FailStep   ; step and code of the failure, for the user
+Var FailCode
+Var AbortNote  ; subtitle of the page after a failure
+Var Cleaned    ; 1 = FailCleanup ran
+
+; How the user reports a failure, appended to every message about it.
+!ifdef SUPPORT_CONTACT
+  !define REPORT_PREFIX "Pošlete na ${SUPPORT_CONTACT}: "
+  !define RETRY_REPORT "Nepomůže-li to, pošlete na ${SUPPORT_CONTACT}: "
+!else
+  !define REPORT_PREFIX "Pro podporu: "
+  !define RETRY_REPORT "Pro podporu: "
+!endif
+!define REPORT "${REPORT_PREFIX}krok $FailStep, kód $FailCode."
+
+; After a failure the page keeps the step, the code and what stayed installed.
+!define MUI_INSTFILESPAGE_ABORTHEADER_TEXT "Instalace nebyla dokončena"
+!define MUI_INSTFILESPAGE_ABORTHEADER_SUBTEXT "$AbortNote"
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_UNPAGE_CONFIRM
+UninstPage custom un.DataPage un.DataPageLeave
+!insertmacro MUI_UNPAGE_INSTFILES
+; The last page without the default picture of an old computer, like the
+; other steps (U-57).
+UninstPage custom un.DonePage
+!insertmacro MUI_LANGUAGE "Czech"
 
 ; --- Record of a failure --------------------------------------------------
 
@@ -63,6 +81,8 @@ Function RecordFailure
   Exch $R1 ; code
   Exch
   Exch $R0 ; step
+  StrCpy $FailStep $R0
+  StrCpy $FailCode $R1
   Push $R2
   Push $R3
   Push $R4
@@ -109,6 +129,10 @@ FunctionEnd
 Function .onInit
   StrCpy $Recorded 0
   StrCpy $Replaced 0
+  StrCpy $WasRunning 0
+  StrCpy $AbortNote ""
+  StrCpy $Cleaned 0
+
   StrCpy $Unmet ""
   ${GetParameters} $0
   ClearErrors
@@ -122,7 +146,7 @@ Function .onInit
 !if "${ARCH}" == "aarch64"
   ${IfNot} ${IsNativeARM64}
     !insertmacro RecordFailure "check-computer" "unsupported-processor"
-    MessageBox MB_OK|MB_ICONSTOP "Tahle verze je jen pro počítače s procesorem ARM. Stáhněte si verzi x86_64. (krok check-computer, kód unsupported-processor)" /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "Tahle verze je jen pro počítače s procesorem ARM. Stáhněte si verzi x86_64.$\n$\n${REPORT}" /SD IDOK
     SetErrorLevel 2
     Quit
   ${EndIf}
@@ -131,7 +155,7 @@ Function .onInit
     StrCpy $Unmet "$Unmet$\n• procesor x86-64 (tenhle počítač má ARM, program poběží pomaleji nebo vůbec)"
   ${ElseIfNot} ${IsNativeAMD64}
     !insertmacro RecordFailure "check-computer" "unsupported-processor"
-    MessageBox MB_OK|MB_ICONSTOP "Program potřebuje 64bitový počítač. (krok check-computer, kód unsupported-processor)" /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "Program potřebuje 64bitový počítač.$\n$\n${REPORT}" /SD IDOK
     SetErrorLevel 2
     Quit
   ${EndIf}
@@ -180,11 +204,15 @@ FunctionEnd
 
 ; --- Install --------------------------------------------------------------
 
-; Asks the running app to quit and waits for it. The result does not matter:
-; whatever still runs shows up as a locked directory.
+; Asks the running app to quit and waits for it. Exit code 10 means it ran
+; (cli.rs QUIT_STOPPED); a failed install starts it again. Any other result
+; does not matter: whatever still runs shows up as a locked directory.
 !macro StopApp
   ${If} ${FileExists} "$INSTDIR\${APP_ID}.exe"
-    ExecWait '"$INSTDIR\${APP_ID}.exe" --quit'
+    ExecWait '"$INSTDIR\${APP_ID}.exe" --quit' $0
+    ${If} $0 == 10
+      StrCpy $WasRunning 1
+    ${EndIf}
   ${EndIf}
 !macroend
 
@@ -198,22 +226,44 @@ Function Rollback
   ${EndIf}
 FunctionEnd
 
-Function .onInstFailed
+; Every failed or cancelled install ends here, still inside the section:
+; puts the previous version back, starts it again if it ran (or after
+; a silent update) and leaves the step and code on the page. NSIS calls
+; .onInstFailed only after the user closes the final page, too late for its
+; header and details. The installer runs as the user, so the app starts in
+; the user's session.
+Function FailCleanup
+  ${If} $Cleaned == 1
+    Return
+  ${EndIf}
+  StrCpy $Cleaned 1
   ${If} $Recorded <> 1
     !insertmacro RecordFailure "install" "unexpected"
   ${EndIf}
   Call Rollback
+  SetErrorLevel 2
+  ${If} ${FileExists} "$INSTDIR\${APP_ID}.exe"
+    StrCpy $AbortNote "Zůstala vám dosavadní verze ${DISPLAY_NAME}. ${REPORT}"
+    ${If} $WasRunning == 1
+    ${OrIf} ${Silent}
+      Exec '"$INSTDIR\${APP_ID}.exe"'
+    ${EndIf}
+  ${Else}
+    StrCpy $AbortNote "${REPORT}"
+  ${EndIf}
+  SetDetailsPrint both
+  DetailPrint "$AbortNote"
 FunctionEnd
 
-; Ends a failed installation. A silent update starts the previous version.
+; Ends a failed installation; the page header then shows $AbortNote.
 Function Fail
-  Call Rollback
-  SetErrorLevel 2
-  ${If} ${Silent}
-  ${AndIf} ${FileExists} "$INSTDIR\${APP_ID}.exe"
-    Exec '"$INSTDIR\${APP_ID}.exe"'
-  ${EndIf}
+  Call FailCleanup
   Abort
+FunctionEnd
+
+; Safety net for an abort that did not go through Fail.
+Function .onInstFailed
+  Call FailCleanup
 FunctionEnd
 
 Section "Install"
@@ -238,7 +288,9 @@ Section "Install"
       Sleep 500
     ${Loop}
     ${If} $Replaced <> 1
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${DISPLAY_NAME} nebo jeho součást ještě běží. Zavřete ho i programy, které ho používají, a zkuste to znovu. (krok replace, kód app-running)" /SD IDCANCEL IDRETRY move
+      StrCpy $FailStep "replace"
+      StrCpy $FailCode "app-running"
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Soubory ${DISPLAY_NAME} používá jiný program, třeba antivirus. Zavřete ostatní programy a zkuste to znovu.$\n$\n${RETRY_REPORT}krok $FailStep, kód $FailCode." /SD IDCANCEL IDRETRY move
       !insertmacro RecordFailure "replace" "app-running"
       Call Fail
     ${EndIf}
@@ -255,7 +307,7 @@ Section "Install"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   ${If} ${Errors}
     !insertmacro RecordFailure "unpack" "write-failed"
-    MessageBox MB_OK|MB_ICONSTOP "Soubory se nepodařilo zapsat. Zůstává předchozí stav. (krok unpack, kód write-failed)" /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "Soubory se nepodařilo zapsat. Zůstává předchozí stav.$\n$\n${REPORT}" /SD IDOK
     Call Fail
   ${EndIf}
   StrCpy $Replaced 0
@@ -391,6 +443,16 @@ Function un.DataPage
   ${NSD_CreateCheckbox} 0 0 100% 12u "Smazat i moje data a nastavení ($R4)"
   Pop $DeleteDataBox
   ${NSD_CreateLabel} 12u 16u -12u 36u "Smaže nastavení a Linux včetně všeho, co si v něm projekty uložily. Složky projektů s vašimi soubory zůstanou."
+  Pop $0
+  nsDialogs::Show
+FunctionEnd
+
+; The app does not change the agents' settings (spec distribution.md §Odinstalace).
+Function un.DonePage
+  !insertmacro MUI_HEADER_TEXT "BoxMyBot je odinstalovaný" "Složky projektů zůstaly beze změny."
+  nsDialogs::Create 1018
+  Pop $0
+  ${NSD_CreateLabel} 0 0 100% 100% "Propojení s agenty si odeberte sami:$\r$\n$\r$\n- Claude: Settings, Desktop app, Extensions, BoxMyBot, Uninstall.$\r$\n- Codex: v souboru $PROFILE\.codex\config.toml smažte část [mcp_servers.boxmybot].$\r$\n$\r$\nPostup je i v návodu ke stažení."
   Pop $0
   nsDialogs::Show
 FunctionEnd

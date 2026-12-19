@@ -5,6 +5,8 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::window_watch::Reading;
+
 use eframe::egui;
 
 use crate::backend::Backend;
@@ -17,6 +19,8 @@ use crate::store::{NetworkChange, ProjectConfig, ProjectState, ProjectsFile, Sta
 
 /// The files change by the core and by hand; read them this often.
 const REFRESH: Duration = Duration::from_secs(1);
+/// How long after a click of the user the detail reads by itself.
+const SETTLE: Duration = Duration::from_secs(20);
 
 pub struct ProjectDetail {
     pub folder: PathBuf,
@@ -48,6 +52,8 @@ pub struct ProjectDetail {
     /// Servers waiting for a result of Vyzkoušet připojení.
     remote_testing: std::collections::BTreeSet<String>,
     template_settings: crate::templates_ui::PendingSettings,
+    /// Opened at the settings of the template (`templates/R6`, U-67).
+    pub at_template_settings: bool,
     /// The confirmation open: delete (`true`) or reset.
     confirming: Option<bool>,
     backup_dialog: Option<BackupDialog>,
@@ -60,6 +66,8 @@ pub struct ProjectDetail {
     git_confirm: Option<crate::git_changes::Op>,
     /// Vrátit k… shows the states.
     git_targets_open: bool,
+    /// When the user last asked the core for something.
+    asked: Option<Instant>,
 }
 
 /// The form of one remote server (`remote/R2`).
@@ -154,7 +162,7 @@ impl RemoteForm {
 }
 
 struct Read {
-    at: Instant,
+    at: Reading,
     config: ProjectConfig,
     /// Why `projects.yaml` is invalid; then the last valid content applies.
     file_error: Option<String>,
@@ -433,6 +441,7 @@ impl ProjectDetail {
             remote_form: None,
             remote_testing: Default::default(),
             template_settings: Default::default(),
+            at_template_settings: false,
             confirming: None,
             backup_dialog: None,
             withheld_view: None,
@@ -440,11 +449,12 @@ impl ProjectDetail {
             git_asked: None,
             git_confirm: None,
             git_targets_open: false,
+            asked: None,
         }
     }
 
     fn refresh(&mut self) -> &Read {
-        if self.read.as_ref().is_none_or(|r| r.at.elapsed() >= REFRESH) {
+        if self.read.as_ref().is_none_or(|r| r.at.is_old(REFRESH)) {
             let file = ProjectsFile::open(self.projects.clone());
             let state = State::load(&self.state).ok();
             let project = state
@@ -496,7 +506,7 @@ impl ProjectDetail {
                 restore_offer,
                 github_connected,
                 maybe_unpushed,
-                at: Instant::now(),
+                at: Reading::now(),
                 secret_names,
                 remote_servers,
                 config: file.get(&self.folder),
@@ -512,7 +522,11 @@ impl ProjectDetail {
 
     /// Draws the detail; returns what the user asked for.
     pub fn show(&mut self, ui: &mut egui::Ui, backend: &dyn Backend, mode: UiMode) -> Vec<Action> {
-        ui.ctx().request_repaint_after(REFRESH);
+        // Not everything the core does after a click is in the files that are
+        // watched, e.g. secrets in the keychain.
+        if self.asked.is_some_and(|at| at.elapsed() < SETTLE) {
+            ui.ctx().request_repaint_after(REFRESH);
+        }
         let advanced = mode == UiMode::Advanced;
         let mut actions = Vec::new();
         // Read before the button, which would move the focus on an arrow.
@@ -547,7 +561,12 @@ impl ProjectDetail {
         let name = name.into_owned();
         ui.heading(&name);
         let snapshot = backend.activity();
-        let lines = crate::activity::lines(&snapshot, &self.folder, project_access::now());
+        let lines = crate::activity::lines(
+            &snapshot,
+            &self.folder,
+            project_access::now(),
+            backend.work_stopped(),
+        );
         ui.weak(lines.join(" · "));
         self.refresh();
         let read = self.read.take().expect("refreshed");
@@ -606,6 +625,9 @@ impl ProjectDetail {
             .and_then(|t| t.settings_pending.as_ref())
         {
             let mut template_actions = Vec::new();
+            if std::mem::take(&mut self.at_template_settings) {
+                ui.scroll_to_cursor(Some(egui::Align::TOP));
+            }
             card(ui, &mut |ui| {
                 self.template_settings
                     .show(ui, &self.folder, settings, &mut template_actions)
@@ -739,10 +761,9 @@ impl ProjectDetail {
                     | Action::Remote(_)
             )
         }) {
-            // Read again soon: the core has just changed the files.
-            if let Some(read) = &mut self.read {
-                read.at = Instant::now() - REFRESH + Duration::from_millis(200);
-            }
+            // Read again while the core carries it out.
+            self.asked = Some(Instant::now());
+            ui.ctx().request_repaint_after(REFRESH);
         }
         actions
     }
@@ -1103,7 +1124,7 @@ impl ProjectDetail {
                 ui.label(tr("withheld-warning"));
                 match &content {
                     None => {
-                        ui.spinner();
+                        crate::app::busy(ui);
                     }
                     Some(Err(e)) => {
                         ui.colored_label(
@@ -1163,7 +1184,7 @@ impl ProjectDetail {
                     match &choices {
                         None => {
                             ui.horizontal(|ui| {
-                                ui.spinner();
+                                crate::app::busy(ui);
                                 ui.label(tr("backup-reading"));
                             });
                         }
@@ -1286,7 +1307,7 @@ impl ProjectDetail {
                 }
                 None if self.remote_testing.contains(&s.server_id) => {
                     ui.horizontal(|ui| {
-                        ui.spinner();
+                        crate::app::busy(ui);
                         ui.label(tr("remote-testing"));
                     });
                 }
@@ -1533,7 +1554,7 @@ impl ProjectDetail {
         {
             ui.horizontal(|ui| {
                 ui.monospace(name);
-                ui.spinner();
+                crate::app::busy(ui);
                 ui.weak(tr("secret-saving"));
             });
         }

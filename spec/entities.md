@@ -9,7 +9,7 @@ Appka nemá databázi ani plněný obsah. Drží konfiguraci, stav a tajemství 
 | `state.yaml` | místní data (`Kind::LocalData`) | stav, který uživatel ručně nemění; patří k diskům Linuxu na tomto počítači |
 | disky Linuxu | místní data | `data.qcow2` (až 32 GB), dočasný `swap.qcow2` (až 2 GB); na Macu s příponou `.img` |
 | kopie spojky pro Codex | místní data | `features/mcp/connection.md` |
-| úložiště pověření | Správce pověření ve Windows, Klíčenka na Macu, klíčenka GNOME na Ubuntu | všechna tajemství (`mcp/R18`, `projects/R9`) |
+| úložiště pověření | Správce pověření ve Windows, na Macu `vault.bin` v místních datech s klíčem v Klíčence (`macos.md` §Tajemství), klíčenka GNOME na Ubuntu | všechna tajemství (`mcp/R18`, `projects/R9`) |
 
 Zápis YAML je atomický (dočasný soubor a přejmenování). Žádná data appky neleží v kořenovém adresáři ani ve složce projektu (`projects/R15`).
 
@@ -22,6 +22,7 @@ Zápis YAML je atomický (dočasný soubor a přejmenování). Žádná data app
 | linuxové jméno projektu | `linux_user` | uživatel a název domova projektu |
 | povolení adresy | `DomainException` | doména, protokol a port povolené jednomu projektu nad výchozí seznam (`network/R5`) |
 | sada adres | `AllowedSet` | připravený seznam adres služby (`network/R18`) |
+| trezor tajemství (Mac) | `Vault`, soubor `vault.bin`, klíč `vault-key` | zašifrovaná mapa tajemství na Macu s jediným klíčem v Klíčence (`mcp/R18`, `platform/R5`) |
 | výchozí seznam domén | `DEFAULT_DOMAINS` | domény povolené všem projektům (`network/R4`) |
 | zablokované spojení | `BlockedConnection` | spojení, které appka nepustila (`network/R10`) |
 | žádost o doménu | `DomainRequest` | výslovná žádost agenta čekající na uživatele (`network/R12`) |

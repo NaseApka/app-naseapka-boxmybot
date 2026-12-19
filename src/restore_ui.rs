@@ -245,7 +245,7 @@ impl RestorePanel {
         if self.worker.is_some() {
             ui.ctx().request_repaint_after(Duration::from_millis(300));
             ui.horizontal(|ui| {
-                ui.spinner();
+                crate::app::busy(ui);
                 ui.label(tr("settings-backup-working"));
             });
             return;

@@ -58,5 +58,22 @@ Pokrývá: logging/R1, platform/R2
 3. Spustím appku a v záznamech najdu selhání.
 4. Instalaci zopakuji, v hlášce soubor uvolním a kliknu Opakovat.
 5. Před startem appky poškodím `install-failure.txt` v cache.
+6. Ve Windows spustím instalaci nové verze přes aktualizaci z appky a v instalátoru kliknu Zrušit; podruhé ji nechám selhat (zamčený soubor, Zrušit v hlášce).
 
-Očekávám: hláška (asi za 45 s) řekne česky příčinu, co dělat, krok, kód a kam je poslat; dosavadní verze zůstane a znovu se spustí; v záznamech je jedno `install_failed` se správným krokem, kódem a časem; Opakovat instalaci dokončí a appku otevře; poškozený soubor start nezastaví.
+Očekávám: hláška (asi za 45 s) řekne česky příčinu, co dělat, krok, kód a kam je poslat; dosavadní verze zůstane a znovu se spustí; v záznamech je jedno `install_failed` se správným krokem, kódem a časem; Opakovat instalaci dokončí a appku otevře; poškozený soubor start nezastaví; po zrušené i nepovedené instalaci nové verze ve Windows se dosavadní verze sama znovu spustí (U-59).
+
+## S8 Velikost balíčků
+Pokrývá: changelog „Menší balíčky“
+1. Porovnám velikost balíčků ke stažení s předchozím sestavením, nainstaluji a projdu Zkontrolovat, že vše funguje (krok prohlížeče a snímek stránky).
+
+Očekávám: balíčky jsou znatelně menší (předchozí: Linux tar.gz 373 MB, Windows setup.exe 401 MB, zip 513 MB); snímek stránky a prohlížeč fungují i s českým textem.
+
+## S9 Instalace a první start na Macu
+Pokrývá: platform/R1, platform/R2, platform/R11, changelog „Verze pro Mac“
+Platforma: macOS 15 a novější na procesoru Apple (virtuál `macos`), okno 1366×768 a 1920×1080 v bodech.
+1. Z `…-aarch64-macos.dmg` nainstaluji appku jako běžný uživatel bez hesla správce a spustím ji.
+2. Projdu úvodní obrazovku (obě volby, licenci i klávesnicí), výběr složky a návod k propojení s Claude a Codexem.
+3. Projdu Nastavení, náhled a uložení záznamů, Zastavit práci a Pokračovat, Zkontrolovat, že vše funguje, a Ukončit (`cmd+q`).
+4. Zkontroluji, pod jakým názvem appku ukazuje macOS: Dock, panel nabídek, oznámení o činnosti na pozadí a položky přihlášení.
+
+Očekávám: všechno jako ve Windows a na Linuxu (stejné funkce, bezpečnostní pravidla i texty), návody ukazují jen postup pro Mac, klávesové zkratky jsou macovské (`cmd`), appka se všude jmenuje „BoxMyBot“, okno respektuje světlý i tmavý vzhled systému.

@@ -48,7 +48,7 @@ PUBLISH = ("auto", "manual")
 SUFFIXES = {
     "-setup.exe": "installer",
     ".zip": "archive",
-    ".tar.gz": "archive",
+    ".tar.xz": "archive",
     ".dmg": "dmg",
 }
 
@@ -163,7 +163,7 @@ def read_archive(path: Path) -> list[tuple[str, str]]:
             for info in archive.infolist():
                 if not info.is_dir():
                     found.append((info.filename, hashlib.sha256(archive.read(info)).hexdigest()))
-    elif path.name.endswith(".tar.gz"):
+    elif path.name.endswith(".tar.xz"):
         with tarfile.open(path) as archive:
             for member in archive:
                 if member.isfile():

@@ -114,11 +114,16 @@ pub fn executable(image: &Path) -> PathBuf {
     if let Some(path) = std::env::var_os("BOXMYBOT_CHROMIUM") {
         return PathBuf::from(path);
     }
-    let folder = image.parent().unwrap_or(image).join("chromium");
+    let folder = image.parent().unwrap_or(image);
     if cfg!(windows) {
-        folder.join("chrome.exe")
+        folder.join("chromium").join("chrome.exe")
+    } else if cfg!(target_os = "macos") {
+        // `image` is Contents/Resources/vm; Chromium is an app in
+        // Contents/Helpers (spec macos.md §Balíček a instalace).
+        let contents = folder.parent().unwrap_or(folder);
+        contents.join("Helpers/Chromium.app/Contents/MacOS/Chromium")
     } else {
-        folder.join("chrome")
+        folder.join("chromium").join("chrome")
     }
 }
 

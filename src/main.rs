@@ -218,10 +218,15 @@ fn main() -> ExitCode {
             eprintln!("{message}");
             return ExitCode::from(2);
         }
-        Action::Run => run(),
-        Action::Background => background(false),
+        Action::Run => run(false),
+        Action::Background => background(false, false),
         Action::Window => window(),
-        Action::Quit => quit(),
+        Action::Quit => match quit() {
+            // The installer starts a stopped app again after a failure.
+            Ok(true) => return ExitCode::from(cli::QUIT_STOPPED),
+            Ok(false) => Ok(()),
+            Err(e) => Err(e),
+        },
         Action::Test => return test(),
         Action::UninstallCleanup {
             delete_data,
@@ -238,11 +243,7 @@ fn main() -> ExitCode {
             result
         }
         Action::Register => register(),
-        Action::AfterUpdate => {
-            #[cfg(unix)]
-            boxmybot::installation::remove_previous();
-            run()
-        }
+        Action::AfterUpdate => run(true),
         Action::Uninstall { delete_data } => uninstall(delete_data),
     };
     if let Err(message) = &result {
@@ -286,6 +287,52 @@ fn promote_tray_icon() {
     });
 }
 
+/// The menu of the window in the menu bar, with the app name and texts in
+/// the current language (SPEC.md §Běh na pozadí s ikonou). With a core, Cmd+Q
+/// ends only the window process, so the item says it closes the window.
+#[cfg(target_os = "macos")]
+fn window_menu() {
+    use muda::{AboutMetadata, Menu, PredefinedMenuItem, Submenu};
+    let name = boxmybot::DISPLAY_NAME;
+    let about = AboutMetadata {
+        name: Some(name.into()),
+        version: Some(boxmybot::VERSION.into()),
+        ..Default::default()
+    };
+    let last = if cfg!(core_process) {
+        i18n::tr("menu-close-window")
+    } else {
+        i18n::tr_args("menu-quit", &[("app", name.into())])
+    };
+    let submenu = Submenu::with_items(
+        name,
+        true,
+        &[
+            &PredefinedMenuItem::about(
+                Some(&i18n::tr_args("menu-about", &[("app", name.into())])),
+                Some(about),
+            ),
+            &PredefinedMenuItem::separator(),
+            &PredefinedMenuItem::hide(Some(&i18n::tr_args("menu-hide", &[("app", name.into())]))),
+            &PredefinedMenuItem::hide_others(Some(&i18n::tr("menu-hide-others"))),
+            &PredefinedMenuItem::show_all(Some(&i18n::tr("menu-show-all"))),
+            &PredefinedMenuItem::separator(),
+            &PredefinedMenuItem::quit(Some(&last)),
+        ],
+    );
+    let menu = Menu::new();
+    match submenu.and_then(|submenu| menu.append(&submenu)) {
+        Ok(()) => {
+            menu.init_for_nsapp();
+            // The menu lives as long as the window process.
+            std::mem::forget(menu);
+        }
+        Err(e) => events::warning("main", "menu-failed")
+            .detail(e.to_string())
+            .send(),
+    }
+}
+
 /// Run from the disk image or a temporary place: says so and the app ends
 /// (SPEC.md §Instalace na Linuxu a macOS).
 #[cfg(target_os = "macos")]
@@ -297,18 +344,8 @@ fn misplaced() -> bool {
     let message = i18n::tr("misplaced");
     eprintln!("{message}");
     events::error("main", "misplaced").send_printed();
-    // The texts are arguments, not a part of the script.
-    let shown = std::process::Command::new("osascript")
-        .args(["-e", "on run argv"])
-        .args([
-            "-e",
-            "display alert (item 1 of argv) message (item 2 of argv)",
-        ])
-        .args(["-e", "end run", boxmybot::APP_NAME, &message])
-        .status();
-    if let Err(e) = shown {
-        events::warning("main", "alert-failed").io(&e).send();
-    }
+    // The icon of the bundle instead of the one of osascript.
+    alert(&message, Some(&exe.with_file_name("../Resources/app.icns")));
     true
 }
 
@@ -324,45 +361,85 @@ fn register() -> Result<(), String> {
 }
 
 /// Started by the window (SPEC.md §Instalace na Linuxu a macOS): stops the
-/// running app, then removes it. What was left is printed and shown in a
-/// window of its own: the one of the app is already closed.
+/// running app, removes it and shows the result with an OK button. The
+/// result is always printed too, which is all that is left without a
+/// graphical session.
 #[cfg(unix)]
 fn uninstall(delete_data: bool) -> Result<(), String> {
-    use boxmybot::uninstall_report::{self, Report};
-
     // The settings may be deleted below.
     if let Ok(settings) = settings::load() {
         i18n::apply(settings.language.as_deref());
     }
-    let failed = |reason: String| tr_args("uninstall-failed", &[("reason", reason.into())]);
-    let notified = |message: String| {
-        #[cfg(core_process)]
-        let _ = boxmybot::tray::system::notify(boxmybot::APP_NAME, &message, || {});
-        message
-    };
-    quit().map_err(|e| notified(failed(e)))?;
-    let left = boxmybot::installation::uninstall(delete_data).map_err(|e| notified(failed(e)))?;
-    if left.is_empty() {
-        return Ok(());
+    // The program and its icon are gone after the uninstall.
+    let icon = boxmybot::installation::keep_icon();
+    let result = quit().and_then(|_| boxmybot::installation::uninstall(delete_data));
+    let report = boxmybot::installation::uninstall_report(&result, delete_data);
+    let clean = matches!(&result, Ok(left) if left.is_empty());
+    if clean {
+        println!("{report}");
     }
-    let text = uninstall_report::text(&left);
+    show_result(&report, icon.as_deref());
+    if let Some(icon) = icon {
+        let _ = std::fs::remove_file(icon);
+    }
+    if clean { Ok(()) } else { Err(report) }
+}
+
+/// The system alert with the app name and icon (SPEC.md §Instalace na
+/// Linuxu a macOS). The texts are arguments, not a part of the script.
+#[cfg(target_os = "macos")]
+fn alert(message: &str, icon: Option<&std::path::Path>) {
+    let script = match icon {
+        Some(_) => {
+            "display dialog (item 2 of argv) with title (item 1 of argv) \
+             with icon POSIX file (item 3 of argv) buttons {\"OK\"} default button 1"
+        }
+        None => {
+            "display dialog (item 2 of argv) with title (item 1 of argv) \
+             buttons {\"OK\"} default button 1"
+        }
+    };
+    let shown = std::process::Command::new("osascript")
+        .args(["-e", "on run argv", "-e", script])
+        .args(["-e", "end run", boxmybot::DISPLAY_NAME, message])
+        .args(icon)
+        .status();
+    if let Err(e) = shown {
+        events::warning("main", "alert-failed").io(&e).send();
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn show_result(message: &str, icon: Option<&std::path::Path>) {
+    alert(message, icon);
+}
+
+/// A small window of the app with the text and OK.
+#[cfg(target_os = "linux")]
+fn show_result(message: &str, _icon: Option<&std::path::Path>) {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(boxmybot::DISPLAY_NAME)
             .with_icon(boxmybot::app_icon())
-            .with_inner_size(uninstall_report::WINDOW_SIZE),
+            .with_inner_size([480.0, 260.0])
+            .with_resizable(false),
         ..Default::default()
     };
-    let shown = eframe::run_native(
-        boxmybot::APP_NAME,
-        options,
-        Box::new(|cc| Ok(Box::new(Report::new(&cc.egui_ctx, left)))),
-    );
+    let message = message.to_owned();
+    let shown = eframe::run_simple_native(boxmybot::APP_NAME, options, move |ctx, _| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            boxmybot::app::scroll_area(ctx).show(ui, |ui| {
+                ui.label(&message);
+                ui.add_space(12.0);
+                if ui.button(i18n::tr("uninstall-ok")).clicked() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            });
+        });
+    });
     if let Err(e) = shown {
         note("uninstall_report_not_shown", "app/window", &e.to_string());
-        return Err(notified(text));
     }
-    Err(text)
 }
 
 // `cli::parse` accepts `--uninstall` only outside Windows.
@@ -390,11 +467,14 @@ fn show_window(
             .with_min_inner_size(boxmybot::app::MIN_WINDOW_SIZE),
         #[cfg(windows)]
         wgpu_options: direct3d(),
-        // The core hides from the Dock (LSUIElement), the window does not.
-        #[cfg(all(core_process, target_os = "macos"))]
+        // The window builds its own menu (window_menu). The core hides from
+        // the Dock (LSUIElement), the window does not.
+        #[cfg(target_os = "macos")]
         event_loop_builder: Some(Box::new(|builder| {
-            use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
-            builder.with_activation_policy(ActivationPolicy::Regular);
+            use winit::platform::macos::EventLoopBuilderExtMacOS;
+            builder.with_default_menu(false);
+            #[cfg(core_process)]
+            builder.with_activation_policy(winit::platform::macos::ActivationPolicy::Regular);
         })),
         ..Default::default()
     };
@@ -402,7 +482,10 @@ fn show_window(
         boxmybot::APP_NAME,
         options,
         Box::new(|cc| {
+            #[cfg(target_os = "macos")]
+            window_menu();
             let backend = backend(&cc.egui_ctx, &settings);
+            boxmybot::window_watch::start(&cc.egui_ctx);
             Ok(Box::new(App::new(&cc.egui_ctx, settings, backend)))
         }),
     )
@@ -410,8 +493,16 @@ fn show_window(
 }
 
 #[cfg(not(core_process))]
-fn run() -> Result<(), String> {
+fn run(after_update: bool) -> Result<(), String> {
     use boxmybot::{backend::Local, paths};
+
+    // Without the core nothing waits: the previous version has already quit.
+    #[cfg(unix)]
+    if after_update {
+        boxmybot::installation::remove_previous();
+    }
+    #[cfg(not(unix))]
+    let _ = after_update;
 
     let cache = paths::dir(paths::Kind::Cache).map_err(|e| e.to_string())?;
     events::take_install_failure(&cache);
@@ -419,13 +510,13 @@ fn run() -> Result<(), String> {
 }
 
 #[cfg(core_process)]
-fn run() -> Result<(), String> {
-    background(true)
+fn run(after_update: bool) -> Result<(), String> {
+    background(true, after_update)
 }
 
 // `cli::parse` refuses these arguments without the core process.
 #[cfg(not(core_process))]
-fn background(_open_window: bool) -> Result<(), String> {
+fn background(_open_window: bool, _after_update: bool) -> Result<(), String> {
     Err(cli::no_background())
 }
 
@@ -436,12 +527,12 @@ fn window() -> Result<(), String> {
 
 // Without the core there is nobody to ask: the user closes the window.
 #[cfg(not(core_process))]
-fn quit() -> Result<(), String> {
-    Ok(())
+fn quit() -> Result<bool, String> {
+    Ok(false)
 }
 
 #[cfg(core_process)]
-fn quit() -> Result<(), String> {
+fn quit() -> Result<bool, String> {
     use boxmybot::{ipc, paths};
 
     let dir = paths::dir(paths::Kind::Cache).map_err(|e| e.to_string())?;
@@ -452,6 +543,18 @@ fn quit() -> Result<(), String> {
 fn test() -> ExitCode {
     eprintln!("--test needs the background core");
     ExitCode::FAILURE
+}
+
+/// Linux of the installation: next to the program, on a Mac in the
+/// resources of the app (spec macos.md §Balíček a instalace).
+#[cfg(feature = "vm")]
+fn vm_folder(exe: &std::path::Path) -> std::path::PathBuf {
+    if cfg!(target_os = "macos")
+        && let Some(contents) = exe.parent().and_then(std::path::Path::parent)
+    {
+        return contents.join("Resources").join("vm");
+    }
+    exe.with_file_name("vm")
 }
 
 /// A line of `--test`; a closed console (the caller gave up) is no reason to crash.
@@ -522,6 +625,10 @@ fn test() -> ExitCode {
                 break false;
             }
         };
+        if report.work_stopped {
+            out(&i18n::tr("diag-work-stopped"));
+            break false;
+        }
         if let Some(url) = &report.url
             && !url_told
         {
@@ -558,9 +665,11 @@ fn test() -> ExitCode {
 }
 
 /// Becomes the core, or hands over to the one already running (SPEC.md §Běh
-/// na pozadí s ikonou).
+/// na pozadí s ikonou). After an update it waits for the previous version
+/// instead, which quits only after starting this one (SPEC.md §Aktualizace na
+/// Linuxu).
 #[cfg(core_process)]
-fn background(open_window: bool) -> Result<(), String> {
+fn background(open_window: bool, after_update: bool) -> Result<(), String> {
     use std::time::{Duration, Instant};
 
     use boxmybot::{autostart, background, ipc, paths, store};
@@ -569,7 +678,17 @@ fn background(open_window: bool) -> Result<(), String> {
     // The running core may be just starting or quitting: keep trying both.
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        if let Some(primary) = ipc::acquire(&dir)? {
+        let acquired = if after_update {
+            Some(ipc::acquire_after_update(&dir, Duration::from_secs(60))?)
+        } else {
+            ipc::acquire(&dir)?
+        };
+        if let Some(primary) = acquired {
+            // Deleted only once it has ended (SPEC.md §Aktualizace na Linuxu).
+            #[cfg(unix)]
+            if after_update {
+                boxmybot::installation::remove_previous();
+            }
             #[cfg(feature = "vm")]
             note_start(boxmybot::logbook::Process::Core);
             events::take_install_failure(&dir);
@@ -633,7 +752,7 @@ fn background(open_window: bool) -> Result<(), String> {
                 match (store::projects_path(), store::state_path()) {
                     (Ok(projects), Ok(state)) => {
                         if let Ok(exe) = std::env::current_exe() {
-                            core.serve_linux_blocked(&linux, exe.with_file_name("vm"));
+                            core.serve_linux_blocked(&linux, vm_folder(&exe));
                         }
                         core.serve_project_access(boxmybot::access::Access {
                             requests: project_requests,
@@ -769,7 +888,7 @@ fn start_mcp() -> Result<McpParts, String> {
         note("codex_connector_not_prepared", "app/connector_copy", &e);
     }
     let linux = Linux::new(Config {
-        image: exe.with_file_name("vm"),
+        image: vm_folder(&exe),
         data: paths::dir(paths::Kind::LocalData)
             .map_err(|e| e.to_string())?
             .join("linux"),

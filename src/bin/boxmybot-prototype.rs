@@ -442,9 +442,8 @@ async fn inside(
                 .connect(port, keys, &format!("p{i}"), Some(START))
                 .await?;
             expect(&link, "id -un", &format!("p{i}")).await?;
-            expect(&link, "ls /sys/class/net | xargs", "lo")
-                .await
-                .or(expect(&link, "ip -o link | wc -l", "1").await)?;
+            // Only loopback and the dummy route of the gate (spec macos.md, criterion 2).
+            expect(&link, "ls /sys/class/net | xargs", "gate0 lo").await?;
             refuses(&link, &format!("ls /home/p{}", i % PROJECTS + 1)).await?;
             refuses(&link, "cat /run/boxmybot/host_key").await?;
             Ok(link)

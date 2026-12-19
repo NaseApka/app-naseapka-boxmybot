@@ -30,7 +30,7 @@ V okně (Nový projekt → ze šablony) nebo nástrojem `request_project` s `cre
 
 1. Založí se složka projektu (stejná pravidla jako `request_project` s `create: true`), zkopírují se `files/` a licence šablony jako `TEMPLATE-LICENSE` (je-li).
 2. Jádro založí git jako `init_git` (`github/R12`) a uloží první stav (commit v hlavní větvi, bez značky verze) s popisem „Projekt ze šablony <název> <verze>“ (`github/R16`).
-3. Má-li šablona nastavení, okno ho ukáže po položkách s tlačítkem „Použít nastavení“ (jedním kliknutím) a možností položky odškrtnout. Platí až po potvrzení, i když projekt založil agent; agent dostane `settings_pending` a projekt jde používat i před potvrzením.
+3. Má-li šablona nastavení, okno ho ukáže po položkách s tlačítkem „Použít nastavení“ (jedním kliknutím) a možností položky odškrtnout. Platí až po potvrzení, i když projekt založil agent; agent dostane `settings_pending` a projekt jde používat i před potvrzením. Dokud nastavení čeká, je v hlavním okně mezi čekajícími žádostmi řádek „Projekt <název> čeká na potvrzení nastavení ze šablony“ s tlačítkem Zobrazit, které otevře detail projektu u nastavení, a řádek projektu nese tutéž značku (`ui.md` §Hlavní okno). Povolí-li uživatel v okně žádost agenta o založení projektu ze šablony s nastavením, okno hned otevře detail projektu u nastavení (`templates/R6`).
 4. Projekt je dál na šabloně nezávislý; vazba se drží jen pro úvodní prompt (`template_id`, `template_version` v `state.yaml`).
 
 ### Nastavení projektu (`templates/R6`)
@@ -55,6 +55,7 @@ Se zapnutou zálohou nastavení (`features/backup/settings.md`) jde zip každé 
 2. Zip s cestou mimo, odkazem, chybějícím manifestem nebo heslem v nastavení se odmítne s důvodem (`templates/R2`, `templates/R6`).
 3. Projekt ze šablony má soubory, licenci a git s prvním uloženým stavem a bez značky verze; změna šablony ho neovlivní (`templates/R1`, `templates/R5`).
 4. Nastavení ze šablony neplatí bez potvrzení uživatele, i když projekt založil agent (`templates/R6`).
+4a. Po založení projektu ze šablony s nastavením agentem je v hlavním okně mezi čekajícími žádostmi i na řádku projektu vidět, že nastavení čeká na potvrzení, dokud ho uživatel nepotvrdí; po Povolit v okně se otevře detail projektu u nastavení (`templates/R6`).
 5. Novější verze nahradí starší, změněná licence vyžádá nový souhlas (`templates/R5`).
 6. Agent dostane úvodní prompt u projektu ze šablony i podle `id` šablony (`templates/R7`).
 7. Po obnově ze zálohy jsou šablony a souhlasy zpět (`templates/R4`).

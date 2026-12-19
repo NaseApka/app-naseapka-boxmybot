@@ -14,7 +14,7 @@ Disky: obraz (jen čtení); `data.qcow2` s domovy a doinstalovanými balíčky, 
 
 `data.qcow2` je připojený s `discard=unmap` a souborový systém v Linuxu s `discard`, takže smazané bloky se hostiteli vracejí průběžně. Před každým řádným vypnutím Linuxu jádro ještě spustí `fstrim` na datovém disku a po vypnutí soubor zkompaktuje (`qemu-img convert` do nového souboru a výměna), pokud by to uvolnilo víc než 1 GB; dojde-li při tom místo nebo se proces přeruší, platí původní soubor. Uvolnění po smazání domova (`projects/R8`), obnově prostředí (`projects/R7`) i smazání souborů tak nastane nejpozději při dalším vypnutí.
 
-Velikost domova každého projektu (`du` řídicím spojením) a celkovou velikost `data.qcow2` na disku počítače jádro zjišťuje při běžícím Linuxu nejvýš jednou za 5 minut a po vypnutí si poslední hodnoty pamatuje; detail projektu ukazuje velikost domova, hlavní okno celkovou velikost disku Linuxu s časem zjištění (`ui/R3`).
+Velikost domova každého projektu (`du` řídicím spojením) a celkovou velikost `data.qcow2` na disku počítače jádro zjišťuje při běžícím Linuxu nejvýš jednou za 5 minut, a jen když od posledního zjištění proběhlo volání nebo běžel příkaz (`platform/R16`); po vypnutí si poslední hodnoty pamatuje; detail projektu ukazuje velikost domova, hlavní okno celkovou velikost disku Linuxu s časem zjištění (`ui/R3`).
 
 ## Emulátor
 

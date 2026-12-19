@@ -97,21 +97,25 @@ pub struct Preview {
     pub bytes: u64,
 }
 
-fn bad(reason: impl Into<String>) -> String {
-    reason.into()
-}
-
 /// A path inside the zip as parts; `..`, absolute paths and odd parts are
 /// refused.
 fn parts(name: &str) -> Result<Vec<String>, String> {
     if name.starts_with('/') || name.starts_with('\\') || name.contains(':') {
-        return Err(bad(format!("path outside of the zip: {name}")));
+        return Err(crate::i18n::tr_args(
+            "template-outside",
+            &[("name", name.to_owned().into())],
+        ));
     }
     let mut out = Vec::new();
     for part in name.split(['/', '\\']) {
         match part {
             "" | "." => {}
-            ".." => return Err(bad(format!("path outside of the zip: {name}"))),
+            ".." => {
+                return Err(crate::i18n::tr_args(
+                    "template-outside",
+                    &[("name", name.to_owned().into())],
+                ));
+            }
             p => out.push(p.to_owned()),
         }
     }
@@ -119,12 +123,13 @@ fn parts(name: &str) -> Result<Vec<String>, String> {
 }
 
 fn text_of(zip: &mut zip::ZipArchive<std::fs::File>, path: &str) -> Result<String, String> {
-    let mut file = zip
-        .by_name(path)
-        .map_err(|_| bad(format!("{path} named in the manifest is not in the zip")))?;
+    let mut file = zip.by_name(path).map_err(|_| {
+        crate::i18n::tr_args("template-missing-file", &[("name", path.to_owned().into())])
+    })?;
     let mut text = String::new();
-    file.read_to_string(&mut text)
-        .map_err(|_| bad(format!("{path} is not text in UTF-8")))?;
+    file.read_to_string(&mut text).map_err(|_| {
+        crate::i18n::tr_args("template-not-utf8", &[("name", path.to_owned().into())])
+    })?;
     Ok(text)
 }
 
@@ -132,33 +137,41 @@ fn text_of(zip: &mut zip::ZipArchive<std::fs::File>, path: &str) -> Result<Strin
 pub fn inspect(path: &Path) -> Result<Preview, String> {
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if size > ZIP_LIMIT {
-        return Err(bad("the template is larger than 50 MB"));
+        return Err(crate::i18n::tr("template-too-big"));
     }
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    let mut zip = zip::ZipArchive::new(file).map_err(|_| bad("the file is not a valid zip"))?;
+    let mut zip = zip::ZipArchive::new(file).map_err(|_| crate::i18n::tr("template-bad-zip"))?;
     let mut protected = Vec::new();
     let (mut files, mut total) = (0usize, 0u64);
     for i in 0..zip.len() {
-        let entry = zip.by_index(i).map_err(|_| bad("the zip is damaged"))?;
+        let entry = zip
+            .by_index(i)
+            .map_err(|_| crate::i18n::tr("template-bad-zip"))?;
         let name = entry
             .name()
-            .map_err(|_| bad("a name in the zip is not valid"))?
+            .map_err(|_| crate::i18n::tr("template-bad-zip"))?
             .to_string();
         let p = parts(&name)?;
         if entry.is_symlink() {
-            return Err(bad(format!("links are not allowed: {name}")));
+            return Err(crate::i18n::tr_args(
+                "template-link",
+                &[("name", name.clone().into())],
+            ));
         }
         if entry.size() > FILE_LIMIT {
-            return Err(bad(format!("{name} is larger than 100 MB")));
+            return Err(crate::i18n::tr_args(
+                "template-file-too-big",
+                &[("name", name.clone().into())],
+            ));
         }
         total += entry.size();
         if total > TOTAL_LIMIT {
-            return Err(bad("the template has more than 1 GB unpacked"));
+            return Err(crate::i18n::tr("template-unpacked-too-big"));
         }
         if p.first().map(String::as_str) == Some("files") && p.len() > 1 {
             let inner = &p[1..];
             if inner.iter().any(|c| c.eq_ignore_ascii_case(".git")) {
-                return Err(bad("files/ must not contain .git"));
+                return Err(crate::i18n::tr("template-git"));
             }
             if entry.is_file() {
                 files += 1;
@@ -168,17 +181,24 @@ pub fn inspect(path: &Path) -> Result<Preview, String> {
             }
         }
     }
-    let manifest_text = text_of(&mut zip, MANIFEST)
-        .map_err(|_| bad(format!("{MANIFEST} is missing; this zip is not a template")))?;
-    let manifest: Manifest = serde_yaml_ng::from_str(&manifest_text)
-        .map_err(|e| bad(format!("{MANIFEST} is not valid: {e}")))?;
+    let manifest_text =
+        text_of(&mut zip, MANIFEST).map_err(|_| crate::i18n::tr("template-not-template"))?;
+    let manifest: Manifest = serde_yaml_ng::from_str(&manifest_text).map_err(|e| {
+        let detail = e.to_string();
+        // Only names of secrets, never passwords or values (`templates/R6`).
+        if detail.starts_with("settings") && detail.contains("unknown field") {
+            crate::i18n::tr("template-secret-value")
+        } else {
+            crate::i18n::tr_args("template-bad-manifest", &[("detail", detail.into())])
+        }
+    })?;
     let id_ok = !manifest.id.is_empty()
         && manifest
             .id
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
     if !id_ok {
-        return Err(bad("id may contain only a-z, 0-9 and -"));
+        return Err(crate::i18n::tr("template-bad-id"));
     }
     for secret in &manifest.settings.secrets {
         crate::secrets::check_name(&secret.name).map_err(|e| format!("{}: {e}", secret.name))?;
@@ -205,6 +225,17 @@ pub fn inspect(path: &Path) -> Result<Preview, String> {
         files,
         bytes: total,
     })
+}
+
+/// A lower or equal version than the added one (`templates/R5`, U-66).
+pub fn not_newer(version: &semver::Version, added: &semver::Version) -> String {
+    crate::i18n::tr_args(
+        "template-older",
+        &[
+            ("version", version.to_string().into()),
+            ("added", added.to_string().into()),
+        ],
+    )
 }
 
 /// `templates.yaml`: one entry per id, the newest version.
@@ -318,14 +349,11 @@ impl Templates {
         if let Some(old) = &previous
             && old.version >= m.version
         {
-            return Err(format!(
-                "version {} is not newer than the added {}",
-                m.version, old.version
-            ));
+            return Err(not_newer(&m.version, &old.version));
         }
         let needs = self.needs_agreement(&preview);
         if needs && !agreed {
-            return Err("the license must be agreed to first".into());
+            return Err(crate::i18n::tr("template-agree-first"));
         }
         let target = self.zip_path(&m.id, &m.version);
         std::fs::create_dir_all(target.parent().expect("has a parent"))
@@ -454,6 +482,71 @@ mod tests {
         )
     }
 
+    /// The example of the user documentation can be added as it is
+    /// (`documentation/R10`).
+    #[test]
+    fn example_in_the_documentation_is_a_valid_template() {
+        let doc = include_str!("../doc/boxmybot/project-templates.md");
+        let block = |heading: &str| {
+            let start = doc.find(heading).unwrap() + heading.len();
+            let body = &doc[start..];
+            let body = &body[body.find("```").unwrap()..];
+            let body = &body[body.find('\n').unwrap() + 1..];
+            body[..body.find("```").unwrap()].to_owned()
+        };
+        let manifest = block("`boxmybot-template.yaml`:\n");
+        let files = [
+            ("LICENSE", "MIT".to_owned()),
+            ("PROMPT.md", block("`PROMPT.md`:\n")),
+            ("files/app.py", block("`files/app.py`:\n")),
+            (
+                "files/requirements.txt",
+                block("`files/requirements.txt`:\n"),
+            ),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (*p, t.as_str())).collect();
+        let zip = make_zip(dir.path(), "example.zip", &manifest, &files);
+        let preview = inspect(&zip).unwrap();
+        assert_eq!(preview.manifest.id, "web-v-pythonu");
+        assert!(preview.prompt_text.unwrap().contains("Flask"));
+        for item in &preview.manifest.settings.network {
+            crate::templates_ui::parse_exception(item).unwrap();
+        }
+    }
+
+    /// The zips for manual testing (scripts/make_template_fixtures.py) are
+    /// up to date and the app sees them as their names say.
+    #[test]
+    fn fixture_zips_are_valid_or_refused_as_named() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/templates");
+        let fresh = tempfile::tempdir().unwrap();
+        let made = std::process::Command::new("python3")
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/make_template_fixtures.py"))
+            .arg(fresh.path())
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        let mut names = Vec::new();
+        for entry in std::fs::read_dir(&fixtures).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            assert_eq!(
+                std::fs::read(&path).unwrap(),
+                std::fs::read(fresh.path().join(&name)).unwrap(),
+                "{name} is out of date: make template-fixtures"
+            );
+            let result = inspect(&path);
+            if name.starts_with("valid-") {
+                assert_eq!(result.unwrap().manifest.id, "web-v-pythonu", "{name}");
+            } else {
+                assert!(result.is_err(), "{name}");
+            }
+            names.push(name);
+        }
+        assert_eq!(names.len(), 6, "{names:?}");
+    }
+
     fn standard(dir: &Path, version: &str, license_text: &str) -> PathBuf {
         make_zip(
             dir,
@@ -471,7 +564,8 @@ mod tests {
 
     #[test]
     fn bad_zips_are_refused_with_a_reason() {
-        // Criterion 2.
+        // Criterion 2, in Czech with advice (U-66).
+        crate::i18n::apply(Some("cs"));
         let dir = tempfile::tempdir().unwrap();
         let outside = make_zip(
             dir.path(),
@@ -479,11 +573,15 @@ mod tests {
             &manifest("1.0.0", false),
             &[("files/../evil", "x")],
         );
-        assert!(inspect(&outside).unwrap_err().contains("outside"));
+        assert!(inspect(&outside).unwrap_err().contains("mimo svou složku"));
         let password =
             manifest("1.0.0", false).replace("agent_notes", "password: x\n  agent_notes");
         let with_password = make_zip(dir.path(), "b.zip", &password, &[]);
-        assert!(inspect(&with_password).unwrap_err().contains("not valid"));
+        assert!(
+            inspect(&with_password)
+                .unwrap_err()
+                .contains("jen jména tajemství")
+        );
         let no_manifest = dir.path().join("c.zip");
         {
             let mut zip = zip::ZipWriter::new(std::fs::File::create(&no_manifest).unwrap());
@@ -491,7 +589,7 @@ mod tests {
                 .unwrap();
             zip.finish().unwrap();
         }
-        assert!(inspect(&no_manifest).unwrap_err().contains("missing"));
+        assert!(inspect(&no_manifest).unwrap_err().contains("není šablona"));
         let git = make_zip(
             dir.path(),
             "d.zip",
@@ -500,12 +598,17 @@ mod tests {
         );
         assert!(inspect(&git).unwrap_err().contains(".git"));
         std::fs::write(dir.path().join("e.zip"), b"not a zip").unwrap();
-        assert!(inspect(&dir.path().join("e.zip")).is_err());
+        assert!(
+            inspect(&dir.path().join("e.zip"))
+                .unwrap_err()
+                .contains("Stáhněte ho znovu")
+        );
     }
 
     #[test]
     fn license_agreement_and_versions() {
         // Criterion 5.
+        crate::i18n::apply(Some("cs"));
         let dir = tempfile::tempdir().unwrap();
         let t = Templates {
             dir: dir.path().join("data"),
@@ -517,7 +620,7 @@ mod tests {
         assert!(
             t.add(&v1, true, vec![], 2)
                 .unwrap_err()
-                .contains("not newer")
+                .contains("není novější")
         );
         let v2 = standard(dir.path(), "1.1.0", "Only for course graduates.");
         assert!(!t.needs_agreement(&inspect(&v2).unwrap()));

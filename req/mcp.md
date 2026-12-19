@@ -54,7 +54,7 @@ Agent si pro zvolený projekt vyžádá informace o prostředí: cesty (projekt,
 @schváleno: zákazník
 
 ## R18 · omezení · konzultant
-Tajemství appky (např. přístupové tokeny) drží appka v úložišti hesel systému (Správce pověření ve Windows, Klíčenka na Macu, klíčenka GNOME na Ubuntu), nikdy v souborech na disku.
+Tajemství appky (např. přístupové tokeny) chrání appka úložištěm hesel systému (Správce pověření ve Windows, Klíčenka na Macu, klíčenka GNOME na Ubuntu): drží je přímo v něm, nebo v souboru zašifrovaném klíčem, který je jen v něm. V čitelné podobě nikdy na disku nejsou.
 
 ## R19 · funkční · konzultant
 Pokud se hodnota tajemství ([[projects/R9]]) objeví ve výstupu příkazu, appka ji před předáním agentovi nahradí `***`. Jde o ochranu proti nechtěnému úniku, ne proti záměrnému ([[projects/R11]]).

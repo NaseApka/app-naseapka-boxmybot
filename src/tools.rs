@@ -1651,12 +1651,18 @@ impl Shared {
         if self.stopped()? {
             return Err(project_access::USER_STOPPED.to_owned());
         }
-        if let Some(id) = &input.template {
-            if !input.create {
-                return Err("template needs create: true".to_owned());
+        // The window names the template with its version (spec
+        // project-access.md §Žádost o projekt, U-67).
+        let template_label = match &input.template {
+            Some(id) => {
+                if !input.create {
+                    return Err("template needs create: true".to_owned());
+                }
+                let found = self.templates()?.find(id)?;
+                Some(format!("{} {}", found.name, found.version))
             }
-            self.templates()?.find(id)?;
-        }
+            None => None,
+        };
         if input.reason.chars().count() > project_requests::REASON_LIMIT {
             return Err(format!(
                 "reason is longer than {} characters",
@@ -1690,6 +1696,7 @@ impl Shared {
             &folder,
             input.create,
             input.template.as_deref(),
+            template_label.as_deref(),
             input.reason.trim(),
             self.request_wait,
         );
@@ -2961,7 +2968,8 @@ impl ServerHandler for Tools {
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
+    // The script runs in the Linux of the app (GNU stat), not in macOS.
+    #[cfg(target_os = "linux")]
     #[test]
     fn many_git_commands_answer_in_order() {
         let dir = tempfile::tempdir().unwrap();

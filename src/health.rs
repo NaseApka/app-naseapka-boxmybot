@@ -51,9 +51,16 @@ struct State {
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 
+/// The window hears of changed problems at once.
 fn with<T>(work: impl FnOnce(&mut State) -> T) -> T {
     let mut state: MutexGuard<'_, Option<State>> = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    work(state.get_or_insert_default())
+    let state = state.get_or_insert_default();
+    let before = state.problems.clone();
+    let done = work(state);
+    if state.problems != before {
+        crate::pulse::changed();
+    }
+    done
 }
 
 pub fn report(problem: Problem) {

@@ -34,7 +34,7 @@ def zip_of(files):
 
 def tar_of(files):
     data = io.BytesIO()
-    with tarfile.open(fileobj=data, mode="w:gz") as archive:
+    with tarfile.open(fileobj=data, mode="w:xz") as archive:
         for name, content in files.items():
             info = tarfile.TarInfo(f"app-1.3.0-x86_64-linux/{name}")
             info.size = len(content)
@@ -58,10 +58,10 @@ class ReleaseTest(unittest.TestCase):
         for name, data in {
             "app-1.3.0-x86_64-windows-setup.exe": b"setup",
             "app-1.3.0-x86_64-windows.zip": zip_of({"app.exe": b"exe", "sub/a.txt": b"a"}),
-            "app-1.3.0-x86_64-linux.tar.gz": tar_of({"app": b"elf"}),
+            "app-1.3.0-x86_64-linux.tar.xz": tar_of({"app": b"elf"}),
             "app-1.3.0-aarch64-macos.dmg": b"dmg",
-            "app-1.2.0-x86_64-linux.tar.gz": b"old",
-            "other-1.3.0-x86_64-linux.tar.gz": b"other",
+            "app-1.2.0-x86_64-linux.tar.xz": b"old",
+            "other-1.3.0-x86_64-linux.tar.xz": b"other",
         }.items():
             (self.dist / name).write_bytes(data)
         (self.dist / "app-1.3.0-x86_64-windows").mkdir()
@@ -95,7 +95,7 @@ class ReleaseTest(unittest.TestCase):
         for package in ("app-1.3.0-x86_64-windows-setup.exe", "app-1.3.0-x86_64-windows.zip"):
             self.assertIn((package, "app.exe", sha(b"exe")), rows)
             self.assertIn((package, "sub/a.txt", sha(b"a")), rows)
-        self.assertIn(("app-1.3.0-x86_64-linux.tar.gz", "app", sha(b"elf")), rows)
+        self.assertIn(("app-1.3.0-x86_64-linux.tar.xz", "app", sha(b"elf")), rows)
         self.assertFalse(any(f["package"].endswith(".dmg") for f in info["installed_files"]))
         text = release.notes(self.dist)
         self.assertIn(f"| `app.exe` | `{sha(b'exe')}` |", text)
@@ -109,10 +109,10 @@ class ReleaseTest(unittest.TestCase):
 
     def test_verify_catches_changed_package_or_description(self):
         self.sign([PUBLIC])
-        (self.dist / "app-1.3.0-x86_64-linux.tar.gz").write_bytes(b"evil")
+        (self.dist / "app-1.3.0-x86_64-linux.tar.xz").write_bytes(b"evil")
         with self.assertRaises(release.ReleaseError):
             release.verify(self.dist, [PUBLIC], "app")
-        (self.dist / "app-1.3.0-x86_64-linux.tar.gz").write_bytes(tar_of({"app": b"elf"}))
+        (self.dist / "app-1.3.0-x86_64-linux.tar.xz").write_bytes(tar_of({"app": b"elf"}))
         self.sign([PUBLIC])
         description = self.dist / "release.json"
         description.write_text(description.read_text().replace("2026-12-11", "2026-12-12"))

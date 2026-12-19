@@ -60,7 +60,7 @@ irm https://github.com/NaseApka/app-naseapka-boxmybot/releases/latest/download/i
 5. Appka se po instalaci sama otevře. Příště ji najdete v nabídce Start jako
    **BoxMyBot**.
 
-Stejnou instalaci udělá i soubor `boxmybot-0.1.0-x86_64-windows-setup.exe`
+Stejnou instalaci udělá i soubor `boxmybot-0.0.1-x86_64-windows-setup.exe`
 z vydání appky.
 
 <a id="first-start"></a>
@@ -183,18 +183,20 @@ curl -fsSL https://github.com/NaseApka/app-naseapka-boxmybot/releases/latest/dow
 
 Novou verzi nainstalujete stejným příkazem. Odinstalovat jde tlačítkem
 **Odinstalovat BoxMyBot** v Nastavení appky. Smaže program, uložená hesla,
-záznamy o činnosti, položku v seznamu aplikací a spouštění po přihlášení. Když
-se něco smazat nepodaří, okno řekne co.
+záznamy o činnosti, položku v seznamu aplikací a spouštění po přihlášení. Na
+konci okénko potvrdí, že je hotovo, a řekne, co zůstalo; když se něco smazat
+nepodaří, vypíše co.
 
 <a id="install-macos"></a>
 
 ## Mac
 
-**Zatím nefunguje.** Verze pro Mac se ještě nevydává, postup níže popisuje plán.
+Verze pro Mac se vydává od první verze s balíčkem `.dmg`. Instalace příkazem
+na čistém Macu zatím nebyla vyzkoušená.
 
 <a id="macos-requirements"></a>
 
-### Co bude potřebovat Mac
+### Co potřebuje Mac
 
 Procesor Apple (M1 nebo novější), macOS 15 nebo novější, 8 GB paměti a 4 jádra
 procesoru. Procesor, paměť i verzi systému ukáže nabídka Apple v levém horním
@@ -203,7 +205,7 @@ systém nespustí a ukáže vlastní hlášku.
 
 <a id="macos-steps"></a>
 
-### Plánovaný postup na Macu
+### Postup na Macu
 
 1. Otevřít Terminál (Launchpad → Jiné → Terminál) a vložit tento příkaz:
 

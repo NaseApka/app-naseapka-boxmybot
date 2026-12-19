@@ -94,6 +94,7 @@ impl Drop for Session {
     fn drop(&mut self) {
         if let Some((client, version)) = self.known().take() {
             note("agent_disconnected", &client, &version);
+            crate::pulse::changed();
         }
     }
 }
@@ -133,6 +134,7 @@ impl Activity {
             Some(known) => known.1 = agent,
             None => seen.connections.push((connection, agent)),
         }
+        crate::pulse::changed();
     }
 
     /// A request with a valid access to the project.
@@ -142,6 +144,7 @@ impl Activity {
             .entry(folder.to_owned())
             .or_default()
             .insert(display_name(client).to_owned(), (now, false));
+        crate::pulse::changed();
     }
 
     /// The user removed the access of the agent: it no longer works on the
@@ -154,6 +157,7 @@ impl Activity {
             .and_then(|agents| agents.get_mut(agent))
         {
             seen.1 = true;
+            crate::pulse::changed();
         }
     }
 
@@ -230,9 +234,29 @@ pub fn is_working(agent: &AgentOnProject, now: u64) -> bool {
     agent.connected && now.saturating_sub(agent.last_request_at) < WORKING_SECONDS
 }
 
+/// When the first agent stops counting as working without another event.
+pub fn next_change(snapshot: &Snapshot, now: u64) -> Option<std::time::Duration> {
+    let agents = snapshot.projects.iter().flat_map(|p| &p.agents);
+    agents
+        .filter(|a| is_working(a, now))
+        .map(|a| (a.last_request_at + WORKING_SECONDS).saturating_sub(now))
+        .min()
+        .map(|seconds| std::time::Duration::from_secs(seconds.max(1)))
+}
+
+/// The state of Linux in the window; `stopped` by Zastavit práci (`ui/R14`).
+pub fn linux_text(state: LinuxState, stopped: bool) -> String {
+    if stopped && state == LinuxState::Stopped {
+        crate::i18n::tr("activity-linux-work-stopped")
+    } else {
+        state.text()
+    }
+}
+
 /// Lines for the row of a project and the head of its detail; the same in
-/// both modes of the window (`ui/R13`).
-pub fn lines(snapshot: &Snapshot, folder: &Path, now: u64) -> Vec<String> {
+/// both modes of the window (`ui/R13`). Nobody works once the user `stopped`
+/// the work (U-51).
+pub fn lines(snapshot: &Snapshot, folder: &Path, now: u64, stopped: bool) -> Vec<String> {
     use crate::i18n::{tr, tr_args};
     let activity = snapshot.project(folder);
     let mut out = Vec::new();
@@ -242,7 +266,7 @@ pub fn lines(snapshot: &Snapshot, folder: &Path, now: u64) -> Vec<String> {
     }
     for agent in agents {
         let client = agent.agent.clone();
-        out.push(if is_working(agent, now) {
+        out.push(if !stopped && is_working(agent, now) {
             tr_args("activity-working", &[("client", client.into())])
         } else {
             tr_args(
@@ -266,7 +290,7 @@ pub fn lines(snapshot: &Snapshot, folder: &Path, now: u64) -> Vec<String> {
         },
         |a| a.linux_state,
     );
-    out.push(linux.text());
+    out.push(linux_text(linux, stopped));
     if let Some(count) = activity
         .map(|a| a.background_command_count)
         .filter(|c| *c > 0)
@@ -308,10 +332,25 @@ mod tests {
         // Neither for a project without any activity (ui.md criterion 10).
         let unused = LinuxState::RunningUnused.text();
         for folder in [&api, &PathBuf::from("/r/new")] {
-            assert!(lines(&s, folder, 2000).contains(&unused));
+            assert!(lines(&s, folder, 2000, false).contains(&unused));
         }
         let off = Snapshot::default();
-        assert!(lines(&off, &web, 2000).contains(&LinuxState::Stopped.text()));
+        assert!(lines(&off, &web, 2000, false).contains(&LinuxState::Stopped.text()));
+        // U-51: after Zastavit práci nobody works and Linux waits for
+        // Pokračovat, not for an agent.
+        let said = lines(&s, &web, 1101, false);
+        assert!(said.contains(&crate::i18n::tr_args(
+            "activity-working",
+            &[("client", "Claude".into())]
+        )));
+        let mut off = s.clone();
+        off.projects[0].linux_state = LinuxState::Stopped;
+        let said = lines(&off, &web, 1101, true).join("\n");
+        assert!(!said.contains("Pracuje"), "{said}");
+        assert!(said.contains(&linux_text(LinuxState::Stopped, true)));
+        assert!(!said.contains(&LinuxState::Stopped.text()));
+        let left = next_change(&s, 1000 + WORKING_SECONDS - 7).unwrap();
+        assert_eq!(left.as_secs(), 7);
         assert!(is_working(&w.agents[0], 1000 + WORKING_SECONDS - 1));
         assert!(!is_working(&w.agents[0], 1000 + WORKING_SECONDS));
     }
@@ -326,7 +365,7 @@ mod tests {
         a.connected(&code, "local-agent-mode-boxmybot", "1");
         let shown = |a: &Activity| {
             let s = snapshot(a.agents(), LinuxState::Stopped, &[], &[], 0);
-            let mut shown = lines(&s, &web, 1010);
+            let mut shown = lines(&s, &web, 1010, false);
             shown.pop(); // Linux
             shown
         };

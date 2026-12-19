@@ -92,7 +92,6 @@
 
 Tyto části jsou v plánu, v této verzi ale **zatím nefungují**:
 
-- verze pro Mac,
 - verze pro Ubuntu: je připravená, ale na skutečném počítači ještě nevyzkoušená.
 
 <a id="not-guaranteed"></a>

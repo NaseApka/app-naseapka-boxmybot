@@ -37,6 +37,52 @@ pub fn started_at() -> Option<u64> {
     }
 }
 
+/// Name and version of the system for a text for an AI (`ui/R11`). On Windows
+/// and macOS a program says it: never call it while drawing the window.
+pub fn system_name() -> String {
+    let name = system_release().filter(|name| !name.is_empty());
+    name.unwrap_or_else(|| std::env::consts::OS.to_owned())
+}
+
+/// `PRETTY_NAME` of `os-release`, e.g. "Ubuntu 26.04 LTS".
+#[cfg(any(target_os = "linux", test))]
+fn pretty_name(text: &str) -> Option<String> {
+    let value = text.lines().find_map(|l| l.strip_prefix("PRETTY_NAME="))?;
+    Some(value.trim().trim_matches(['"', '\'']).to_owned())
+}
+
+#[cfg(target_os = "linux")]
+fn system_release() -> Option<String> {
+    pretty_name(&std::fs::read_to_string("/etc/os-release").ok()?)
+}
+
+#[cfg(target_os = "macos")]
+fn system_release() -> Option<String> {
+    let out = std::process::Command::new("/usr/bin/sw_vers")
+        .arg("-productVersion")
+        .output()
+        .ok()?;
+    let version = String::from_utf8(out.stdout).ok()?;
+    Some(format!("macOS {}", version.trim()))
+}
+
+#[cfg(windows)]
+fn system_release() -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let out = std::process::Command::new("cmd")
+        .args(["/C", "ver"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+fn system_release() -> Option<String> {
+    None
+}
+
 fn whole_gb(bytes: u64) -> u64 {
     bytes.div_ceil(1024 * MB) * 1024
 }
@@ -82,6 +128,14 @@ mod tests {
         assert_eq!(from_meminfo(text).map(whole_gb), Some(8192));
         assert_eq!(whole_gb(16 * 1024 * MB), 16384);
         assert_eq!(from_meminfo("nonsense"), None);
+    }
+
+    #[test]
+    fn linux_is_named_with_its_version() {
+        let text = "NAME=\"Ubuntu\"\nPRETTY_NAME=\"Ubuntu 26.04 LTS\"\nID=ubuntu\n";
+        assert_eq!(pretty_name(text).as_deref(), Some("Ubuntu 26.04 LTS"));
+        assert_eq!(pretty_name("ID=x"), None);
+        assert!(!system_name().is_empty());
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos", feature = "vm"))]

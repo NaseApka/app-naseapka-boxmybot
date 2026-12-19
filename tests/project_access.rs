@@ -88,9 +88,12 @@ fn dots_absolute_and_windows_paths() {
         absolute.to_str().unwrap(),
         "/etc/passwd",
         r"C:\Windows\win.ini",
-        r"..\other\secret",
     ] {
         w.assert_no_access(path);
+    }
+    // A backslash is an ordinary character in a Mac name (spec macos.md).
+    if !cfg!(target_os = "macos") {
+        w.assert_no_access(r"..\other\secret");
     }
 }
 
@@ -257,15 +260,18 @@ fn protected_paths_are_read_only() {
         ".CLAUDE/x",
         "new/.VsCode/tasks.json",
         ".git/CONFIG",
-        ".git/config.",
-        ".git/config ",
         ".git/config::$DATA",
-        ".git./config",
         ".git/config.worktree",
         ".git/commondir",
         ".git/worktrees/w/commondir",
     ] {
         w.assert_no_change(path);
+    }
+    // On a Mac these are other files than the protected ones (spec macos.md).
+    if !cfg!(target_os = "macos") {
+        for path in [".git/config.", ".git/config ", ".git./config"] {
+            w.assert_no_change(path);
+        }
     }
 }
 
@@ -367,6 +373,8 @@ fn names_differing_only_in_case() {
     assert_eq!(names, ["README.md", "src"]);
 }
 
+// A Mac does not use the Windows rules on names (spec macos.md).
+#[cfg(not(target_os = "macos"))]
 #[test]
 fn names_windows_cannot_store() {
     let w = world();

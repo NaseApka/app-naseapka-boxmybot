@@ -20,13 +20,14 @@ tar xzf "$(value minirootfs)" -C base ./etc/apk/keys ./sbin/apk ./lib ./usr/lib
 printf '%s\n' "$mirror/main" "$mirror/community" > repositories
 apk() {
     base/lib/ld-musl-x86_64.so.1 --library-path base/lib:base/usr/lib base/sbin/apk \
-        --keys-dir "$work/base/etc/apk/keys" "$@"
+        --keys-dir "$work/${KEYS:-base/etc/apk/keys}" "$@"
 }
-resolve() { # <root> <packages...>
+resolve() { # <root> <packages...>; ARCH chooses the processor
     root=$1; shift
     mkdir -p "$root/etc/apk"
-    cp -r base/etc/apk/keys "$root/etc/apk/"
-    apk --root "$root" --usermode --initdb --arch x86_64 --repositories-file "$work/repositories" \
+    cp -r "${KEYS:-base/etc/apk/keys}/." "$root/etc/apk/keys/" 2>/dev/null ||
+        { mkdir -p "$root/etc/apk/keys"; cp -r "${KEYS:-base/etc/apk/keys}/." "$root/etc/apk/keys/"; }
+    apk --root "$root" --usermode --initdb --arch "${ARCH:-x86_64}" --repositories-file "$work/repositories" \
         --no-scripts --no-chown --no-progress --quiet add "$@"
 }
 # shellcheck disable=SC2046
@@ -45,9 +46,28 @@ while read -r name; do
     [ -f "packages/$name.repo" ] || { echo "$name is not on the mirror" >&2; exit 1; }
     apk verify "packages/$name.apk" >/dev/null || { echo "$name: wrong signature" >&2; exit 1; }
 done < names
-python3 -I "$here/alpine.py" lock image qemu packages locks
+# The same image for a Mac (spec macos.md §Virtuální počítač).
+# shellcheck disable=SC2046
+# Keys of aarch64 come from alpine-keys of the x86_64 image, whose signature
+# the keys of the verified minirootfs checked.
+[ -d image/usr/share/apk/keys/aarch64 ] || { echo "alpine-keys has no keys of aarch64" >&2; exit 1; }
+cp -rL image/usr/share/apk/keys/aarch64 keys64
+ARCH=aarch64 KEYS=keys64 resolve image64 $(cat "$here/packages")
+mkdir packages64
+find image64 -path '*/db/installed' -exec awk '/^P:/{p=substr($0,3)} /^V:/{print p "-" substr($0,3)}' {} + | sort -u > names64
+while read -r name; do
+    for repo in main community; do
+        if curl -fsSo "packages64/$name.apk" "$mirror/$repo/aarch64/$name.apk" 2>/dev/null; then
+            echo $repo > "packages64/$name.repo"
+            break
+        fi
+    done
+    [ -f "packages64/$name.repo" ] || { echo "$name (aarch64) is not on the mirror" >&2; exit 1; }
+    KEYS=keys64 apk verify "packages64/$name.apk" >/dev/null || { echo "$name (aarch64): wrong signature" >&2; exit 1; }
+done < names64
+python3 -I "$here/alpine.py" lock image qemu packages locks image64 packages64
 python3 "$here/msys2.py" lock "$cache" locks/qemu-msys2.lock
-for lock in image-alpine qemu-alpine qemu-msys2; do
+for lock in image-alpine image-alpine-aarch64 qemu-alpine qemu-msys2; do
     echo "$lock.lock:"
     python3 -I "$here/lock_changes.py" "$here/../$lock.lock" "locks/$lock.lock"
 done

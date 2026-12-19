@@ -125,6 +125,20 @@ async fn work() {
     }
     drop(ask);
     server.abort();
+    // GitHub refuses to create the repository of the backup.
+    struct Refusing;
+    impl boxmybot::github::Http for Refusing {
+        fn send(
+            &self,
+            _: &str,
+            _: &str,
+            _: Option<&str>,
+            _: Option<&Value>,
+        ) -> Result<(u16, String), String> {
+            Ok((500, "{}".into()))
+        }
+    }
+    assert!(boxmybot::github::create_private_repo(&Refusing, "t", "Tajny projekt").is_err());
     tokio::time::sleep(Duration::from_millis(300)).await;
     logbook::finish();
 
@@ -148,6 +162,7 @@ async fn work() {
         ("boundary_rejected", "path_outside_project"),
         ("boundary_rejected", "protected_file"),
         ("boundary_rejected", "invalid_project_token"),
+        ("repository_created", "github/create_repository_failed"),
     ] {
         find(event, code);
     }

@@ -2,7 +2,9 @@
 //! §Návod v okně); the logic is in `agent_setup`.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use crate::window_watch::Reading;
 
 use eframe::egui;
 
@@ -28,7 +30,7 @@ struct Guide {
     file: PathBuf,
     /// Seconds since 1970.
     since: u64,
-    read_at: Instant,
+    read: Reading,
     connection: Connection,
     copied: bool,
     /// Where the extension was saved.
@@ -75,7 +77,7 @@ impl Guide {
             },
             file: agent_setup::codex_file(&home()?),
             since,
-            read_at: Instant::now(),
+            read: Reading::now(),
             connection: connection(agent, since)?,
             copied: false,
             extension: None,
@@ -237,14 +239,13 @@ fn step(ui: &mut egui::Ui, number: &mut u32, text: &str) {
 }
 
 fn show_guide(ui: &mut egui::Ui, agent: Agent, guide: &mut Guide) {
-    if guide.read_at.elapsed() >= REFRESH {
-        guide.read_at = Instant::now();
+    if guide.read.is_old(REFRESH) {
+        guide.read = Reading::now();
         match connection(agent, guide.since) {
             Ok(connection) => guide.connection = connection,
             Err(e) => guide.error = Some((Place::Connection, e)),
         }
     }
-    ui.ctx().request_repaint_after(REFRESH);
     // On top: seen without scrolling the moment the agent connects.
     show_connection(ui, agent, guide);
     show_error(ui, guide, Place::Connection);
@@ -379,10 +380,7 @@ fn show_connection(ui: &mut egui::Ui, agent: Agent, guide: &mut Guide) {
     let when = |at| agents::ago(at, agents::now());
     match &guide.connection {
         Connection::Waiting => {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label(tr("agent-setup-waiting"));
-            });
+            ui.label(tr("agent-setup-waiting"));
         }
         Connection::Late => {
             ui.colored_label(

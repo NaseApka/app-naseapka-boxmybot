@@ -16,6 +16,7 @@ pub enum Action {
     /// Internal: the core starts the window process with this.
     Window,
     /// Ask the running core to quit and wait for it (installer, uninstaller).
+    /// Exits with [`QUIT_STOPPED`] when a core was running.
     Quit,
     /// Remove what the app created outside its directories (uninstaller).
     UninstallCleanup {
@@ -41,6 +42,10 @@ pub const SEPARATE_ACCOUNT: &str = "--separate-account";
 
 /// `--background` and `--window` exist only with the core process
 /// (SPEC.md §Běh na pozadí s ikonou).
+/// Exit code of `--quit` when it stopped a running core (SPEC.md §Instalátor
+/// pro Windows).
+pub const QUIT_STOPPED: u8 = 10;
+
 const HAS_BACKGROUND: bool = cfg!(core_process);
 
 pub fn no_background() -> String {

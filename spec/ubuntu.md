@@ -51,7 +51,7 @@ Jádro appky před předáním prvního požadavku ověří v `/proc/<pid>/statu
 
 ## Instalace a odinstalace (`platform/R2`, `platform/R13`)
 
-- Instalační příkaz (`features/app/distribution.md` §Instalace příkazem) rozbalí balíček `.tar.gz` do `~/.local/lib/boxmybot/`, založí `~/.local/share/applications/cz.naseapka.boxmybot.desktop` s ikonou a appku spustí. Práva správce ani balíčkovací systém nepotřebuje.
+- Instalační příkaz (`features/app/distribution.md` §Instalace příkazem) rozbalí balíček `.tar.xz` do `~/.local/lib/boxmybot/`, založí `~/.local/share/applications/cz.naseapka.boxmybot.desktop` s ikonou a appku spustí. Práva správce ani balíčkovací systém nepotřebuje.
 - Ověří procesor `x86_64`. Systém podle `/etc/os-release`: na jiném než Ubuntu 26.04 LTS instalaci neodmítne ani se neptá, jen vypíše upozornění, že tam appka není ověřená, a pokračuje (`platform/R1`, `platform/R11`). Dělá to skript šablony (v37): `linux_verified_os = "ubuntu 26.04"`, `linux_min_os` prázdné. Dostupnost KVM jen oznámí (`platform/R11`).
 - Odinstalace je tlačítko Odinstalovat BoxMyBot v Nastavení, se stejným dialogem a krokem jako na Macu (`macos.md` §Odinstalace); smaže `.desktop`, spouštění po přihlášení (`~/.config/autostart/`) a adresář programu.
 
@@ -71,7 +71,7 @@ Na čisté instalaci Ubuntu 26.04 LTS; dělá to člověk.
 2. Přibalené Chromium se svým sandboxem pod výchozím omezením jmenných prostorů v AppArmor na Ubuntu 26.04. Nespustí-li se sandbox, nahlásit editorovi specifikace; sandbox se nevypíná.
 3. Ikona v horní liště a chování bez ní; spouštění po přihlášení na Waylandu i X11.
 4. Klíčenka GNOME po přihlášení i zamčená.
-5. Paměť (`platform/R8`).
+5. Paměť (`platform/R8`) a zátěž v klidu s KVM i bez něj (`platform/R16`, `runtime.md` §Zátěž v klidu).
 
 ## Akceptační kritéria
 

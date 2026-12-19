@@ -1,9 +1,10 @@
 """Collects the sources of shipped programs, see release-files.sh:
-sources-alpine-<version>.tar (the Linux image and QEMU for Ubuntu),
+sources-alpine-<version>.tar (the Linux images for x86_64 and aarch64
+and QEMU for Ubuntu),
 sources-msys2-<version>.tar (QEMU for Windows) and
 sources-chromium-<version>.tar.
 
-Items: Alpine packages from copyleft.tsv of the image and those of QEMU for
+Items: Alpine packages from copyleft.tsv of both images and those of QEMU for
 Ubuntu from package/qemu-alpine.lock with such a licence (aports directory at
 the commit the package was built from, plus the upstream files of its
 APKBUILD from the Alpine distfiles mirror), MSYS2 packages of QEMU for
@@ -30,6 +31,8 @@ CHROMIUM = "https://chromium.googlesource.com/chromium/src/+archive/{commit}/{pa
 ORIGINS = ("alpine", "msys2", "chromium")
 # GitHub Releases take only smaller files.
 SIZE_LIMIT = 2 << 30
+# Processors of the Linux images (x86_64: Windows, Ubuntu; aarch64: Mac).
+ARCHS = ("x86_64", "aarch64")
 SOURCE_LICENSES = re.compile(r"\b(L?GPL|MPL|EPL|CDDL)", re.IGNORECASE)
 
 
@@ -46,12 +49,15 @@ def fetch(url: str, cache: Path) -> Path:
 
 
 def apkbuild_sources(apkbuild: Path) -> list[str]:
-    """Upstream files of an APKBUILD: `name::url` or the basename of a url."""
-    # The shell of Debian does not know all that Alpine uses in them.
-    script = f'CARCH=x86_64; CTARGET_ARCH=x86_64; . "{apkbuild}" >/dev/null 2>&1; printf "%s\\n" $source'
-    out = subprocess.run(["bash", "-c", script], cwd=apkbuild.parent, capture_output=True, text=True, check=True).stdout
+    """Upstream files of an APKBUILD for every processor of the images:
+    `name::url` or the basename of a url."""
+    out = ""
+    for arch in ARCHS:
+        # The shell of Debian does not know all that Alpine uses in them.
+        script = f'CARCH={arch}; CTARGET_ARCH={arch}; . "{apkbuild}" >/dev/null 2>&1; printf "%s\\n" $source'
+        out += subprocess.run(["bash", "-c", script], cwd=apkbuild.parent, capture_output=True, text=True, check=True).stdout
     files = []
-    for entry in out.split():
+    for entry in dict.fromkeys(out.split()):
         if "://" not in entry:
             continue  # local patch, already in the aports directory
         name, _, url = entry.partition("::") if "::" in entry else (entry.rsplit("/", 1)[-1], "", entry)
@@ -106,9 +112,13 @@ def main(root: str, work: str, out: str, release: str) -> None:
     index: list[str] = []
 
     origins = {}
-    for line in (root_p / "dist/prebuilt/vm-x86_64/copyleft.tsv").read_text().splitlines():
-        pkg, version, origin, commit, licence = line.split("\t")
-        origins.setdefault((origin, commit), []).append(f"{pkg} {version} ({licence})")
+    for arch in ARCHS:
+        for line in (root_p / f"dist/prebuilt/vm-{arch}/copyleft.tsv").read_text().splitlines():
+            pkg, version, origin, commit, licence = line.split("\t")
+            entry = f"{pkg} {version} ({licence})"
+            known = origins.setdefault((origin, commit), [])
+            if entry not in known:
+                known.append(entry)
     # QEMU for Ubuntu (spec ubuntu.md §Původ QEMU).
     for line in (root_p / "package/qemu-alpine.lock").read_text().splitlines():
         if not line.strip() or line.startswith("#"):

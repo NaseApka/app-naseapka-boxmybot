@@ -69,6 +69,44 @@ ve skriptu). Při změně revize je potřeba seznam vygenerovat znovu; skript
 k tomu potřebuje částečnou kopii zdrojů Chromia (soubory `DEPS`,
 `README.chromium` a licence), jinak `prepare.sh` balíček odmítne.
 
+Z archivu Chromia se do balíčku dostanou jen soubory vyjmenované
+v `package/chromium/files-linux.txt` a `files-windows.txt`: bez testovacích
+programů, sestavovacích údajů `.pak.info` a jazyků kromě češtiny
+a angličtiny. Chybí-li vyjmenovaný soubor v archivu, sestavení skončí chybou.
+Při změně revize je potřeba seznamy projít znovu. Obraz Linuxu se staví bez
+dokumentace, manuálových stránek a mezipaměti balíčků (`package/vm/build.sh`).
+Obsah hotových balíčků v `dist/` zkontroluje `tests/test_package_content.py`
+(součást `make check`).
+
+## Verze pro Mac
+
+Verze pro Mac se vydává spolu s ostatními (`MACOS := 1` v `Makefile`;
+`.dmg` staví `release.yml` na Macu z GitHub Actions). Obraz Linuxu pro
+procesor Apple staví `make prebuilt` na Linuxu spolu s obrazem pro Windows
+(`dist/prebuilt/vm-aarch64`, zámek `package/image-alpine-aarch64.lock`).
+Na Macu s procesorem Apple appku postaví, nainstaluje do `~/Applications`
+a spustí jeden příkaz:
+
+```
+sh scripts/mac_dev.sh
+```
+
+Potřebuje zdroje i se složkou `dist/prebuilt/vm-aarch64` a nástroje
+příkazové řádky Xcode (`xcode-select --install`, bez plochy a bez práv
+správce `softwareupdate -i "Command Line Tools for Xcode …"`); Rust si
+doinstaluje sám. Linux na Macu běží ve Virtualization.framework
+(`src/macos/vz.rs`), bez QEMU.
+
+Testy včetně testů Linuxu (`tests/linux.rs`) spustí na Macu:
+
+```
+sh scripts/mac_dev.sh test
+```
+
+Virtuální počítač běží v procesu, který ho spouští, takže skript testovací
+programy nejdřív místně podepíše oprávněním pro virtualizaci. Testy Linuxu
+běží nejvýš dva naráz, každý spouští vlastní Linux.
+
 ## Rozbor pádu ve Windows
 
 Balíček obsahuje binárku bez symbolů. `make windows` si před odstraněním
@@ -79,7 +117,7 @@ nebo v záznamech appky (`logs/`, událost `aborted`, pole `offsets`; `:` je v n
 Funkci k posunu najdete takto:
 
 ```sh
-x86_64-w64-mingw32-addr2line -fCe "$CARGO_TARGET_DIR/symbols/boxmybot-0.1.0-x86_64.exe" 0x$(printf '%x' $((0x140000000 + 0x<posun>)))
+x86_64-w64-mingw32-addr2line -fCe "$CARGO_TARGET_DIR/symbols/boxmybot-0.0.1-x86_64.exe" 0x$(printf '%x' $((0x140000000 + 0x<posun>)))
 ```
 
 Kopie se symboly patří ke konkrétnímu sestavení; po novém `make windows` platí jen pro nové balíčky.
@@ -101,6 +139,10 @@ Spustí kontrolu formátu, statickou kontrolu pro Linux i Windows a testy.
 `tests/project_access.rs` zkouší dostat se ze složky projektu nebo změnit
 chráněný soubor; každý takový pokus musí selhat. Testy běží na Linuxu, chování
 na Windows ověřuje před vydáním člověk.
+
+Zátěž procesoru v klidu změří `python3 scripts/measure_idle.py <cesta
+k appce>` nad nainstalovaným balíčkem (asi 9 minut, počítač se mezitím
+nemá používat). Skončí chybou, překročí-li appka limit ze specifikace.
 
 ## Dokumentace pro školení
 
@@ -137,7 +179,12 @@ Jednou předem je potřeba na GitHubu nastavit:
 
 Vydání je commit v `main`, který prošel CI, se zvýšenou `version`
 v `Cargo.toml`. `make prebuilt linux windows` z něj postaví balíčky do
-`dist/` pojmenované podle verze.
+`dist/` pojmenované podle verze. Před vytvořením tagu se spustí
+`make check-size`: porovná balíčky s posledním zveřejněným vydáním a selže,
+narostl-li některý o více než 10 %. Takový růst schvaluje jen člověk
+z NašíApky záznamem v `package/size-approvals.yaml` (verze, balíček, nejvyšší
+velikost v bajtech a důvod); stejnou kontrolu dělá `release.yml`, který také
+vloží do popisu vydání tabulku velikostí balíčků.
 
 Na GitHubu běží při změně v `main` a u pull requestu jen kontroly
 (`ci.yml`), balíčky se tam nestaví. Po pushnutí tagu `v<verze>` postaví
@@ -146,7 +193,7 @@ Na GitHubu běží při změně v `main` a u pull requestu jen kontroly
 vydání (např. archiv zdrojů) vyrábí `package/release-files.sh`
 (`make release-files`); ty, bez kterých vydání nesmí vyjít, jsou
 v `required_files` v `Cargo.toml`. `macos.yml` staví balíček pro macOS jen
-ručně k vyzkoušení; dokud je v `Makefile` `MACOS := 0`, nestaví nic.
+ručně k vyzkoušení před vydáním.
 
 `release.json` obsahuje i `installed_files`: pro každý balíček relativní
 cestu a SHA-256 každého souboru, který se instaluje (spočítané z obsahu

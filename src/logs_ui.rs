@@ -10,7 +10,42 @@ use eframe::egui;
 use crate::i18n::{tr, tr_args};
 use crate::logbook;
 
-const WIDTH: f32 = 640.0;
+/// The preview leaves this much of the window around itself.
+const AROUND: f32 = 80.0;
+
+/// The preview cut into rows that fit the window; nothing is left out. All
+/// rows are equally high, so only the visible ones are drawn.
+struct Rows {
+    /// Characters in a row.
+    width: usize,
+    /// Bytes of the content and the number of the record.
+    rows: Vec<(std::ops::Range<usize>, usize)>,
+}
+
+impl Rows {
+    /// A row ends after a comma between items when one fits, so values are
+    /// not cut in the middle (U-61); a longer piece is cut by characters.
+    fn new(content: &str, width: usize) -> Self {
+        let mut rows = Vec::new();
+        let mut at = 0;
+        for (record, line) in content.split_inclusive('\n').enumerate() {
+            let text = line.trim_end_matches(['\n', '\r']);
+            let chars: Vec<(usize, char)> = text.char_indices().collect();
+            let mut first = 0;
+            while chars.len() - first > width {
+                let limit = first + width;
+                let comma = (first + 1..=limit).rev().find(|&i| chars[i - 1].1 == ',');
+                let end = comma.unwrap_or(limit);
+                rows.push((at + chars[first].0..at + chars[end].0, record));
+                first = end;
+            }
+            let start = chars.get(first).map_or(text.len(), |c| c.0);
+            rows.push((at + start..at + text.len(), record));
+            at += line.len();
+        }
+        Self { width, rows }
+    }
+}
 
 enum Saved {
     Done,
@@ -20,8 +55,28 @@ enum Saved {
 #[derive(Default)]
 pub struct LogsPanel {
     preview: Option<Arc<String>>,
+    rows: Option<Rows>,
     saving: Option<Receiver<Option<Saved>>>,
     saved: Option<Saved>,
+}
+
+/// The chosen file always as `.jsonl`, or Windows could not open it (U-55).
+/// The system asked about replacing the name the user wrote, not about this
+/// one: an existing file stays.
+fn with_extension(path: PathBuf) -> PathBuf {
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("jsonl"))
+    {
+        return path;
+    }
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let named = |tail: String| path.with_file_name(format!("{name}{tail}.jsonl"));
+    let free = (2..).map(|n| named(format!(" ({n})")));
+    std::iter::once(named(String::new()))
+        .chain(free)
+        .find(|p| !p.exists())
+        .expect("some number is free")
 }
 
 /// Under a temporary name first: no half file stays.
@@ -56,8 +111,10 @@ impl LogsPanel {
         // The dialog of the system blocks.
         std::thread::spawn(move || {
             let chosen: Option<PathBuf> = rfd::FileDialog::new()
+                .add_filter(tr("logs-file-type"), &["jsonl"])
                 .set_file_name(logbook::export_name())
-                .save_file();
+                .save_file()
+                .map(with_extension);
             let saved = chosen.map(|path| match write(&path, &content) {
                 Ok(()) => Saved::Done,
                 Err(e) => Saved::Failed(e),
@@ -111,7 +168,7 @@ impl LogsPanel {
             if ui.button(tr("logs-preview")).clicked() {
                 self.saved = None;
                 match load() {
-                    Ok(content) => self.preview = Some(content),
+                    Ok(content) => (self.preview, self.rows) = (Some(content), None),
                     Err(e) => self.saved = Some(Saved::Failed(e)),
                 }
             }
@@ -139,26 +196,55 @@ impl LogsPanel {
         };
         let (mut close, mut save) = (false, false);
         let free = self.saving.is_none();
-        let height = ctx.screen_rect().height() * 0.8 - 200.0;
+        let screen = ctx.screen_rect();
+        let height = screen.height() * 0.8 - 200.0;
+        let width = screen.width() - AROUND;
         let dismissed = crate::app::dialog_of_width(
             ctx,
             "logs-preview",
             &tr("logs-preview-title"),
-            WIDTH,
+            width,
             |ui| {
                 ui.label(tr("logs-contains"));
-                let lines: Vec<&str> = content.lines().collect();
+                let font = egui::TextStyle::Monospace.resolve(ui.style());
                 let row = ui.text_style_height(&egui::TextStyle::Monospace);
-                // Only the visible rows are drawn.
-                egui::ScrollArea::both()
+                let letter = ui.fonts(|fonts| fonts.glyph_width(&font, 'n'));
+                // Not under the scroll bar.
+                let space = ui.available_width() - 2.0 * ui.spacing().scroll.allocated_width();
+                let fits = ((space / letter) as usize).max(20);
+                if self.rows.as_ref().is_none_or(|rows| rows.width != fits) {
+                    self.rows = Some(Rows::new(&content, fits));
+                }
+                let rows = &self.rows.as_ref().expect("cut above").rows;
+                egui::ScrollArea::vertical()
                     .id_salt("logs")
                     .max_height(height)
                     .auto_shrink(false)
                     .scroll_source(crate::app::scroll_source(ui.ctx()))
-                    .show_rows(ui, row, lines.len(), |ui, rows| {
-                        for line in &lines[rows] {
-                            let text = egui::RichText::new(*line).monospace();
-                            ui.add(egui::Label::new(text).extend());
+                    .show_rows(ui, row, rows.len(), |ui, visible| {
+                        crate::app::scroll_by_keys(ui);
+                        for (bytes, record) in &rows[visible] {
+                            let (rect, _) = ui.allocate_exact_size(
+                                egui::vec2(ui.available_width(), row),
+                                egui::Sense::hover(),
+                            );
+                            // Tells one record from the next.
+                            if record % 2 == 1 {
+                                // Without gaps between the rows of a record.
+                                let gap = ui.spacing().item_spacing.y / 2.0;
+                                let rect = rect.expand2(egui::vec2(0.0, gap));
+                                ui.painter()
+                                    .rect_filled(rect, 0.0, ui.visuals().faint_bg_color);
+                            }
+                            // From the left edge, so records start under each
+                            // other (U-61); `put` would center the row.
+                            ui.painter().text(
+                                rect.left_center(),
+                                egui::Align2::LEFT_CENTER,
+                                &content[bytes.clone()],
+                                font.clone(),
+                                ui.visuals().text_color(),
+                            );
                         }
                     });
                 self.result(ui);
@@ -182,6 +268,47 @@ impl LogsPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_has_everything_in_rows_that_fit() {
+        let content = "žluťoučký kůň\n\n{\"a\":1}\n";
+        let rows = Rows::new(content, 5).rows;
+        let texts: Vec<&str> = rows.iter().map(|(r, _)| &content[r.clone()]).collect();
+        assert_eq!(texts, ["žluťo", "učký ", "kůň", "", "{\"a\":", "1}"]);
+        let records: Vec<usize> = rows.iter().map(|(_, n)| *n).collect();
+        assert_eq!(records, [0, 0, 0, 1, 2, 2]);
+    }
+
+    #[test]
+    fn preview_rows_end_after_a_comma() {
+        // U-61: a value is not cut when a comma fits in the row.
+        let content = "{\"version\":\"0.1.0\",\"event\":\"update/check_failed\"}\n";
+        let rows = Rows::new(content, 24).rows;
+        let texts: Vec<&str> = rows.iter().map(|(r, _)| &content[r.clone()]).collect();
+        assert_eq!(
+            texts,
+            [
+                "{\"version\":\"0.1.0\",",
+                "\"event\":\"update/check_fa",
+                "iled\"}"
+            ]
+        );
+        assert_eq!(texts.concat(), content.trim_end());
+    }
+
+    #[test]
+    fn chosen_file_always_has_the_extension() {
+        // U-55.
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        assert_eq!(with_extension(at("a.JSONL")), at("a.JSONL"));
+        assert_eq!(
+            with_extension(at("pro podporu 17.12")),
+            at("pro podporu 17.12.jsonl")
+        );
+        std::fs::write(at("b.jsonl"), "").unwrap();
+        assert_eq!(with_extension(at("b")), at("b (2).jsonl"));
+    }
 
     #[test]
     fn saved_file_is_whole_or_none() {

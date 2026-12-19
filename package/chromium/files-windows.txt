@@ -1,0 +1,35 @@
+# Files of Chromium chrome-win kept in the package (spec distribution.md §Velikost balíčků).
+# Generated from the archive of the revision in prepare.sh: everything except
+# test programs, build info of the .pak files and languages the app does not use.
+161.0.8217.0.manifest
+D3DCompiler_47.dll
+First Run
+IwaKeyDistribution/iwa-key-distribution.pb
+IwaKeyDistribution/manifest.json
+MEIPreload/manifest.json
+MEIPreload/preloaded_data.pb
+chrome.dll
+chrome.exe
+chrome_100_percent.pak
+chrome_200_percent.pak
+chrome_elf.dll
+chrome_proxy.exe
+chrome_pwa_launcher.exe
+chrome_renderer.dll
+chrome_wer.dll
+dxcompiler.dll
+elevated_tracing_service.exe
+elevation_service.exe
+eventlog_provider.dll
+icudtl.dat
+libEGL.dll
+libGLESv2.dll
+notification_helper.exe
+resources.pak
+setup.exe
+v8_context_snapshot.bin
+vk_swiftshader.dll
+vk_swiftshader_icd.json
+vulkan-1.dll
+locales/cs.pak
+locales/en-US.pak

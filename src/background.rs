@@ -67,7 +67,8 @@ pub enum Notice {
     DomainRequest(String),
     /// An agent asks for a project: client and project name.
     /// Agent, project and whether the project is to be created.
-    ProjectRequest(String, String, bool),
+    /// Client, project, create, template.
+    ProjectRequest(String, String, bool, Option<String>),
     /// A part of the app did not run, most likely an antivirus.
     LinuxBlocked(String),
     /// An agent asks to back up a project with its own git.
@@ -90,26 +91,10 @@ impl Notice {
                 "notice-domain-request",
                 &[("project", project.as_str().into())],
             ),
-            Notice::ProjectRequest(client, project, create) => {
-                let client = crate::agents::display_name(client);
+            Notice::ProjectRequest(client, project, create, template) => {
                 // The same sentence as in the window (U-41).
-                let request = if *create {
-                    tr_args(
-                        "project-request-create",
-                        &[
-                            ("client", client.into()),
-                            ("project", project.as_str().into()),
-                        ],
-                    )
-                } else {
-                    tr_args(
-                        "project-request-open",
-                        &[
-                            ("client", client.into()),
-                            ("project", project.as_str().into()),
-                        ],
-                    )
-                };
+                let request =
+                    crate::project_requests::title(client, project, *create, template.as_deref());
                 tr_args("notice-project-request", &[("request", request.into())])
             }
             Notice::LinuxBlocked(component) => tr_args(
@@ -423,6 +408,7 @@ impl Core {
                 new.client.clone(),
                 project,
                 new.create,
+                new.template_label.clone(),
             )));
         }
         self.project_requests = requests;
@@ -463,6 +449,10 @@ impl Core {
             || !self.project_requests.is_empty()
             || !self.backup_requests.is_empty()
             || self.onboarding
+    }
+
+    pub fn window_closed(&self) -> bool {
+        self.window == Window::Closed
     }
 
     /// The window process was started but has not connected yet.
@@ -663,7 +653,17 @@ impl Core {
                 if !from_window && !self.diagnostics_watchers.contains(&conn) {
                     self.diagnostics_watchers.push(conn);
                 }
-                if self.diagnostics_stopping {
+                if self.stopped {
+                    // Linux does not start until Pokračovat (diagnostics.md
+                    // §Zastavená práce); `--test` is told so.
+                    let report = crate::diagnostics::Report {
+                        finished: Some(false),
+                        work_stopped: true,
+                        ..Default::default()
+                    };
+                    self.diagnostics_watchers.retain(|c| *c != conn);
+                    vec![Effect::Send(conn, Message::Diagnostics(report))]
+                } else if self.diagnostics_stopping {
                     self.diagnostics_again = true;
                     vec![]
                 } else if self.diagnostics_active {
@@ -766,7 +766,8 @@ pub mod system {
         compare_missing: Arc<std::sync::OnceLock<std::sync::mpsc::Sender<()>>>,
         /// Writes the settings backup now (Zkusit znovu, `backup/R6`).
         #[cfg(feature = "mcp")]
-        settings_backup: Arc<std::sync::OnceLock<std::sync::mpsc::Sender<()>>>,
+        settings_backup:
+            Arc<std::sync::OnceLock<std::sync::mpsc::Sender<crate::settings_backup::Poke>>>,
         /// Runs the diagnostics; told every change of the report.
         #[cfg(feature = "mcp")]
         diagnostics: Arc<std::sync::OnceLock<DiagnosticsRunner>>,
@@ -868,6 +869,13 @@ pub mod system {
                     }
                     _ => None,
                 };
+                // Decisions made in the window or by hand (`logging/R4`).
+                let files: Vec<_> = [crate::store::state_path(), crate::store::projects_path()]
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                let _watch = crate::file_watch::FileWatch::new(&files, crate::pulse::changed);
+                let mut seen = 0;
                 loop {
                     if let Some(outside) = &mut outside {
                         outside.look();
@@ -883,7 +891,9 @@ pub mod system {
                         handle.send(Signal::Core(Event::Activity(now.clone())));
                         last = Some(now);
                     }
-                    std::thread::sleep(std::time::Duration::from_secs(1));
+                    // More changes at once go in one message.
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    crate::pulse::wait(&mut seen, std::time::Duration::from_secs(30));
                 }
             });
         }
@@ -1455,7 +1465,7 @@ pub mod system {
                 {
                     #[cfg(feature = "mcp")]
                     if let Some(poke) = self.handle.settings_backup.get() {
-                        let _ = poke.send(());
+                        let _ = poke.send(crate::settings_backup::Poke::Now);
                     }
                 }
                 Effect::Download(repositories) => {
@@ -1603,7 +1613,12 @@ pub mod system {
                 Some(child) => match child.try_wait() {
                     Ok(None) => false,
                     #[cfg(feature = "mcp")]
-                    Ok(Some(status)) if !status.success() && self.quit_deadline.is_none() => {
+                    Ok(Some(status))
+                        if super::window_crashed(
+                            status.success(),
+                            self.quit_deadline.is_some(),
+                        ) =>
+                    {
                         crate::logbook::failure(
                             crate::logbook::Component::Window,
                             "ended_unexpectedly",
@@ -1645,10 +1660,17 @@ pub mod system {
                     }
                     return Next::Exit;
                 }
-            } else if self.core.window_starting() && self.reap_window() {
-                self.core_event(Event::WindowExited);
+            } else if self.core.window_starting() {
+                if self.reap_window() {
+                    self.core_event(Event::WindowExited);
+                }
+            } else if self.core.window_closed() {
+                // The end of its process says whether it crashed (U-49).
+                self.reap_window();
             }
-            let poll = self.quit_deadline.is_some() || self.core.window_starting();
+            let poll = self.quit_deadline.is_some()
+                || self.core.window_starting()
+                || (self.core.window_closed() && self.child.is_some());
             if poll {
                 Next::Wait(Some(now + POLL))
             } else if !self.icon_ready && !self.icon_given_up {
@@ -1849,10 +1871,24 @@ pub fn template_action(
     }
 }
 
+/// A window that ended by itself with an error, not because the app quits,
+/// crashed (`logging.md` §Pád a nefunkční části, U-49).
+#[cfg_attr(not(core_process), allow(dead_code))]
+fn window_crashed(success: bool, quitting: bool) -> bool {
+    !success && !quitting
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::update::Available;
+
+    #[test]
+    fn window_ended_with_an_error_is_a_crash_unless_the_app_quits() {
+        assert!(window_crashed(false, false));
+        assert!(!window_crashed(true, false));
+        assert!(!window_crashed(false, true));
+    }
 
     fn with_window(conn: ConnId) -> Core {
         let mut core = Core::default();
@@ -1890,6 +1926,32 @@ mod tests {
         assert_eq!(
             core.handle(Event::Message(2, Message::WindowReady)),
             [Effect::Send(2, Message::Rejected)]
+        );
+    }
+
+    /// diagnostics.md §Zastavená práce, criterion 5.
+    #[test]
+    fn nothing_is_checked_while_work_is_stopped() {
+        let mut core = with_window(1);
+        core.handle(Event::Message(1, Message::StopWork));
+        let told = core.handle(Event::Message(5, Message::RunDiagnostics));
+        assert!(
+            !told.iter().any(|e| matches!(e, Effect::RunDiagnostics(_))),
+            "{told:?}"
+        );
+        assert!(told.iter().any(|e| matches!(
+            e,
+            Effect::Send(5, Message::Diagnostics(r)) if r.work_stopped && r.finished == Some(false)
+        )));
+        assert!(
+            core.handle(Event::Message(1, Message::RunDiagnostics))
+                .iter()
+                .all(|e| !matches!(e, Effect::RunDiagnostics(_)))
+        );
+        core.handle(Event::Message(1, Message::ResumeWork));
+        assert!(
+            core.handle(Event::Message(5, Message::RunDiagnostics))
+                .contains(&Effect::RunDiagnostics(false))
         );
     }
 
@@ -1989,10 +2051,24 @@ mod tests {
     /// U-41: the notice says the same as the window.
     #[test]
     fn notice_says_that_the_project_is_to_be_created() {
-        let text = |create| Notice::ProjectRequest("claude-ai".into(), "web".into(), create).text();
+        let text = |create, template: Option<&str>| {
+            Notice::ProjectRequest(
+                "claude-ai".into(),
+                "web".into(),
+                create,
+                template.map(str::to_owned),
+            )
+            .text()
+        };
         let args = [("client", "Claude".into()), ("project", "web".into())];
-        assert!(text(true).starts_with(&tr_args("project-request-create", &args)));
-        assert!(text(false).starts_with(&tr_args("project-request-open", &args)));
+        assert!(text(true, None).starts_with(&tr_args("project-request-create", &args)));
+        assert!(text(false, None).starts_with(&tr_args("project-request-open", &args)));
+        // U-67: the template with its version.
+        assert!(
+            text(true, Some("Web 1.1.0")).contains("ze šablony Web 1.1.0"),
+            "{}",
+            text(true, Some("Web 1.1.0"))
+        );
     }
 
     /// U-34: the menu of the icon does not end the server of an agent

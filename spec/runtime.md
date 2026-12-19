@@ -15,7 +15,7 @@ Vlastní kód je jen pravidlo (co je povoleno) a propojení hotových částí. 
 | přístup k souborům omezený na složku | `cap-std` |
 | MCP | šablona, featura `mcp` (`rmcp`) |
 | sledování změn v počítači | `notify` |
-| tajemství, koš | `keyring` (Správce pověření, Klíčenka, Secret Service), `trash` |
+| tajemství, koš | `keyring` (Správce pověření, Klíčenka, Secret Service), na Macu navíc `chacha20poly1305` (`macos.md` §Tajemství), `trash` |
 | oddělení sítě projektů | síťové jmenné prostory Linuxu |
 | snímek stránky | Chromium řízené přes DevTools protokol |
 | záloha | `git` v Linuxu |
@@ -41,6 +41,17 @@ Jádro, okno, jediná instance, roura mezi nimi a ukončení jsou ze šablony (�
 ## Ukončení
 
 Funkce vrácená z `work` má podle šablony 5 sekund. Jádro proto při ukončení appky, odhlášení i aktualizaci přestane přijímat volání, nechá Linux zapsat data na disk (`sync`), vypne ho a nejpozději po 4 s emulátor ukončí násilně. Zavření relací MCP (šablona, až 4 s) a vypnutí Linuxu běží souběžně, aby se obojí vešlo do limitu. Rozpracovaná volání skončí chybou.
+
+## Zátěž v klidu (`platform/R16`)
+
+Limity: bez Linuxu nejvýš 1 %, s nečinným Linuxem nejvýš 3 % výkonu jednoho jádra; průměr za 60 s, součet všech procesů appky.
+
+- **Nic se nezjišťuje opakovaným dotazováním**, dokud jde čekat na událost: vlákna jádra, okna, spojky, brány `netgate` i init skript čekají blokujícím voláním nebo na oznámení systému, bez krátkých uspání ve smyčce. Pravidelná činnost smí běžet nejvýš jednou za 30 s a jen ta, kterou specifikace jmenuje.
+- **Okno** se překreslí jen po vstupu uživatele, zprávě od jádra nebo změně zobrazeného času, a to nejvýš jednou za minutu. Animace běží, jen dokud trvá práce, kterou ukazuje. Skryté okno se nepřekresluje.
+- **Dotaz, zda Linux odpovídá** (`features/app/logging.md` §Pád a nefunkční části), jde po otevřeném řídicím spojení a nezakládá nové.
+- **Linux:** jádro bez pravidelného tiku na nečinném procesoru (`NO_HZ_IDLE`), v obrazu běží jen služby, které appka potřebuje, bez plánovače úloh. Po dokončení práce nezůstane běžet žádný její proces, spojení ani Chromium.
+
+**Měření** dělá `scripts/measure_idle.py` z času procesoru, který všem procesům appky započítal systém: jádro, okno, spojka, emulátor, na Macu i systémový proces virtualizace. Spustí diagnostiku celého řetězce (`features/app/diagnostics.md`), 30 s po jejím konci měří 60 s a vypíše součet i podíl každého procesu. Pak vypne Linux a po dalších 30 s měří znovu. Obojí s otevřeným i skrytým oknem. Nad limitem skončí chybou. Měří se vydaná verze balíčku, ne ladicí.
 
 ## Spojení jádra s Linuxem
 
@@ -71,7 +82,7 @@ Pro Windows; pro Mac je seznam v `macos.md`.
 
 Pořadí podle rizika; spuštění na Windows dělá člověk. Dokud bod neprojde, nestaví se na něm další funkce.
 
-Body 1 až 3 prošly 11. 12. 2026 ve Windows 10.0.26300 a smí se na nich stavět. Zbývají body 4 až 7.
+Body 1 až 3 prošly 11. 12. 2026 ve Windows 10.0.26300 a smí se na nich stavět. Zbývají body 4 až 8.
 
 1. **Ověřeno.** QEMU v AppContaineru bez správce: TCG běží, jádro se připojí ke všem 31 portům, program v téže izolaci nečte cizí soubory a nemá síť.
 2. **Ověřeno.** `sshd -i` nad virtio-serial portem: 5 opakovaných spojení na jednom portu, 5 projektů současně, 500 příkazů za sebou za 18 s, 20 najednou za 0,8 s.
@@ -80,3 +91,4 @@ Body 1 až 3 prošly 11. 12. 2026 ve Windows 10.0.26300 a smí se na nich stavě
 5. Dotyk nadřazené složky: nový stav ve výpisu po vytvoření, přejmenování i smazání je **ověřený** v Linuxu appky (do 0,3 s). Zbývá, zda změnu zaznamená samotný Vite; `sparse-checkout` s chráněnými soubory (`features/github/backup.md`); Vite v `~/project` s balíčky v `~/node_modules`.
 6. Propojení agentů a text do pokynů projektu (`features/mcp/connection.md` §Ověření).
 7. Defender ve výchozím nastavení (`platform/R9`), i jeho vliv na první start.
+8. Zátěž v klidu podle §Zátěž v klidu (`platform/R16`), hlavně nečinný Linux v softwarové emulaci. Nevejde-li se do 3 % ani po odstranění zbytečných probuzení, nahlásit editorovi specifikace s podílem jednotlivých procesů.

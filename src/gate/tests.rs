@@ -224,12 +224,16 @@ async fn names_protocols_and_addresses_are_checked() {
     );
     // 10, 1: an agent proposal could not reach these; entered by the user they
     // lead to the local network, never to this computer.
-    let answer = t.talk("A", "home.cz", 443, &hello(Some("home.cz"))).await;
-    assert!(
-        answer.ends_with(b"OK"),
-        "entered by the user: {:?}",
-        t.blocked("A")
-    );
+    // macOS answers on 127.0.0.1 only, the other loopback addresses need an
+    // alias made by an administrator.
+    if !cfg!(target_os = "macos") {
+        let answer = t.talk("A", "home.cz", 443, &hello(Some("home.cz"))).await;
+        assert!(
+            answer.ends_with(b"OK"),
+            "entered by the user: {:?}",
+            t.blocked("A")
+        );
+    }
     assert!(
         t.talk("A", "me.cz", 443, &hello(Some("me.cz")))
             .await

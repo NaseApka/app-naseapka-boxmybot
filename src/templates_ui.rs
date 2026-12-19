@@ -38,12 +38,17 @@ pub enum TemplateAction {
     },
 }
 
+/// How long the list is redrawn after Přidat, while the core adds the zip.
+const ADDED_REFRESH: std::time::Duration = std::time::Duration::from_secs(15);
+
 /// A zip the user chose, before adding.
 struct Adding {
     zip: PathBuf,
     preview: Result<Preview, String>,
     needs_agreement: bool,
     agreed: bool,
+    /// Přidat clicked without the agreement (U-68).
+    tried: bool,
     protected: Vec<(String, bool)>,
 }
 
@@ -54,12 +59,25 @@ pub struct TemplatesPanel {
     new_template: Option<String>,
     shown_prompt: Option<(String, String)>,
     picker: crate::picker::Picker,
+    /// When Přidat was clicked; the core adds the template in the background,
+    /// so the list is redrawn until it shows the new version (U-70).
+    added_at: Option<std::time::Instant>,
 }
 
 impl TemplatesPanel {
     /// A zip chosen or dropped on the window.
     pub fn open_zip(&mut self, templates: &Templates, zip: PathBuf) {
-        let preview = crate::templates::inspect(&zip);
+        // A lower or equal version is said before Přidat, without it (U-66).
+        let preview = crate::templates::inspect(&zip).and_then(|p| {
+            let added = templates.list().unwrap_or_default();
+            match added.iter().find(|t| t.id == p.manifest.id) {
+                Some(old) if old.version >= p.manifest.version => Err(crate::templates::not_newer(
+                    &p.manifest.version,
+                    &old.version,
+                )),
+                _ => Ok(p),
+            }
+        });
         let needs_agreement = preview.as_ref().is_ok_and(|p| templates.needs_agreement(p));
         let protected = preview
             .as_ref()
@@ -70,6 +88,7 @@ impl TemplatesPanel {
             preview,
             needs_agreement,
             agreed: false,
+            tried: false,
             protected,
         });
     }
@@ -82,6 +101,14 @@ impl TemplatesPanel {
         actions: &mut Vec<TemplateAction>,
     ) {
         ui.heading(tr("templates-title"));
+        if let Some(at) = self.added_at {
+            if at.elapsed() < ADDED_REFRESH {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(250));
+            } else {
+                self.added_at = None;
+            }
+        }
         let list = templates.list().unwrap_or_default();
         if list.is_empty() {
             ui.label(tr("templates-empty"));
@@ -224,14 +251,25 @@ impl TemplatesPanel {
                                 });
                             if adding.needs_agreement {
                                 ui.checkbox(&mut adding.agreed, tr("templates-agree"));
+                                if adding.tried && !adding.agreed {
+                                    ui.colored_label(
+                                        ui.visuals().error_fg_color,
+                                        tr("template-agree-first"),
+                                    );
+                                }
                             }
                         }
                     }
                 }
             });
         // Without the agreement with the licence the button does nothing.
-        let add = ready && choice == Some(crate::app::Choice::Action(0));
+        let clicked = choice == Some(crate::app::Choice::Action(0));
+        if clicked && !ready {
+            adding.tried = true;
+        }
+        let add = ready && clicked;
         if add {
+            self.added_at = Some(std::time::Instant::now());
             actions.push(TemplateAction::Add {
                 zip: adding.zip.clone(),
                 agreed: adding.agreed,

@@ -1,0 +1,62 @@
+# Files of Chromium chrome-mac kept in the package (spec distribution.md §Velikost balíčků).
+# Generated from the archive of the revision in prepare.sh: everything except languages
+# the app does not use (*.lproj other than cs and en).
+Chromium.app/Contents/MacOS/Chromium
+Chromium.app/Contents/Resources/es_419.lproj/InfoPlist.strings
+Chromium.app/Contents/Resources/Assets.car
+Chromium.app/Contents/Resources/org.chromium.Chromium.manifest/Contents/Resources/org.chromium.Chromium.manifest
+Chromium.app/Contents/Resources/app.icns
+Chromium.app/Contents/Resources/scripting.sdef
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Resources
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Resources/chrome_200_percent.pak
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Resources/es_419.lproj/locale.pak
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Resources/chrome_100_percent.pak
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Resources/icudtl.dat
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Resources/install.sh
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Resources/es_419_NEUTER.lproj/locale.pak
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Resources/v8_context_snapshot.arm64.bin
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Resources/es_419_MASCULINE.lproj/locale.pak
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Resources/resources.pak
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Resources/es_419_FEMININE.lproj/locale.pak
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Resources/product_logo_32.png
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Resources/webui_code_cache.arm64.pak
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Resources/gpu_shader_cache.bin
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Resources/app_mode-Info.plist
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Resources/Info.plist
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Libraries/vk_swiftshader_icd.json
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Libraries/IwaKeyDistribution/iwa-key-distribution.pb
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Libraries/IwaKeyDistribution/manifest.json
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Libraries/libvulkan.dylib
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Libraries/MEIPreload/preloaded_data.pb
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Libraries/MEIPreload/manifest.json
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Libraries/libvk_swiftshader.dylib
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Libraries/libaperitif.dylib
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Chromium Framework
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Helpers/web_app_shortcut_copier
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Helpers/Chromium Helper (Alerts).app/Contents/MacOS/Chromium Helper (Alerts)
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Helpers/Chromium Helper (Alerts).app/Contents/Resources/Assets.car
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Helpers/Chromium Helper (Alerts).app/Contents/Resources/app.icns
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Helpers/Chromium Helper (Alerts).app/Contents/Info.plist
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Helpers/Chromium Helper (Alerts).app/Contents/PkgInfo
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Helpers/Chromium Helper (Renderer).app/Contents/MacOS/Chromium Helper (Renderer)
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Helpers/Chromium Helper (Renderer).app/Contents/Info.plist
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Helpers/Chromium Helper (Renderer).app/Contents/PkgInfo
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Helpers/chrome_crashpad_handler
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Helpers/app_mode_loader
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Helpers/Chromium Helper.app/Contents/MacOS/Chromium Helper
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Helpers/Chromium Helper.app/Contents/Info.plist
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Helpers/Chromium Helper.app/Contents/PkgInfo
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Helpers/Chromium Helper (GPU).app/Contents/MacOS/Chromium Helper (GPU)
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Helpers/Chromium Helper (GPU).app/Contents/Info.plist
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Helpers/Chromium Helper (GPU).app/Contents/PkgInfo
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/Current
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Libraries
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Chromium Framework
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Helpers
+Chromium.app/Contents/Info.plist
+Chromium.app/Contents/PkgInfo
+Chromium.app/Contents/Resources/en.lproj/InfoPlist.strings
+Chromium.app/Contents/Resources/cs.lproj/InfoPlist.strings
+Chromium.app/Contents/Resources/org.chromium.Chromium.manifest/Contents/Resources/en.lproj/Localizable.strings
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Resources/en.lproj/locale.pak
+Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/161.0.8217.0/Resources/cs.lproj/locale.pak

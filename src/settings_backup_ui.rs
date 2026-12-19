@@ -488,7 +488,7 @@ impl SettingsBackupPanel {
         }
         if self.worker.is_some() {
             ui.horizontal(|ui| {
-                ui.spinner();
+                crate::app::busy(ui);
                 ui.label(tr("settings-backup-working"));
             });
             return;

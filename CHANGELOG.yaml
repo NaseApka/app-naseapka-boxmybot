@@ -1,6 +1,42 @@
+- type: oprava
+  title: Srozumitelné odmítnutí šablony
+  text: Když šablonu projektu nejde přidat, appka česky řekne proč a co s tím, třeba že je soubor poškozený nebo že šablona nesmí obsahovat hesla. Starší verzi šablony, než máte přidanou, rovnou řekne, že ji přidat nejde.
+- type: oprava
+  title: Souhlas s licencí šablony
+  text: Když u šablony s licencí kliknete na Přidat šablonu bez souhlasu, appka napíše, že je nejdřív potřeba souhlas potvrdit.
+- type: vylepšení
+  title: Nastavení ze šablony nepřehlédnete
+  text: Žádost agenta o založení projektu ze šablony uvádí název a verzi šablony. Po Povolit se otevře detail projektu u nastavení ze šablony. Dokud ho nepotvrdíte, upozorní na něj hlavní okno nahoře i u projektu.
+- type: vylepšení
+  title: Potvrzení po odinstalaci na Macu a Linuxu
+  text: Po odinstalaci z Nastavení se objeví okénko, že je BoxMyBot odinstalovaný, co zůstalo a jak odebrat propojení v Claude a Codexu. Dřív okno beze slova zmizelo.
+- type: novinka
+  title: Verze pro Mac
+  text: BoxMyBot jde nainstalovat i na Mac s procesorem Apple a macOS 15 nebo novějším. Umí totéž co ve Windows, včetně propojení s Claude a Codexem.
+- type: oprava
+  title: Mac jako doma
+  text: Na Macu se appka všude jmenuje BoxMyBot, nabídka okna je česky a místo „Quit“ nabízí „Zavřít okno“, protože appka běží dál. Ikona v horní liště je jednobarevná jako ostatní a mění barvu podle světlé i tmavé lišty.
+- type: oprava
+  title: Agent hned po spuštění
+  text: Agent, který se hned po spuštění zeptá na nástroje, už nedostane chybu „BoxMyBot neběží“, když appka běží.
+- type: oprava
+  title: Čitelný náhled záznamů
+  text: V náhledu záznamů začíná každý řádek u levého okraje a dlouhé záznamy se zalamují za čárkou, ne uprostřed hodnoty.
+- type: změna
+  title: Kontrola po zastavení práce
+  text: Když je práce zastavená, kontrolu „Zkontrolovat, že vše funguje“ spustíte až po stisku Pokračovat. Dřív kontrola Linux spustila i přes zastavení.
+- type: vylepšení
+  title: Menší balíčky
+  text: Balíčky ke stažení jsou menší. Prohlížeč pro snímky stránek už neobsahuje nepoužívané jazyky a testovací programy a appka je bez ladicích údajů.
+- type: vylepšení
+  title: Konec odinstalace bez starého obrázku
+  text: Poslední stránka odinstalátoru vypadá jako ostatní kroky a jen připomene, jak odebrat propojení s agenty.
+- type: oprava
+  title: Spolehlivý první příkaz v novém projektu
+  text: Když dva agenti pošlou první příkaz do nového projektu zároveň, oba projdou. Dřív jeden z nich skončil nesrozumitelnou chybou.
 - type: vylepšení
   title: Srozumitelnější nepovedená instalace
-  text: Když instalace nebo aktualizace selže, hláška řekne krok a kód chyby, které stačí poslat podpoře. Appka si je po dalším spuštění zapíše do záznamů.
+  text: Když instalace nebo aktualizace selže, hláška řekne krok a kód chyby, které stačí poslat podpoře. Appka si je po dalším spuštění zapíše do záznamů. Když instalace nové verze ve Windows selže nebo ji zrušíte, dosavadní verze appky se znovu spustí. Poslední stránka instalátoru to řekne a ukáže i krok a kód.
 - type: novinka
   title: Záznamy o činnosti
   text: Appka si v počítači vede záznamy, podle kterých jde zjistit, co se pokazilo. V Nastavení si je prohlédnete a uložíte do souboru pro podporu nebo svou AI. Hesla, obsah souborů ani výstup příkazů v nich nejsou a nikam se samy neposílají.

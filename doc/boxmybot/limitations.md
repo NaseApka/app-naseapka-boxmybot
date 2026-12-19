@@ -31,8 +31,8 @@ s čím je potřeba počítat u toho, co funguje.
   zablokovat, ve Windows 11 hlavně funkce Smart App Control. Postup je v [instalaci](installation.md#install-windows).
 - **Instalátor nepozná dvoujádrový procesor se čtyřmi vlákny.** Takový počítač
   požadavky nesplňuje, ale varování se neukáže. Ověřte si počet jader sami.
-- **Macy s procesorem Intel a systém starší než macOS 15 podporované nebudou.**
-  Systém na nich appku odmítne vlastní hláškou. Verze pro Mac zatím nefunguje.
+- **Macy s procesorem Intel a systém starší než macOS 15 podporované nejsou.**
+  Systém na nich appku odmítne vlastní hláškou.
 - **Na Macu appka nevidí zákaz spouštění po přihlášení v Nastavení systému.**
   Přepínač v Nastavení appky pak ukazuje zapnuto, i když se appka po
   přihlášení nespustí.

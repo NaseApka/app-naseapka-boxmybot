@@ -55,6 +55,7 @@ class Sources(unittest.TestCase):
         root = self.out / "root"
         files = {
             "dist/prebuilt/vm-x86_64/copyleft.tsv": "",
+            "dist/prebuilt/vm-aarch64/copyleft.tsv": "",
             "package/qemu-alpine.lock": "",
             "package/qemu-msys2.lock": "x86_64\tmingw-c\tmingw-c\t2.5.0-1\tsha\tGPL-2.0-only\n",
             "package/chromium/chromium-components.json": '{"commit": "c", "components": []}',
@@ -65,6 +66,41 @@ class Sources(unittest.TestCase):
         with mock.patch.object(release_sources, "fetch", return_value=self.file):
             release_sources.main(str(root), str(self.out / "work"), str(self.out), "1.0.0")
         self.assertEqual(self.archives(), [f"sources-{o}-1.0.0.tar" for o in ("alpine", "chromium", "msys2")])
+
+    def test_packages_of_the_image_for_the_mac_are_included(self):
+        # A package only in the aarch64 image, with a source only for aarch64.
+        root = self.out / "root"
+        apkbuild = 'source="https://x.org/common-1.tar.gz"\ncase "$CARCH" in aarch64) source="$source https://x.org/arm-1.patch";; esac\n'
+        aports = self.out / "aports.tar.gz"
+        with tarfile.open(aports, "w:gz") as t:
+            data = apkbuild.encode()
+            info = tarfile.TarInfo("aports-abc/main/gcc/APKBUILD")
+            info.size = len(data)
+            t.addfile(info, __import__("io").BytesIO(data))
+        files = {
+            "dist/prebuilt/vm-x86_64/copyleft.tsv": "",
+            "dist/prebuilt/vm-aarch64/copyleft.tsv": "libgcc\t14-r1\tgcc\tabcdef0123456789\tGPL-3.0-or-later\n",
+            "package/qemu-alpine.lock": "",
+            "package/qemu-msys2.lock": "",
+            "package/chromium/chromium-components.json": '{"commit": "c", "components": []}',
+        }
+        for name, text in files.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(text)
+        fetched = []
+
+        def fetch(url, cache):
+            fetched.append(url)
+            return aports if "aports" in url else self.file
+
+        with mock.patch.object(release_sources, "fetch", side_effect=fetch):
+            release_sources.main(str(root), str(self.out / "work"), str(self.out), "1.0.0")
+        with tarfile.open(self.out / "sources-alpine-1.0.0.tar") as t:
+            text = t.extractfile("SOURCES.md").read().decode()
+            names = t.getnames()
+        self.assertIn("alpine/gcc-abcdef012345: libgcc 14-r1 (GPL-3.0-or-later)", text)
+        self.assertIn("alpine/gcc-abcdef012345/arm-1.patch", names)
+        self.assertIn("alpine/gcc-abcdef012345/common-1.tar.gz", names)
 
 
 if __name__ == "__main__":

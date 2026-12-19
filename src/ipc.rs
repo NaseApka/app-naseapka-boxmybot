@@ -237,6 +237,22 @@ pub fn acquire(dir: &Path) -> Result<Option<Primary>, String> {
     }))
 }
 
+/// Waits until the previous version has ended and takes its place (SPEC.md
+/// §Aktualizace na Linuxu). It quits only after starting the new one, so
+/// nothing is handed over to it.
+pub fn acquire_after_update(dir: &Path, timeout: Duration) -> Result<Primary, String> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Some(primary) = acquire(dir)? {
+            return Ok(primary);
+        }
+        if Instant::now() >= deadline {
+            return Err(tr("previous-version-still-running"));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
 impl Drop for Primary {
     fn drop(&mut self) {
         // Leftovers are harmless: the next core removes them.
@@ -398,10 +414,17 @@ fn owner_only(options: ListenerOptions<'_>) -> io::Result<ListenerOptions<'_>> {
 
 /// The directory of the socket guards it (`new_address`); the socket itself
 /// gets 0600 as well.
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 fn owner_only(options: ListenerOptions<'_>) -> io::Result<ListenerOptions<'_>> {
     use interprocess::os::unix::local_socket::ListenerOptionsExt;
     Ok(options.mode(0o600))
+}
+
+/// macOS cannot set the mode of a socket (fchmod fails): the 0700 directory
+/// from `new_address` alone keeps other users out.
+#[cfg(target_os = "macos")]
+fn owner_only(options: ListenerOptions<'_>) -> io::Result<ListenerOptions<'_>> {
+    Ok(options)
 }
 
 /// Accepts connections on background threads and reports them to `on_event`.
@@ -486,18 +509,18 @@ pub fn request_open(dir: &Path) -> io::Result<()> {
     }
 }
 
-/// Asks the running core to quit and waits until it is gone. No running core
-/// is a success.
-pub fn request_quit(dir: &Path, timeout: Duration) -> Result<(), String> {
+/// Asks the running core to quit and waits for it. Returns whether a core
+/// was running (the installer starts it again after a failed install).
+pub fn request_quit(dir: &Path, timeout: Duration) -> Result<bool, String> {
     if !dir.exists() {
-        return Ok(()); // the app has never run
+        return Ok(false); // the app has never run
     }
     let deadline = Instant::now() + timeout;
     let mut asked = None;
     loop {
         // Taking the lock proves that the core has ended.
         if acquire(dir)?.is_some() {
-            return Ok(());
+            return Ok(asked.is_some());
         }
         if Instant::now() >= deadline {
             return Err(tr("core-still-running"));
@@ -562,6 +585,25 @@ mod tests {
     }
 
     #[test]
+    fn after_update_waits_for_the_previous_version() {
+        let dir = TempDir::new("after-update");
+        let previous = acquire(&dir.0).unwrap().unwrap();
+        let ends = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(previous);
+        });
+        assert!(acquire_after_update(&dir.0, Duration::from_secs(5)).is_ok());
+        ends.join().unwrap();
+    }
+
+    #[test]
+    fn after_update_reports_a_previous_version_that_does_not_end() {
+        let dir = TempDir::new("after-update-stuck");
+        let _previous = acquire(&dir.0).unwrap().unwrap();
+        assert!(acquire_after_update(&dir.0, Duration::from_millis(300)).is_err());
+    }
+
+    #[test]
     fn stale_endpoint_is_removed() {
         let dir = TempDir::new("stale");
         std::fs::write(dir.0.join(ENDPOINT_FILE), "gone").unwrap();
@@ -590,7 +632,7 @@ mod tests {
     #[test]
     fn quit_request_waits_for_the_core_to_end() {
         let dir = TempDir::new("quit");
-        request_quit(&dir.0.join("missing"), Duration::ZERO).unwrap();
+        assert!(!request_quit(&dir.0.join("missing"), Duration::ZERO).unwrap());
         let primary = acquire(&dir.0).unwrap().unwrap();
         let (tx, rx) = mpsc::channel();
         serve(&primary, move |_, event| {
@@ -604,7 +646,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(200));
             drop(primary);
         });
-        request_quit(&dir.0, Duration::from_secs(5)).unwrap();
+        assert!(request_quit(&dir.0, Duration::from_secs(5)).unwrap());
         core.join().unwrap();
     }
 

@@ -46,6 +46,7 @@ pub mod domains;
 pub mod downloads;
 pub mod events;
 pub mod file_tools;
+pub mod file_watch;
 #[cfg(feature = "vm")]
 pub mod folder_watch;
 #[cfg(feature = "vm")]
@@ -74,6 +75,9 @@ pub mod logbook;
 pub mod logs_ui;
 #[cfg(all(core_process, target_os = "macos"))]
 pub mod macos;
+#[cfg(all(target_os = "macos", feature = "vm"))]
+#[path = "macos/vz.rs"]
+pub mod macos_vz;
 #[cfg(feature = "mcp")]
 pub mod mcp;
 pub mod missing;
@@ -92,6 +96,7 @@ pub mod protected;
 pub mod proxy_policy;
 #[cfg(feature = "vm")]
 pub mod published;
+pub mod pulse;
 #[cfg(feature = "mcp")]
 pub mod recovery_code;
 #[cfg(feature = "mcp")]
@@ -131,6 +136,8 @@ pub mod tray_promote;
 pub mod uninstall_report;
 pub mod update;
 pub mod vault;
+#[cfg(any(target_os = "macos", test))]
+pub mod vault_file;
 #[cfg(feature = "mcp")]
 pub mod version_files;
 #[cfg(all(target_os = "linux", feature = "vm"))]
@@ -143,6 +150,7 @@ pub mod vm_process;
 pub mod vm_speed;
 #[cfg(all(windows, feature = "vm"))]
 mod win32;
+pub mod window_watch;
 #[cfg(feature = "mcp")]
 pub mod withheld;
 

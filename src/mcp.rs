@@ -145,6 +145,7 @@ impl Host {
         let handle = self.handle.clone();
         let connected = self.connected.clone();
         connected.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        crate::pulse::changed();
         std::thread::spawn(move || {
             loop {
                 match receiver.receive_line() {
@@ -168,6 +169,7 @@ impl Host {
             // The server must see the end of its input.
             let _ = handle.block_on(to_server.shutdown());
             connected.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+            crate::pulse::changed();
         });
         let handle = self.handle.clone();
         std::thread::spawn(move || {

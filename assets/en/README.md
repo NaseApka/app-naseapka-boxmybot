@@ -2,8 +2,7 @@
 
 [🇨🇿 Čeština](../../README.md) · 🇬🇧 **English**
 
-[Description](#description) · Installation: [Windows](#install-windows), [Mac](#install-macos),
-[Linux](#install-linux) · [License](#license) · [Website](https://boxmybot.com)
+Installation: [Windows](#install-windows) · [Mac](#install-macos) · [Linux](#install-linux) | [Website](https://boxmybot.com)
 
 **A unified environment for people who want to work with AI but are not programmers
 or administrators. Chatbots use it to run potentially dangerous operations
@@ -135,8 +134,12 @@ the next one can still stop the attack. BoxMyBot therefore follows these princip
 - **Grant only the necessary permissions.** The app doesn't need administrator
   rights. You can revoke the agent's access to a project at any time, and it
   expires on its own after 7 days without use.
-- **Keep passwords out of the way.** They are in the system keychain, not in files
-  on disk.
+- **Keep passwords out of the way.** They are in the system keychain; on a Mac,
+  in a file encrypted with a key from the Keychain. They never touch the disk in
+  readable form.
+- **Know what happened.** The app records what the agent did and what it
+  blocked. The records stay on your computer and contain neither passwords nor
+  file contents.
 
 <a id="architecture-windows"></a>
 
@@ -286,7 +289,7 @@ The whole app is written with AI. People decide what it should do and check the 
 ### Build
 
 ```sh
-make linux     # dist/boxmybot-<version>-x86_64-linux.tar.gz
+make linux     # dist/boxmybot-<version>-x86_64-linux.tar.xz
 make windows   # dist/boxmybot-<version>-x86_64-windows.zip
                # and the …-windows-setup.exe installer
 ```

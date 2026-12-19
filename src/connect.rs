@@ -168,7 +168,9 @@ impl<W: Write> Relay<W> {
             Event::Refused(reason) => {
                 for line in std::mem::take(&mut self.waiting) {
                     let message: Value = serde_json::from_str(&line)?;
-                    self.fail(&message["id"], &reason)?;
+                    if let Some(id) = message.get("id") {
+                        self.fail(id, &reason)?;
+                    }
                 }
                 return Ok(Some(Err(reason)));
             }
@@ -183,6 +185,25 @@ impl<W: Write> Relay<W> {
             return self.write(&json!({"jsonrpc": "2.0", "id": null, "error": error}).to_string());
         };
         let id = message.get("id");
+        // While the opening request waits for the core, whatever the agent
+        // sends after it waits too and reaches the core in the same order.
+        if self.core.is_none() && !self.waiting.is_empty() {
+            match method(&message) {
+                Some("ping") | None => {}
+                Some("notifications/cancelled") if id.is_none() => {
+                    let cancelled = &message["params"]["requestId"];
+                    self.waiting.retain(|waiting| {
+                        serde_json::from_str::<Value>(waiting)
+                            .map_or(true, |waiting| waiting["id"] != *cancelled)
+                    });
+                    return Ok(());
+                }
+                Some(_) => {
+                    self.waiting.push(line);
+                    return Ok(());
+                }
+            }
+        }
         match (method(&message), id) {
             (Some(_), Some(id)) => {
                 if self.core.is_some() {
@@ -574,6 +595,40 @@ mod tests {
         agent.initialize();
         agent.close().unwrap();
         core.join().unwrap().stop();
+    }
+
+    #[test]
+    fn requests_after_the_opening_one_wait_for_the_app() {
+        let dir = TempDir::new();
+        let mut agent = Agent::start(&dir.0, Mode::Reconnect);
+        agent.send(
+            json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "test", "version": "1"},
+            }}),
+        );
+        agent.send(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+        agent.send(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}));
+        agent.send(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}));
+        agent.send(
+            json!({"jsonrpc": "2.0", "method": "notifications/cancelled",
+            "params": {"requestId": 2}}),
+        );
+        std::thread::sleep(Duration::from_millis(200));
+        let core = Core::start(&dir.0);
+        assert_eq!(
+            agent.read()["result"]["serverInfo"]["name"],
+            crate::APP_NAME
+        );
+        let tools = agent.read();
+        assert_eq!(tools["id"], 1);
+        assert!(tools["result"]["tools"].is_array(), "{tools}");
+        // The cancelled request never reached the app: the next answer is 3.
+        agent.send(json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list"}));
+        assert_eq!(agent.read()["id"], 3);
+        agent.close().unwrap();
+        core.stop();
     }
 
     #[test]

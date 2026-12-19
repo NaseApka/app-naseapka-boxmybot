@@ -1,10 +1,16 @@
 #!/bin/sh
-# build.sh <work dir> <output dir>: builds the Linux image of the virtual
-# machine from the Alpine packages locked in package/image-alpine.lock. Runs without root on Linux x86_64; downloads
+# build.sh <work dir> <output dir> [aarch64]: builds the Linux image of the
+# virtual machine from the Alpine packages locked in package/image-alpine.lock,
+# for a Mac (aarch64) in package/image-alpine-aarch64.lock. Runs without root on Linux x86_64; downloads
 # only from dl-cdn.alpinelinux.org.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-work=$1 out=$2
+work=$1 out=$2 arch=${3:-x86_64}
+case $arch in
+    x86_64) lock=image-alpine.lock ;;
+    aarch64) lock=image-alpine-aarch64.lock ;;
+    *) echo "unsupported processor: $arch" >&2; exit 1 ;;
+esac
 branch=v3.25
 mirror=https://dl-cdn.alpinelinux.org/alpine/$branch
 minirootfs=alpine-minirootfs-3.25.0-x86_64.tar.gz
@@ -22,11 +28,12 @@ tar xzf $minirootfs -C base ./etc/apk/keys ./sbin/apk ./lib ./usr/lib
 printf '%s\n' $mirror/main $mirror/community > repositories
 repositories=$work/repositories
 
-install() { # <root> <packages...>
+install() { # <root> <packages...>; ARCH and KEYS for another processor
     root=$1; shift
-    mkdir -p "$root/etc/apk" && cp -r base/etc/apk/keys "$root/etc/apk/"
-    base/lib/ld-musl-x86_64.so.1 --library-path base/lib:base/usr/lib base/sbin/apk --root "$root" --usermode --initdb --arch x86_64 \
-        --keys-dir "$work/base/etc/apk/keys" --repositories-file "$repositories" \
+    keys=${KEYS:-$work/base/etc/apk/keys}
+    mkdir -p "$root/etc/apk/keys" && cp -r "$keys/." "$root/etc/apk/keys/"
+    base/lib/ld-musl-x86_64.so.1 --library-path base/lib:base/usr/lib base/sbin/apk --root "$root" --usermode --initdb --arch "${ARCH:-x86_64}" \
+        --keys-dir "$keys" --repositories-file "$repositories" \
         --no-scripts --no-chown --no-progress --quiet add "$@"
 }
 # Tools of Alpine run on any Linux through its own loader.
@@ -34,12 +41,18 @@ tool() {
     name=$1; shift
     tools/lib/ld-musl-x86_64.so.1 --library-path tools/lib:tools/usr/lib "tools/$name" "$@"
 }
-install tools squashfs-tools busybox kmod qemu-img 7zip zstd
+install tools squashfs-tools busybox kmod qemu-img 7zip zstd alpine-keys
 # The image only from locked packages (spec features/app/distribution.md
 # §Obnova zámků balíčků); apk checks their signatures and that none is missing.
-python3 -I "$here/alpine.py" fetch "$work/apk" "$here/../image-alpine.lock" locked
+python3 -I "$here/alpine.py" fetch "$work/apk" "$here/../$lock" locked
 repositories=/dev/null
-install rootfs locked/*.apk
+if [ "$arch" = x86_64 ]; then
+    install rootfs locked/*.apk
+else
+    # Keys of aarch64 from alpine-keys, which apk checked with the keys of
+    # the verified minirootfs.
+    ARCH=$arch KEYS=$work/tools/usr/share/apk/keys/$arch install rootfs locked/*.apk
+fi
 # Installed from files they would be tied to exactly these builds.
 grep -v '^#' "$here/packages" | sort > rootfs/etc/apk/world
 cp repositories rootfs/etc/apk/repositories
@@ -57,6 +70,10 @@ grep -q '^sshd:' rootfs/etc/passwd || {
 }
 grep -q '^root:\*' rootfs/etc/shadow || sed -i 's/^root:[^:]*/root:*/' rootfs/etc/shadow
 cp -r "$here/rootfs/." rootfs/
+# No documentation, manual pages or package cache in the image (spec
+# features/app/distribution.md §Velikost balíčků); the apk database stays.
+rm -rf rootfs/usr/share/doc rootfs/usr/share/man rootfs/usr/share/info \
+    rootfs/usr/share/gtk-doc rootfs/var/cache/apk/*
 chmod 755 rootfs/usr/lib/boxmybot/*
 chmod 4755 rootfs/usr/bin/fusermount3
 
@@ -67,7 +84,7 @@ modules=rootfs/lib/modules/$version
 mkdir -p initramfs/bin initramfs/lib initramfs/proc initramfs/sys initramfs/dev initramfs/modules
 cp rootfs/bin/busybox initramfs/bin/
 ln -s busybox initramfs/bin/sh
-cp rootfs/lib/ld-musl-x86_64.so.1 initramfs/lib/
+cp rootfs/lib/ld-musl-$arch.so.1 initramfs/lib/
 cp "$here/initramfs-init" initramfs/init && chmod 755 initramfs/init
 # Modules in an order in which each finds its dependencies loaded.
 add_module() {
@@ -82,16 +99,30 @@ add_module() {
         echo "$name" >> initramfs/modules/order
     done
 }
-for module in virtio_blk squashfs overlay qemu_fw_cfg fuse; do add_module $module; done
+# A Mac has no fw_cfg but a source of randomness (spec macos.md).
+case $arch in
+    x86_64) modules_wanted="virtio_blk squashfs overlay qemu_fw_cfg fuse" ;;
+    aarch64) modules_wanted="virtio_blk squashfs overlay virtio-rng fuse" ;;
+esac
+for module in $modules_wanted; do add_module $module; done
 (cd initramfs && find . | sort | ../tools/lib/ld-musl-x86_64.so.1 --library-path ../tools/lib \
     ../tools/bin/busybox cpio -o -H newc -R 0:0 2>/dev/null) | gzip -9 > "$out/initramfs"
-cp rootfs/boot/vmlinuz-virt "$out/kernel"
+if [ "$arch" = x86_64 ]; then
+    cp rootfs/boot/vmlinuz-virt "$out/kernel"
+else
+    # Virtualization.framework starts only an uncompressed arm64 Image; the
+    # package has it inside an EFI zboot file.
+    python3 -I "$here/zboot.py" rootfs/boot/vmlinuz-virt "$out/kernel"
+fi
 rm -rf rootfs/boot
 rm -f "$out/linux.img"
-tool usr/bin/mksquashfs rootfs "$out/linux.img" -all-root -comp zstd -noappend -quiet -no-progress
-tool usr/bin/qemu-img create -q -f qcow2 "$out/empty-data.qcow2" 32G
-# Swap, new at every start and encrypted by Linux (sandbox/R12).
-tool usr/bin/qemu-img create -q -f qcow2 "$out/empty-swap.qcow2" 2G
+tool usr/bin/mksquashfs rootfs "$out/linux.img" -all-root -comp zstd -Xcompression-level 19 -noappend -quiet -no-progress
+# On a Mac the core makes sparse raw disks itself (spec macos.md).
+if [ "$arch" = x86_64 ]; then
+    tool usr/bin/qemu-img create -q -f qcow2 "$out/empty-data.qcow2" 32G
+    # Swap, new at every start and encrypted by Linux (sandbox/R12).
+    tool usr/bin/qemu-img create -q -f qcow2 "$out/empty-swap.qcow2" 2G
+fi
 # Tools for the agent with versions of this image (mcp/R16).
 db=$(cd rootfs && find lib/apk usr/lib/apk -name installed 2>/dev/null | head -1)
 grep -v '^#' "$here/tools" | while read -r command package; do

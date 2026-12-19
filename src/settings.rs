@@ -134,7 +134,7 @@ impl Default for Settings {
     }
 }
 
-fn file_path() -> Result<PathBuf, String> {
+pub fn file_path() -> Result<PathBuf, String> {
     paths::dir(Kind::Config)
         .map(|dir| dir.join(FILE))
         .map_err(|e| e.to_string())

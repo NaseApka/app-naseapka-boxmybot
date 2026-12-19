@@ -453,6 +453,15 @@ async fn projects_reach_only_allowed_addresses() {
         user: "web".to_owned(),
         folder: folder.clone(),
     };
+    // macos.md criterion 2: no interface but loopback and the route of the
+    // gate, and no file of the computer outside the project.
+    let (out, err, _, _) = run(&call, &web, "ls /sys/class/net | xargs", 60).await;
+    assert_eq!(out.trim(), "gate0 lo", "{err}");
+    let outside = dir.path().join("outside.txt");
+    std::fs::write(&outside, "outside").unwrap();
+    let probe = format!("test -e '{}' || echo absent", outside.display());
+    let (out, _, _, _) = run(&call, &web, &probe, 60).await;
+    assert_eq!(out.trim(), "absent");
     let started = Instant::now();
     // 11: the default list, without any setting (`network/R17`).
     let (out, err, code, _) = run(
@@ -679,7 +688,12 @@ async fn image_tools_swap_clock_and_memory() {
     assert_eq!(code, Some(0), "{err}");
     assert!(out.starts_with("PNG JPEG WEBP "), "{out}");
     assert!(out.contains("HEIC"), "photos of a phone can be read: {out}");
-    assert!(dir.path().join("data/swap.qcow2").exists());
+    assert!(
+        dir.path()
+            .join("data")
+            .join(boxmybot::vm_process::SWAP)
+            .exists()
+    );
     let (out, _, _, _) = run(&call, &project, "cat /proc/swaps", 30).await;
     assert!(out.contains("/dev/dm-"), "encrypted swap: {out}");
     let (out, _, _, _) = run(&call, &project, "date +%s", 30).await;
@@ -709,7 +723,13 @@ async fn image_tools_swap_clock_and_memory() {
     assert!(done.out_of_memory, "{done:?}");
     drop(call);
     linux.stop(Duration::from_secs(20)).await;
-    assert!(!dir.path().join("data/swap.qcow2").exists(), "swap goes");
+    assert!(
+        !dir.path()
+            .join("data")
+            .join(boxmybot::vm_process::SWAP)
+            .exists(),
+        "swap goes"
+    );
 }
 
 /// The built-in browser sees a server of the project in Linux and nothing
@@ -805,11 +825,24 @@ async fn diagnostics_leave_no_project_and_no_home() {
     real.clean_up().await;
     assert!(!real.folder.exists());
     // Windows does not delete a folder the core still holds open.
+    #[cfg(not(target_os = "macos"))]
     let held = || {
         std::fs::read_dir("/proc/self/fd")
             .unwrap()
             .filter_map(|fd| std::fs::read_link(fd.ok()?.path()).ok())
             .filter(|target| target.to_string_lossy().contains("diagnostics-project"))
+            .count()
+    };
+    // macOS has no /proc: lsof lists the open files of the process.
+    #[cfg(target_os = "macos")]
+    let held = || {
+        let out = std::process::Command::new("lsof")
+            .args(["-Fn", "-p", &std::process::id().to_string()])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter(|line| line.contains("diagnostics-project"))
             .count()
     };
     let started = Instant::now();

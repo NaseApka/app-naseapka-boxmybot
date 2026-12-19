@@ -50,7 +50,7 @@ Pokrývá: mcp/R6, ui/R6
 Očekávám: okno i systémové upozornění říkají, že agent žádá o založení projektu.
 
 ## Dva příkazy naráz při startu Linuxu
-Pokrývá: mcp/R9, sandbox/R9
+Pokrývá: mcp/R9, sandbox/R9, changelog „Spolehlivý první příkaz v novém projektu“
 1. Linux je vypnutý. Agent ve dvou konverzacích pošle naráz první příkaz do nového projektu.
 
-Očekávám: oba příkazy počkají na start Linuxu a projdou.
+Očekávám: oba příkazy počkají na start Linuxu a projdou; žádný neskončí chybou. Totéž do už běžícího Linuxu do nového projektu.

@@ -83,8 +83,8 @@ class InstallScriptTest(unittest.TestCase):
         package.mkdir(parents=True)
         (package / "app").write_text(app_text)
         (package / "app").chmod(0o755)
-        archive = dist / "app-1.3.0-x86_64-linux.tar.gz"
-        with tarfile.open(archive, "w:gz") as tar:
+        archive = dist / "app-1.3.0-x86_64-linux.tar.xz"
+        with tarfile.open(archive, "w:xz") as tar:
             tar.add(package, arcname=package.name)
         shutil.rmtree(package)
         release.sign(dist, PRIVATE, [FIXTURES / "test-key.pem"], "app", "1.3.0", "2026-12-12", flat=flat)
@@ -163,7 +163,7 @@ class InstallScriptTest(unittest.TestCase):
 
     def test_changed_package_is_refused_and_installed_version_stays(self):
         self.assertEqual(self.install().returncode, 0)
-        archive = self.site / "1.3.0" / "app-1.3.0-x86_64-linux.tar.gz"
+        archive = self.site / "1.3.0" / "app-1.3.0-x86_64-linux.tar.xz"
         data = archive.read_bytes()
         archive.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
         result = self.install()

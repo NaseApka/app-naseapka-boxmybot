@@ -666,10 +666,10 @@ mod tests {
     fn installed_file_hash_is_found_by_the_package_of_this_platform() {
         let json = br#"{"app":"app","version":"1.0.0","date":"d",
             "packages":[{"os":"windows","arch":"x86_64","kind":"installer","name":"app-setup.exe","path":"app-setup.exe","size":1,"sha256":"00"},
-                        {"os":"linux","arch":"x86_64","kind":"archive","name":"app.tar.gz","path":"app.tar.gz","size":1,"sha256":"00"}],
+                        {"os":"linux","arch":"x86_64","kind":"archive","name":"app.tar.xz","path":"app.tar.xz","size":1,"sha256":"00"}],
             "files":[],
             "installed_files":[{"package":"app-setup.exe","path":"vm/kernel","sha256":"aa"},
-                               {"package":"app.tar.gz","path":"vm/kernel","sha256":"bb"}]}"#;
+                               {"package":"app.tar.xz","path":"vm/kernel","sha256":"bb"}]}"#;
         let info: ReleaseInfo = serde_json::from_slice(json).unwrap();
         assert_eq!(
             info.installed_sha(("windows", "installer"), "x86_64", "vm/kernel"),
@@ -706,7 +706,7 @@ mod tests {
                     "linux",
                     "x86_64",
                     "archive",
-                    "app-1.3.0-x86_64-linux.tar.gz",
+                    "app-1.3.0-x86_64-linux.tar.xz",
                 ),
                 package(
                     "windows",
@@ -741,7 +741,7 @@ mod tests {
         let release = info(
             "app",
             "1.3.0",
-            vec![package("linux", "x86_64", "archive", "a.tar.gz")],
+            vec![package("linux", "x86_64", "archive", "a.tar.xz")],
         );
         assert_eq!(windows(&release, "1.0.0").unwrap().unwrap().package, None);
     }

@@ -1,10 +1,27 @@
-# TODO – UX test (stav 17. 12. 2026)
+# TODO – UX test (stav 18. 12. 2026)
 
 Poslední testované sestavení: BoxMyBot 0.1.0 ze 17. 12.: Linux 12:27 UTC (1366×768 a 1920×1080, i tmavý režim), Windows setup.exe 12:41 UTC (900×670, 1366×768, 1920×1080). Průchod změn a ověření U-38 až U-46, ne celý průchod; ne každý krok v obou velikostech. Sestavení Linux 15:41 UTC a Windows setup.exe 15:55 UTC: jen nepovedená instalace (instalace-a-start S7); U-47 až U-57 v něm znovu neprověřené.
 
+## Stav (19. 12. 2026, 08:40)
+- Mac dmg 07:18 UTC (f9de4f44…) prošlý: šablony (4 neplatné zipy, licence, přidání 1.0.0), projekt ze šablony od agenta (žádost se šablonou, Nastavení ze šablony, soubory), Zastavit práci / Pokračovat, kontrola 9/9 včetně agenta, odinstalace s potvrzením a znovu instalace. U-65 až U-69 ověřené na Macu, žádný nový nález. Na Macu nainstalovaný dmg 07:18 (projekty mactest, macweb, uxmac50, agmac1, šablona 1.0.0).
+- Mac: aktualizace na 1.1.0 (U-70 opraveno a ověřeno v dmg 07:47) a odebrání šablony prošly, agmac1 zůstal. Okno 1366×768 a zkratky s cmd se na pokyn člověka (19. 12.) netestují.
+- Linux tar.xz 07:19: U-69 neověřen.
+- Build 21:37–21:52 UTC: U-58, U-59 (Windows) a U-65 (Mac) ověřené. Šablony (sablony S3–S5) prošlé ve Windows, U-66 až U-68 ověřené v buildu 23:18 (Windows). U-48 až U-51 ověřené na Linuxu, Windows i Macu (U-58, U-59 se týkají jen instalátoru Windows). Mac: čistý start dmg 21:40 a kontrola 8/9 (agent nepřipojen). Zbývá: U-65 na Linuxu a instalace příkazem až po release; GitHub a vzdálený server až s účtem a serverem; čisté Ubuntu až s virtuálem (požadavek na platformu 509f7a2bdc4f).
+- Windows virtuál: BoxMyBot 21:52 s projekty uxwin50, websablona, agentsablona; zipy šablon v Dokumentech.
+- Linux 18:56 UTC: U-48, U-49, U-51 ověřené; U-50 ověřený i ve Windows (setup.exe 19:11 UTC, nainstalovaný ve virtuálu s projektem uxwin50). Changelog ab46b8c6: oprava U-65 – ověřit v dalším dmg (odinstalace na Macu i Linuxu).
+- dmg 19:14 UTC (cb8fe575): U-62, U-63, U-64 ověřené. U-65 čeká na šablonu. Na Macu je nainstalovaný tento dmg (bez dat implementátora; jeho 0.1.1 je v ~/cml/boxmybot/impl-0.1.1-backup.app).
+- Pokyn člověka: dnes jen macOS; nálezy poslat implementátorovi jednou zprávou.
+- macOS (dmg 17:10 UTC, macOS 27.2.1): prošlé Nastavení, světlý a tmavý vzhled, náhled záznamů (U-61 ověřen), uložení záznamů (zrušené), návod Claude i Codex, Zastavit práci a Pokračovat, celá kontrola (9/9), O aplikaci, celá obrazovka, Ukončit z horní lišty (do 2 s, nic nezůstalo), spuštění z dmg (hláška). Nálezy U-62, U-63 a U-64 jsou odeslané. Úvodní obrazovka ověřena v izolovaném domově (~/cml/boxmybot/uxhome, smazán): obě volby, text pro AI s „macOS 27.2.1“, výběr složky, návod. S souhlasem člověka (18. 12.) ověřena i odinstalace z Nastavení (vše smazáno, projekty zůstaly; U-65 chybí potvrzení) a čistá instalace z dmg do ~/Applications. Implementátorova appka 0.1.1 je zálohovaná v ~/cml/boxmybot/impl-0.1.1-backup.app; data a propojení s Claude/Codexem jsou smazané. Ověřena i žádost agenta o projekt (pending, okno, Povolit) náhradním agentem. Changelog fefcbbdf slibuje opravu názvu (U-62), ověřit v dalším dmg.
+- Na Macu neověřené: instalace příkazem na čistém Macu (instalační skript ve vydání není), příkaz agenta v Linuxu, okno 1366×768 (vm_window potřebuje System Events, appka nepodporuje skriptování oken, ve virtuálu chybí nástroj na tažení), klávesové zkratky s cmd (nástroj je neposílá ani Kalkulačce).
+- Mac je vrácený do stavu před testem: běží implementátorova instance z `~/Applications/boxmybot.app`.
+
+## Changelog 18. 12. (generace 272189c6, a4271975)
+- Scénáře upravené: zastavit-praci S4, odinstalace S1, zadosti-agenta „Dva příkazy naráz“, instalace-a-start S8.
+- Changelog 1c5a379f: instalace-a-start S7 krok 6 (znovuspuštění dosavadní verze po zrušené či nepovedené instalaci ve Windows, U-59). Projít je v příštím sestavení. Balíčky v `builds` jsou zatím ze 17. 12. a změny ještě neobsahují.
+
 ## Čeká na ostatní
-- V panelu čeká na člověka schválení nálezů U-47 až U-57 a v druhé otázce U-58 a U-59. Schválené poslat `rust-desktop-implementer` a označit `odeslaný`.
-- U-38 až U-46 jsou ověřené; až to člověk potvrdí, smazat je z `findings.md`.
+- Linux 17. 12. 22:06 UTC: tar.gz je neúplný (U-60, odeslaný implementátorovi), proto neotestovaný. Binárka v adresáři vedle už má texty oprav U-51 a U-55, Windows setup.exe z 20:29 UTC je nemá. Ověření U-47 až U-59 začít, až přijdou úplné balíčky.
+- U-47 až U-59 odeslané implementátorovi 17. 12.; v dalším sestavení je ověřit (U-58 a U-59: instalace-a-start S7).
 
 ## Virtuál
 - Vedle BoxMyBot je nainstalovaná a běží i stará MCP Buddy, připojuje se k ní skutečný Claude. Povolení `web2` v ní zbyla po testu.
@@ -26,7 +43,7 @@ Poslední testované sestavení: BoxMyBot 0.1.0 ze 17. 12.: Linux 12:27 UTC (136
 
 ## Blokované
 - GitHub S2–S5: chybí testovací účet a projekt. Šablony: chybí testovací zip. Vzdálený server: chybí testovací server.
-- macOS: virtuál není nastavený.
+- macOS: virtuál běží (18. 12.), ale v `builds` chybí dmg; implementátor požádán o sestavení.
 
 ## Pozor
 - vm_run bez desktop=true běží jako SYSTEM: instalátor spouštět vždy s desktop=true. Dlouhé čekání v jednom vm_run zablokuje virtuál.

@@ -161,6 +161,9 @@ pub struct Report {
     pub finished: Option<bool>,
     /// Text for AI, when something failed.
     pub ai_text: Option<String>,
+    /// Not run, the user stopped all work (§Zastavená práce).
+    #[serde(default)]
+    pub work_stopped: bool,
 }
 
 impl Report {

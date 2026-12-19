@@ -61,7 +61,7 @@ jobs:
           name: packages-linux-windows
           path: |
             dist/*.zip
-            dist/*.tar.gz
+            dist/*.tar.xz
             dist/*-setup.exe
             dist/release-files/
           if-no-files-found: error
@@ -130,6 +130,11 @@ jobs:
           path: dist/
           merge-multiple: true
 
+      # Growth over 10 % against the last release needs a record in
+      # package/size-approvals.yaml (spec distribution.md §Velikost balíčků).
+      - name: Velikost balíčků
+        run: python3 scripts/check_package_size.py check dist
+
       # Fails without the files in required_files of Cargo.toml.
       - name: Podpis popisu vydání
         env:
@@ -138,6 +143,7 @@ jobs:
           python3 scripts/release.py sign dist
           python3 scripts/release.py verify dist
           python3 scripts/release.py notes dist
+          python3 scripts/check_package_size.py notes dist
 
       - name: Instalační skripty
         run: python3 scripts/release.py scripts dist/install
@@ -149,7 +155,7 @@ jobs:
         with:
           subject-path: |
             dist/*.zip
-            dist/*.tar.gz
+            dist/*.tar.xz
             dist/*-setup.exe
             dist/*.dmg
             dist/release-files/*
@@ -168,7 +174,7 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" --verify-tag --draft \
             --title "${GITHUB_REF_NAME}" --generate-notes --notes-file dist/release-notes.md
           gh release upload "${GITHUB_REF_NAME}" \
-            dist/*.zip dist/*.tar.gz $(ls dist/*-setup.exe dist/*.dmg 2>/dev/null) \
+            dist/*.zip dist/*.tar.xz $(ls dist/*-setup.exe dist/*.dmg 2>/dev/null) \
             $(ls dist/release-files/* 2>/dev/null) dist/install/install.sh dist/install/install.ps1
           gh release upload "${GITHUB_REF_NAME}" dist/release.json dist/release.json.sig
           publish=$(python3 scripts/release.py publish)

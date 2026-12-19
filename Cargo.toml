@@ -1,6 +1,6 @@
 [package]
 name = "boxmybot"
-version = "0.1.0"
+version = "0.0.1"
 edition = "2024"
 rust-version = "1.100"
 description = "boxmybot — desktop app by NašeApka"
@@ -31,6 +31,9 @@ required_files = "sources-alpine-{version}.tar sources-msys2-{version}.tar sourc
 # Install scripts and the Windows installer (SPEC.md §Instalační skripty).
 # Requirements on the computer; empty = not checked, an unmet one asks.
 [package.metadata.install]
+# Where the user sends the step and code of a failed installation
+# (spec features/app/distribution.md); empty = the installer shows them without it.
+support_contact = "podpora@naseapka.cz"
 min_memory_mb = "7000"
 min_cpus = "4"
 # Windows build number, e.g. "22000" for Windows 11.
@@ -136,6 +139,8 @@ keyring-core = "1"
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 
 [dev-dependencies]
+# src/vault_file.rs is tested on every system (spec macos.md §Tajemství).
+chacha20poly1305 = "0.10"
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
@@ -162,6 +167,8 @@ eframe = { version = "0.32", default-features = false, features = ["accesskit", 
 wgpu = { version = "25", default-features = false, features = ["dx12", "wgsl"] }
 # The core process on Windows (SPEC.md §Běh na pozadí s ikonou).
 tauri-winrt-notification = { version = "0.8", optional = true }
+# The message loop of the core; the same version eframe uses.
+winit = { version = "0.30", optional = true, default-features = false }
 winreg = { version = "0.56", optional = true }
 widestring = { version = "1", optional = true }
 # Credential Manager (spec/entities.md).
@@ -179,17 +186,30 @@ windows = { version = "0.62", optional = true, features = [
 ] }
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
-# The icon and the message loop of the core; winit is the same version eframe
-# uses (SPEC.md §Běh na pozadí s ikonou).
+# The icon of the core (SPEC.md §Běh na pozadí s ikonou).
 tray-icon = { version = "0.28", optional = true }
-winit = { version = "0.30", optional = true, default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# The menu of the window (main.rs window_menu); the same version tray-icon uses.
+muda = { version = "0.22", default-features = false }
+# The message loop of the core and the menu of the window; the same version
+# eframe uses.
+winit = { version = "0.30", default-features = false }
+# The Keychain (spec macos.md §Náhrady, src/vault.rs).
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
+# The secrets in one encrypted file, one key in the Keychain (spec macos.md §Tajemství).
+chacha20poly1305 = "0.10"
+tempfile = "3"
+# The limit of open files: 256 by default, Linux takes 64 for its ports.
+nix = { version = "0.30", optional = true, default-features = false, features = ["resource", "socket"] }
 # Opening the running app again and notifications (src/macos.rs).
 block2 = { version = "0.6", optional = true }
 objc2 = { version = "0.6", optional = true }
 objc2-foundation = { version = "0.3", optional = true, default-features = false, features = [
     "std",
+    "NSArray",
+    "NSFileHandle",
+    "NSURL",
     "NSAppleEventDescriptor",
     "NSAppleEventManager",
     "NSBundle",
@@ -208,12 +228,52 @@ objc2-user-notifications = { version = "0.3", optional = true, default-features 
     "UNNotificationTrigger",
     "UNUserNotificationCenter",
 ] }
+# Linux in a virtual machine of the system (spec macos.md §Virtuální počítač).
+objc2-virtualization = { version = "0.3", optional = true, default-features = false, features = [
+    "std",
+    "block2",
+    "dispatch2",
+    "VZBootLoader",
+    "VZConsoleDeviceConfiguration",
+    "VZConsolePortConfiguration",
+    "VZDiskImageStorageDeviceAttachment",
+    "VZEntropyDeviceConfiguration",
+    "VZError",
+    "VZFileHandleSerialPortAttachment",
+    "VZLinuxBootLoader",
+    "VZPlatformConfiguration",
+    "VZGenericPlatformConfiguration",
+    "VZSerialPortAttachment",
+    "VZStorageDeviceAttachment",
+    "VZStorageDeviceConfiguration",
+    "VZVirtioBlockDeviceConfiguration",
+    "VZVirtioConsoleDeviceConfiguration",
+    "VZVirtioConsolePortConfiguration",
+    "VZVirtioConsolePortConfigurationArray",
+    "VZVirtioEntropyDeviceConfiguration",
+    "VZVirtualMachine",
+    "VZVirtualMachineConfiguration",
+    "VZVirtioNetworkDeviceConfiguration",
+    "VZVirtioSocketDeviceConfiguration",
+    "VZVirtioFileSystemDeviceConfiguration",
+    "VZDirectorySharingDeviceConfiguration",
+    "VZNetworkDeviceConfiguration",
+    "VZSocketDeviceConfiguration",
+    "VZSerialPortConfiguration",
+    "VZAudioDeviceConfiguration",
+    "VZGraphicsDeviceConfiguration",
+    "VZKeyboardConfiguration",
+    "VZPointingDeviceConfiguration",
+    "VZUSBControllerConfiguration",
+    "VZMemoryBalloonDeviceConfiguration",
+] }
+dispatch2 = { version = "0.3", optional = true }
 
 [features]
 # An app turns capabilities on here, e.g. default = ["auto-update", "tray"].
 default = ["mcp", "auto-update"]
 # Linux in the virtual machine (spec features/sandbox/linux.md).
-vm = ["dep:jiff", "dep:landlock", "dep:nix", "dep:notify", "dep:rand", "dep:rappct", "dep:russh", "dep:russh-sftp", "dep:seccompiler", "dep:tokio", "dep:windows"]
+vm = ["dep:jiff", "dep:landlock", "dep:nix", "dep:notify", "dep:rand", "dep:rappct", "dep:russh", "dep:russh-sftp", "dep:seccompiler", "dep:tokio", "dep:windows", "dep:objc2", "dep:block2", "dep:objc2-virtualization", "dep:dispatch2", "dep:objc2-foundation"]
 mcp = ["tray", "vm", "auto-update", "dep:base64", "dep:age", "dep:scrypt", "dep:bech32", "dep:qrcode", "dep:rqrr", "dep:image", "dep:flate2", "dep:rmcp", "dep:tokio", "dep:suppaftp", "dep:rustls", "dep:rustls-platform-verifier", "dep:zip", "dep:toml_edit", "dep:trash"]
 auto-update = ["dep:ureq", "dep:serde_json", "dep:ring"]
 tray = [
@@ -241,6 +301,7 @@ all = { level = "warn", priority = -1 }
 undocumented_unsafe_blocks = "deny"
 
 [profile.release]
-# The Makefile strips the packaged binaries and keeps a copy with symbols.
-strip = false
+# Packaged programs without debug symbols (template; spec distribution.md
+# §Velikost balíčků).
+strip = true
 lto = "thin"

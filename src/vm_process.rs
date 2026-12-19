@@ -28,7 +28,8 @@ const KEY_FILES: [&str; 2] = ["host_key", "client_key"];
 /// Mounts the project folder over the standard input and output of SSH.
 pub const MOUNT: &str = "exec sshfs -f :/ project -o passive,idmap=none,default_permissions,uid=$(id -u),gid=$(id -g),dcache_timeout=1,attr_timeout=1,entry_timeout=1,negative_timeout=0,max_conns=1";
 
-/// Files of the emulator in the installation.
+/// Files of the emulator in the installation; a Mac has no QEMU.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 struct Files {
     emulator: PathBuf,
     firmware: PathBuf,
@@ -61,7 +62,38 @@ impl Files {
 
 /// The swap disk in the data of Linux; deleted after Linux ends and at
 /// the start of the core (`sandbox/R12`).
+#[cfg(not(target_os = "macos"))]
 pub const SWAP: &str = "swap.qcow2";
+/// On a Mac the disks are sparse raw files (spec macos.md).
+#[cfg(target_os = "macos")]
+pub const SWAP: &str = "swap.img";
+
+/// The disk of the homes of projects.
+#[cfg(not(target_os = "macos"))]
+pub const DATA_DISK: &str = "data.qcow2";
+#[cfg(target_os = "macos")]
+pub const DATA_DISK: &str = "data.img";
+
+/// Sizes of the sparse disks of a Mac, the same as the empty qcow2 files.
+#[cfg(target_os = "macos")]
+const DATA_SIZE: u64 = 32 << 30;
+#[cfg(target_os = "macos")]
+const SWAP_SIZE: u64 = 2 << 30;
+
+/// Space a disk file takes on the disk of the computer, not its length: a
+/// sparse file is long but small.
+pub fn disk_usage(path: &Path) -> u64 {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return 0;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        meta.blocks() * 512
+    }
+    #[cfg(not(unix))]
+    meta.len()
+}
 
 /// Deletes the swap disk; nothing when there is none.
 pub fn remove_swap(data: &Path) {
@@ -82,6 +114,7 @@ pub fn remove_swap(data: &Path) {
 /// `C:\disk` as `\\?\C:\disk`. From a path with a drive letter QEMU asks for the
 /// sector size of the whole drive, which an AppContainer may not read, and
 /// fails; without the letter it uses 512 bytes.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn without_drive(path: &str) -> String {
     if path.as_bytes().get(1) == Some(&b':') {
         format!(r"\\?\{}", path.replace('/', r"\"))
@@ -111,6 +144,7 @@ impl Default for Tuning {
 }
 
 /// Arguments of QEMU. No network card, shared folder, USB, sound or screen.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn arguments(
     files: &Files,
     data: &Path,
@@ -134,7 +168,9 @@ fn arguments(
         "none",
         "-no-reboot",
         "-M",
-        "q35,usb=off",
+        // The emulated HPET wakes the emulator a thousand times a second even
+        // when Linux does nothing; Linux keeps time by the ACPI timer.
+        "q35,usb=off,hpet=off",
         "-cpu",
         // The counter of KVM is reliable.
         if tuning.cycle_counter || kvm {
@@ -144,7 +180,10 @@ fn arguments(
         },
         "-append",
         // The check of the timer measures the speed of the host and panics.
-        "console=ttyS0 quiet panic=-1 no_timer_check",
+        // Without use Linux sleeps (spec runtime.md §Zátěž v klidu): KFENCE
+        // samples allocations for debugging of the kernel and rewrites its
+        // code ten times a second, the watchdog wakes every processor.
+        "console=ttyS0 quiet panic=-1 no_timer_check kfence.sample_interval=0 nowatchdog",
         "-device",
         "virtio-rng-pci",
         "-device",
@@ -325,15 +364,32 @@ impl Machine {
     ) -> Result<Self, String> {
         let files = Files::new(folder);
         let failed = |path: &Path, e: std::io::Error| format!("{}: {e}", path.display());
-        let disk = data.join("data.qcow2");
-        if !disk.exists() {
-            std::fs::copy(&files.empty_data, &disk).map_err(|e| failed(&files.empty_data, e))?;
-        }
+        let disk = data.join(DATA_DISK);
         // A new swap at every start (`sandbox/R12`).
         remove_swap(data);
-        if files.empty_swap.exists() {
-            std::fs::copy(&files.empty_swap, data.join(SWAP))
-                .map_err(|e| failed(&files.empty_swap, e))?;
+        #[cfg(not(target_os = "macos"))]
+        {
+            if !disk.exists() {
+                std::fs::copy(&files.empty_data, &disk)
+                    .map_err(|e| failed(&files.empty_data, e))?;
+            }
+            if files.empty_swap.exists() {
+                std::fs::copy(&files.empty_swap, data.join(SWAP))
+                    .map_err(|e| failed(&files.empty_swap, e))?;
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = &files.empty_data;
+            for (path, size, new) in [
+                (&disk, DATA_SIZE, false),
+                (&data.join(SWAP), SWAP_SIZE, true),
+            ] {
+                if new || !path.exists() {
+                    let file = std::fs::File::create(path).map_err(|e| failed(path, e))?;
+                    file.set_len(size).map_err(|e| failed(path, e))?;
+                }
+            }
         }
         for (name, text) in [
             ("host_key", keys.host_file()?),
@@ -360,6 +416,8 @@ impl Machine {
             match open_ports(&mut process, data, &id, late).await {
                 Ok(ports) => {
                     process.check_isolation()?;
+                    #[cfg(target_os = "macos")]
+                    send_keys(&ports[0], keys, limit).await?;
                     break (process, ports);
                 }
                 Err(NoPort::Stalled(number)) if attempt < ATTEMPTS && !late() => {
@@ -508,6 +566,43 @@ impl Machine {
     }
 }
 
+/// A Mac has no `fw_cfg`: Linux asks for the SSH keys on the control port
+/// and gets them as one line before `sshd` runs (spec macos.md).
+#[cfg(target_os = "macos")]
+async fn send_keys(port: &Port, keys: &Keys, limit: Option<Duration>) -> Result<(), String> {
+    use base64::Engine as _;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let b64 = |text: String| base64::engine::general_purpose::STANDARD.encode(text);
+    let line = format!(
+        "KEYS {} {}\n",
+        b64(keys.host_file()?),
+        b64(keys.client_file()?)
+    );
+    let mut port = port.clone();
+    let asked = async {
+        let mut seen = Vec::new();
+        while !seen.ends_with(b"BOXMYBOT-KEYS") {
+            seen.push(port.read_u8().await?);
+            if seen.len() > 64 {
+                seen.remove(0);
+            }
+        }
+        port.write_all(line.as_bytes()).await
+    };
+    match limit {
+        None => asked.await,
+        Some(limit) => tokio::time::timeout(limit, asked)
+            .await
+            .unwrap_or_else(|_| Err(std::io::ErrorKind::TimedOut.into())),
+    }
+    .map_err(|e| format!("keys for Linux: {e}"))
+}
+
+/// Counts ends of the output: an emulator has probably ended, so nobody has
+/// to ask about it again and again.
+pub static OUTPUT_ENDS: std::sync::LazyLock<tokio::sync::watch::Sender<u64>> =
+    std::sync::LazyLock::new(|| tokio::sync::watch::Sender::new(0));
+
 /// Collects the output of the emulator, the last part of it.
 fn collect(mut from: impl std::io::Read + Send + 'static, into: Arc<Mutex<String>>) {
     std::thread::spawn(move || {
@@ -520,6 +615,7 @@ fn collect(mut from: impl std::io::Read + Send + 'static, into: Arc<Mutex<String
                 text.drain(..half);
             }
         }
+        OUTPUT_ENDS.send_modify(|ends| *ends += 1);
     });
 }
 
@@ -527,7 +623,7 @@ fn collect(mut from: impl std::io::Read + Send + 'static, into: Arc<Mutex<String
 #[cfg(unix)]
 pub static LAUNCHER: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 mod system {
     use std::process::{Child, Command, Stdio};
 
@@ -742,6 +838,142 @@ pub fn compact(folder: &Path, data: &Path) -> Result<Option<u64>, String> {
     let after = std::fs::metadata(&new).map_err(|e| e.to_string())?.len();
     std::fs::rename(&new, &disk).map_err(|e| e.to_string())?;
     Ok(Some(size.saturating_sub(after)))
+}
+
+/// Linux in Virtualization.framework (spec macos.md §Virtuální počítač). The
+/// machine belongs to the process of the core and ends with it.
+#[cfg(target_os = "macos")]
+mod system {
+    use std::os::fd::OwnedFd;
+    use std::os::unix::net::UnixStream;
+
+    use super::*;
+    use crate::macos_vz::{Setup, Vm};
+
+    pub struct Process {
+        vm: Option<Vm>,
+        /// Our ends of the ports, taken one by one by `connect`.
+        ports: Vec<Option<UnixStream>>,
+    }
+
+    /// The same command line as on Windows, the console on the virtio port.
+    const COMMAND_LINE: &str = "console=hvc0 quiet panic=-1 kfence.sample_interval=0 nowatchdog";
+
+    const BUFFER: usize = 1 << 20;
+
+    /// macOS gives a process 256 open files; the ports of Linux take 64 of
+    /// them, Chromium and the projects more. The hard limit is the most we may
+    /// take; a refusal leaves the old limit and the start goes on.
+    fn raise_file_limit() {
+        use nix::sys::resource::{Resource, getrlimit, setrlimit};
+        if let Ok((soft, hard)) = getrlimit(Resource::RLIMIT_NOFILE) {
+            // The kernel refuses more than OPEN_MAX even with an unlimited hard limit.
+            let wanted = hard.min(10_240);
+            if soft < wanted {
+                let _ = setrlimit(Resource::RLIMIT_NOFILE, wanted, hard);
+            }
+        }
+    }
+
+    fn pair() -> Result<(UnixStream, OwnedFd), String> {
+        use nix::sys::socket::{setsockopt, sockopt};
+        let (ours, theirs) = UnixStream::pair().map_err(|e| format!("port: {e}"))?;
+        // The default 8 KiB of a socket pair is too little for SFTP.
+        for end in [&ours, &theirs] {
+            for result in [
+                setsockopt(end, sockopt::SndBuf, &BUFFER),
+                setsockopt(end, sockopt::RcvBuf, &BUFFER),
+            ] {
+                result.map_err(|e| format!("port: {e}"))?;
+            }
+        }
+        Ok((ours, theirs.into()))
+    }
+
+    pub fn start(
+        files: &Files,
+        _folder: &Path,
+        data: &Path,
+        _id: &str,
+        memory_mb: u32,
+        tuning: Tuning,
+        messages: Arc<Mutex<String>>,
+    ) -> Result<Process, String> {
+        raise_file_limit();
+        let (console_ours, console) = pair()?;
+        collect(console_ours, messages);
+        let mut ours = Vec::new();
+        let mut theirs = Vec::new();
+        for _ in 1..=LAST_PORT {
+            let (mine, other) = pair()?;
+            ours.push(Some(mine));
+            theirs.push(other);
+        }
+        let swap = data.join(SWAP);
+        let mut disks = vec![data.join(DATA_DISK)];
+        if swap.exists() {
+            disks.push(swap);
+        }
+        let vm = Vm::start(&Setup {
+            kernel: files.kernel.clone(),
+            initramfs: files.initramfs.clone(),
+            command_line: COMMAND_LINE.into(),
+            image: files.image.clone(),
+            disks,
+            memory_mb,
+            processors: tuning.processors,
+            console,
+            ports: theirs,
+        })?;
+        Ok(Process {
+            vm: Some(vm),
+            ports: ours,
+        })
+    }
+
+    impl Process {
+        pub async fn connect(&mut self, _: &Path, _: &str, port: u8) -> std::io::Result<RawPort> {
+            let slot = self.ports.get_mut(usize::from(port) - 1);
+            let stream = slot
+                .and_then(Option::take)
+                .ok_or(std::io::ErrorKind::NotFound)?;
+            stream.set_nonblocking(true)?;
+            RawPort::from_std(stream)
+        }
+
+        /// The configuration was checked before the start (`macos_vz::check`).
+        pub fn check_isolation(&self) -> Result<(), String> {
+            Ok(())
+        }
+
+        pub fn diagnose(&self, _: &Files, _: &Path) -> String {
+            String::new()
+        }
+
+        pub fn ended(&mut self) -> bool {
+            self.vm.as_ref().is_none_or(Vm::ended)
+        }
+
+        pub fn kill(&mut self) {
+            if let Some(vm) = self.vm.take() {
+                vm.kill();
+            }
+        }
+
+        /// The system runs the machine in a process of its own.
+        pub fn memory(&self) -> String {
+            "unknown".into()
+        }
+
+        pub fn run_isolated(&self, _: &Path, _: &str) -> Option<Result<u32, String>> {
+            None
+        }
+    }
+
+    /// No qemu-img on a Mac; `compact` stops before it for lack of the tool.
+    pub fn qemu_img(tool: &Path, _: &Path, _: &Path, _: &[&str]) -> Result<String, String> {
+        Err(format!("{}: not on a Mac", tool.display()))
+    }
 }
 
 #[cfg(windows)]

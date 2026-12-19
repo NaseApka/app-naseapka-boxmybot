@@ -15,8 +15,24 @@ hostname boxmybot
 for m in ext4 dm-crypt; do modprobe "$m" || echo "BOXMYBOT-FAIL module $m"; done
 
 fw=/sys/firmware/qemu_fw_cfg/by_name/opt/boxmybot
-(umask 077; cat $fw/host_key/raw > /run/boxmybot/host_key)
-cat $fw/client_key/raw > /run/boxmybot/client_key || { echo "BOXMYBOT-FAIL keys"; poweroff -f; }
+if [ -d $fw ]; then
+    (umask 077; cat $fw/host_key/raw > /run/boxmybot/host_key)
+    cat $fw/client_key/raw > /run/boxmybot/client_key || { echo "BOXMYBOT-FAIL keys"; poweroff -f; }
+else
+    # A Mac has no fw_cfg: the core sends the keys as the first message of
+    # the control port, before sshd runs (spec macos.md §Virtuální počítač).
+    # Neither the command line nor a disk ever holds them.
+    control=/dev/vport$(echo /sys/class/virtio-ports/vport*p1 | sed 's/.*vport//')
+    exec 3<>"$control"
+    while :; do
+        echo "BOXMYBOT-KEYS" >&3
+        read -r -t 1 word host client <&3 && [ "$word" = KEYS ] && break
+    done
+    exec 3<&-
+    (umask 077; echo "$host" | base64 -d > /run/boxmybot/host_key) &&
+        echo "$client" | base64 -d > /run/boxmybot/client_key ||
+        { echo "BOXMYBOT-FAIL keys"; poweroff -f; }
+fi
 
 if [ -b /dev/vdb ]; then
     blkid /dev/vdb | grep -q ext4 || mkfs.ext4 -q -E discard,lazy_itable_init=1 /dev/vdb
@@ -35,8 +51,14 @@ fi
 # for minutes while it only moves pages between memory and swap.
 echo 1000 > /sys/kernel/mm/lru_gen/min_ttl_ms || echo "lru_gen: not used" >&2
 
+# Statistics of memory once a minute instead of every second and no tidying
+# of memory in advance: an idle Linux sleeps.
+echo 60 > /proc/sys/vm/stat_interval
+echo 0 > /proc/sys/vm/compaction_proactiveness
+
 /usr/lib/boxmybot/serve-port 1 root &
 echo "BOXMYBOT-READY"
-# Reaps orphans of finished commands.
+# Reaps orphans of finished commands: waiting for the sleep, the shell takes
+# every ended child. The sleep is long, so that an idle Linux really is idle.
 trap 'sync; fstrim /home 2>/dev/null; umount /home; poweroff -f' TERM
-while :; do wait; sleep 1 & wait $!; done
+while :; do sleep 86400 & wait $!; done

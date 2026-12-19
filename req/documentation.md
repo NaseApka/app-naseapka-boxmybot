@@ -1,7 +1,7 @@
 # Dokumentace
 
 ## R1 · funkční · zákazník
-Appka má ve složce `doc/boxmybot/` dokumentaci pro uživatele a pro toho, kdo je s appkou učí, ne pro vývojáře. Je exportovaná jako artefakt `doc_boxmybot` v `cml_metadata.yaml`. Splněno, když obsahuje vše podle [[R3]] až [[R8]].
+Appka má ve složce `doc/boxmybot/` dokumentaci pro uživatele a pro toho, kdo je s appkou učí, ne pro vývojáře. Je exportovaná jako artefakt `doc_boxmybot` v `cml_metadata.yaml`. Splněno, když obsahuje vše podle [[R3]] až [[R10]], [[R12]] a [[R13]].
 
 ## R2 · kvalitativní · zákazník
 Dokumentace ([[R1]]) popisuje jen to, co aktuální verze appky opravdu umí; co ještě neumí, je výslovně označené. Mění se spolu s chováním, které popisuje.
@@ -32,3 +32,9 @@ Dokumentace ([[R1]]) popisuje, jak vyrobit šablonu projektu ([[templates/R2]]):
 
 ## R11 · funkční · zákazník
 Na `https://boxmybot.com` ([[constraints/R7]]) je veřejný web appky na GitHub Pages z jejího veřejného repozitáře ([[constraints/R1]]). Úvodní stránka srozumitelně řekne, co appka dělá a pro koho je ([[R3]]), a pro každý podporovaný systém ukáže instalační příkaz s tlačítkem Zkopírovat ([[platform/R2]]). Dál web obsahuje celou dokumentaci ([[R1]]) a odkazy na zdrojový kód, licenci ([[constraints/R2]]) a vydání ([[platform/R14]]). Obsah vzniká ze stejných souborů jako dokumentace a po každém vydání se aktualizuje sám. Každá část webu i README v repozitáři má vlastní stálý odkaz s kotvou, aby šlo odkázat a skočit rovnou třeba na instalaci; úvodní stránka a README mají na začátku odkazy na své hlavní části. Web nic nesleduje a nepoužívá cookies. Splněno, když na něm uživatel bez znalosti GitHubu najde postup instalace pro svůj systém a popsaná verze odpovídá poslednímu vydání.
+
+## R12 · funkční · zákazník
+Dokumentace ([[R1]]) popisuje úplnou sadu funkcí appky: u každé funkce, kterou požadavky slibují uživateli, vysvětlí, co umí, k čemu slouží a jak se používá. Splněno, když v ní nechybí žádná funkce, kterou uživatel v appce najde.
+
+## R13 · funkční · zákazník
+Dokumentace ([[R1]]) popisuje zálohu nastavení a hesel ([[backup/R1]]): co se zálohuje a co ne ([[backup/R2]]), jak vytvořit a bezpečně uschovat obnovovací kód ([[backup/R3]]), co dělat při jeho ztrátě nebo úniku ([[backup/R4]]), jak vše obnovit na novém počítači i bez kódu ([[backup/R5]]), jak zálohu vypnout a repozitář smazat ([[backup/R6]]) a jak pracovat s více zálohami a počítači ([[backup/R7]]). Řekne i to, že kdo získá kód i přístup ke GitHubu, přečte zálohovaná hesla, a doporučí dvoufázové ověření.

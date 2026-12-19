@@ -13,7 +13,7 @@ Balíčky pro Windows, Mac i Linux se vydávají nepodepsané pro všechny uživ
 Appka sama zjistí, že je k dispozici nová verze, upozorní uživatele ([[ui/R6]]) a na jeho potvrzení se aktualizuje bez ruční instalace. Splněno, když po vydání nové verze stačí uživateli jedno potvrzení.
 
 ## R5 · kvalitativní · konzultant
-Aktualizace ([[R4]]) nesmaže ani nepoškodí nastavení appky, výjimky domén ([[network/R6]]) ani data projektů ([[projects/R3]]). Agent propojený před aktualizací ([[mcp/R3]]) funguje po ní dál bez nového propojení; nejvýš je potřeba agentní aplikaci restartovat. Nejde-li starší propojení výjimečně použít, uživatel i agent dostanou srozumitelnou zprávu, jak ho obnovit.
+Aktualizace ([[R4]]) nesmaže ani nepoškodí nastavení appky, výjimky domén ([[network/R6]]) ani data projektů ([[projects/R3]]). Agent propojený před aktualizací ([[mcp/R3]]) funguje po ní dál bez nového propojení; nejvýš je potřeba agentní aplikaci restartovat. Na Macu se po aktualizaci smí systém zeptat na heslo účtu kvůli uloženým tajemstvím ([[mcp/R18]]) nejvýš jednou, ne u každého tajemství zvlášť. Nejde-li starší propojení výjimečně použít, uživatel i agent dostanou srozumitelnou zprávu, jak ho obnovit.
 
 ## R6 · omezení · zákazník
 Balíček appky obsahuje seznam přibalených cizích programů pod GPL a podobnými licencemi, tedy QEMU ([[sandbox/R1]]) i programů v Linuxu ([[sandbox/R4]]), s verzí, licencí a původem. Jejich úplné zdrojové kódy přesně těchto verzí, včetně úprav a postupu sestavení, jsou ke stažení na téže veřejné adrese jako appka ([[R14]]), nejméně 3 roky od posledního vydání dané verze appky. Archiv vzniká automaticky při každém vydání; bez úplného archivu se vydání nevytvoří.
@@ -45,3 +45,9 @@ Instalační příkaz i appka se stahují z vydání ve veřejném repozitáři 
 
 ## R15 · funkční · konzultant
 Každé vydání ([[R14]]) uvádí otisky (SHA-256) všech souborů, které se instalují do počítače. Každé vydání se před zveřejněním nahlásí Microsoftu ke kontrole jako program bez škodlivého kódu, aby ho Microsoft Defender zbytečně neblokoval.
+
+## R16 · kvalitativní · zákazník
+Když neběží žádný příkaz, přenos ani jiná práce zadaná agentem nebo uživatelem, appka procesor téměř nezatěžuje. Bez spuštěného Linuxu spotřebuje nejvýš 1 % a se spuštěným nečinným Linuxem ([[sandbox/R9]]) nejvýš 3 % výkonu jednoho jádra. Počítá se průměr za 60 sekund a součet všech procesů appky včetně Linuxu, při otevřeném i skrytém okně. Splněno, když to platí na každém podporovaném systému ([[R1]]) 30 sekund po dokončení diagnostiky celého řetězce ([[ui/R5]]). Ověřuje se před každým vydáním.
+
+## R17 · kvalitativní · zákazník
+Instalační balíčky ([[R14]]) jsou co nejmenší. Obsahují jen to, co appka potřebuje k funkcím slíbeným v požadavcích; nepoužívané části přibalených programů, jejich dokumentace, ladicí data a dočasné soubory ze sestavení v nich nejsou. Zmenšení nesmí odebrat slíbenou funkci, zhoršit bezpečnost ani znatelně prodloužit instalaci nebo start Linuxu ([[sandbox/R9]]). Co appka potřebuje k první práci agenta, zůstává v balíčku a nestahuje se až dodatečně. Velikost každého balíčku se uvádí u vydání ([[R7]]); návod ke stažení ji neuvádí. Před každým vydáním se porovná s předchozím; naroste-li o více než 10 %, vydání se zveřejní jen s vědomým souhlasem NašíApky.

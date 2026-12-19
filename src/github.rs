@@ -232,6 +232,24 @@ pub struct Owner {
 
 /// Creates a private repository; a taken name gets a number (`github/R3`).
 pub fn create_private_repo(http: &dyn Http, token: &str, wanted: &str) -> Result<Repo, Error> {
+    let started = std::time::Instant::now();
+    let created = create(http, token, wanted);
+    #[cfg(feature = "vm")]
+    crate::logbook::event(crate::logbook::Component::Github, "repository_created")
+        .took(started.elapsed())
+        .result(
+            created
+                .as_ref()
+                .map(|_| ())
+                .map_err(|_| "github/create_repository_failed"),
+        )
+        .log();
+    #[cfg(not(feature = "vm"))]
+    let _ = started;
+    created
+}
+
+fn create(http: &dyn Http, token: &str, wanted: &str) -> Result<Repo, Error> {
     let base = repo_name(wanted);
     for attempt in 1..=50 {
         let name = if attempt == 1 {

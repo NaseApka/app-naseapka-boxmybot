@@ -36,7 +36,7 @@ Hodnoty jsou v `[package.metadata.install]` v `Cargo.toml`, odkud je šablona do
 | Linux | x86-64; ověřeně jen Ubuntu 26.04 LTS, jinde jen upozornění, instalace pokračuje (`platform/R1`, `platform/R11`) | skript (`linux_verified_os = "ubuntu 26.04"`, `linux_min_os` prázdné), `ubuntu.md` |
 | všude | 8 GB paměti (`min_memory_mb` 7000, část počítačů s 8 GB hlásí méně), 4 logické procesory (`min_cpus` 4) | skript i instalátor |
 
-Ve Windows skript stáhne instalátor pro svůj procesor, spustí ho v tichém režimu a počká jen na něj, ne na ukončení appky; instalátor ověří požadavky znovu. Instalátor jde spustit i ručně; okno se po úspěchu samo zavře a appka se spustí (šablona §Instalátor pro Windows). Počítají se logické procesory, takže dvoujádrový procesor se čtyřmi vlákny se neohlásí (známý limit, `doc/operations.md`).
+Ve Windows skript stáhne instalátor pro svůj procesor, spustí ho v tichém režimu a počká jen na něj, ne na ukončení appky; instalátor ověří požadavky znovu. Instalátor jde spustit i ručně; okno se po úspěchu samo zavře a appka se spustí (šablona §Instalátor pro Windows). Při selhání instalátor vyzve, ať uživatel krok a kód pošle NašíApce: `support_contact = "podpora@naseapka.cz"` v `[package.metadata.install]` (šablona v45 §Záznam o selhání instalace). Počítají se logické procesory, takže dvoujádrový procesor se čtyřmi vlákny se neohlásí (známý limit, `doc/operations.md`).
 
 ## Balíček
 
@@ -51,6 +51,28 @@ Knihovny přeložené do programů appky musí mít licenci slučitelnou s GPL-3
 Zdrojem jsou sestavení open-source Chromia z `https://commondatastorage.googleapis.com/chromium-browser-snapshots/` (bez proprietárních kodeků). Chrome for Testing se nepoužívá: nemá sestavení pro Windows na ARM a jeho licenční podmínky nejsou ověřené. Pro každý balíček se bere složka podle systému a procesoru: `Win_x64` (Windows na x86-64), `Win_Arm64` (Windows na ARM), `Mac_Arm` (Mac), `Linux_x64` (Ubuntu). Všechny balíčky jednoho vydání mají totéž číslo revize Chromia. `prepare.sh` ho drží pevně spolu se SHA-256 každého archivu. Revize se volí tak, aby existovala ve všech čtyřech složkách, a mění se jen vědomě, stejně jako verze QEMU.
 
 V `THIRD_PARTY.md` je Chromium uvedené s revizí, adresou archivu, licencí `BSD-3-Clause` a seznamem licencí přibalených komponent (texty licencí ze zdrojů Chromia té revize). Komponenty s povinností poskytnout zdrojový kód (např. FFmpeg pod LGPL) jsou samostatné položky seznamu. Archiv zdrojů (§Zdrojové kódy GPL) obsahuje jejich zdroje v revizi, kterou určuje `DEPS` Chromia té revize, a odkaz na zdroje Chromia té revize.
+
+## Velikost balíčků (`platform/R17`)
+
+Balíčky jsou co nejmenší. Pevný limit v MB zatím není, hlídá se obsah a růst.
+
+**Obsah.** Do balíčku jde jen to, co appka potřebuje k funkcím z požadavků. Cizí programy se nepřebírají celé podle archivu, ale podle výslovného seznamu ponechaných nebo vynechaných souborů v `package/`:
+
+- **QEMU:** jen programy, načítané knihovny, firmware a moduly, které potřebuje spouštěná konfigurace (§QEMU pro Windows, `ubuntu.md` §Původ QEMU); platí i pro firmware ve Windows.
+- **Chromium:** bez testovacích a ladicích programů a symbolů z archivu a bez jazykových souborů, které appka nepoužívá.
+- **Obraz Linuxu:** bez dokumentace, manuálových stránek, mezipaměti balíčků a balíčků, které nepotřebuje žádná položka seznamu z `features/sandbox/linux.md` §Obraz ani appka. Databáze `apk` zůstává úplná, aby fungovalo `install_package`.
+- **Programy appky:** bez ladicích symbolů (šablona).
+
+Nikdy se nevynechají texty licencí a `THIRD_PARTY.md` (`constraints/R5`), sandbox Chromia, součásti izolace ani nic, co je potřeba k první práci agenta; to se ani nestahuje dodatečně. Samotné programové soubory cizích součástí se neupravují. Po každém zmenšení musí projít automatické testy včetně emulátoru, izolace, snímku stránky a `tools.yaml`.
+
+**Komprese.** Způsob uložení obrazu Linuxu se volí podle velikosti hotového balíčku, ne samotného obrazu. Instalace ani start Linuxu se tím nesmí znatelně prodloužit (`sandbox/R9`); doba obojího se změří před změnou a po ní. Kompresi balíčků určuje šablona. Ukáže-li měření, že by jiná výrazně pomohla, implementátor to s čísly nahlásí editorovi specifikace.
+
+**Hlídání růstu.** `scripts/check_package_size.py` změří každý balíček (instalátor i zip pro Windows pro oba procesory, `.dmg`, `.tar.xz`) a porovná ho se stejným balíčkem posledního zveřejněného vydání podle jeho `release.json` s ověřeným podpisem. První vydání a nový druh balíčku se neporovnávají. Nejde-li předchozí popis získat nebo ověřit, kontrola selže.
+
+- Naroste-li balíček o více než 10 %, kontrola selže a vypíše obě velikosti a největší přírůstky souborů, jde-li je zjistit. Projde jen se záznamem v `package/size-approvals.yaml`: verze, balíček, nejvyšší schválená velikost v bajtech a důvod. Záznam přidává jen člověk z NašíApky, platí pro jedinou verzi a agent ho nevytváří.
+- Kontrola běží v `release.yml` nad balíčky všech systémů před vytvořením konceptu. Jde spustit i předem nad hotovými balíčky, `make check-size`; je to krok seznamu před vydáním, aby se růst nezjistil až po vytvoření tagu.
+
+**Zveřejnění velikosti.** Popis vydání na GitHubu má tabulku s velikostí každého balíčku v MB, vyrobenou z `release.json` (1 MB = 1 000 000 bajtů). Návod ke stažení velikosti balíčků neuvádí (`platform/R17`).
 
 ## QEMU pro Windows (`platform/R6`, `constraints/R5`)
 
@@ -91,7 +113,7 @@ Nad rámec šablony: potvrzení upozorní na běžící příkazy na pozadí; Li
 
 Ve Windows odinstalátor šablony, na Macu a Ubuntu tlačítko v nastavení (`macos.md`, `ubuntu.md`). Úklid appky (`cleanup::run`) nad rámec šablony provede **vždy**, bez ohledu na volbu „Smazat i moje data a nastavení“:
 
-- smaže všechny položky appky v úložišti pověření: připojení GitHubu, tajemství projektů a ostatní hesla. Hledá je podle společné předpony názvu, ne podle `state.yaml`, aby nezbyly ani při poškozeném stavu;
+- smaže všechny položky appky v úložišti pověření: připojení GitHubu, tajemství projektů a ostatní hesla. Hledá je podle společné předpony názvu, ne podle `state.yaml`, aby nezbyly ani při poškozeném stavu; na Macu smaže i `vault.bin` (`macos.md` §Tajemství);
 - ukončí procesy spuštěné přesně z kopie spojky pro Codex (i z přejmenované staré) a kopii smaže;
 - smaže záznamy o činnosti, celou složku `logs/` a nepřevzatý záznam o selhání instalace `install-failure.txt` v cache (`features/app/logging.md`, `logging/R1`), jako poslední a po konci všech procesů appky, aby nevznikly znovu;
 - smaže izolaci emulátoru (ve Windows profil AppContaineru);
@@ -104,7 +126,7 @@ Nastavení agentů appka nemění (`mcp/R2`). Odinstalace proto na konci připom
 ## Podpis a potvrzení původu (`platform/R3`, `platform/R7`, `non-goals/R3`)
 
 - **Podpis:** balíčky pro Windows, Mac i Linux se vydávají nepodepsané pro všechny uživatele, systém u nich neukáže ověřeného vydavatele. Vydání nepotřebuje podpisový certifikát a nečeká na žádnou podepisovací službu. Verze pro Mac má jen místní technický podpis, bez kterého by se nespustila (`macos.md`), bez účtu Applu a bez ověření Applem.
-- **Potvrzení původu:** ke každému balíčku na všech systémech (instalátor i zip pro Windows, `.dmg`, `.tar.gz`) vznikne při vydání na GitHubu potvrzení (artifact attestation), že vznikl z veřejného zdrojového kódu v repozitáři appky. Bez něj se vydání nezveřejní. Ověří se příkazem `gh attestation verify <soubor> --repo <vlastník>/<repo>`; příkaz je v návodu ke stažení. Potvrzení vytváří `release.yml` šablony (šablona §Cesty vydání).
+- **Potvrzení původu:** ke každému balíčku na všech systémech (instalátor i zip pro Windows, `.dmg`, `.tar.xz`) vznikne při vydání na GitHubu potvrzení (artifact attestation), že vznikl z veřejného zdrojového kódu v repozitáři appky. Bez něj se vydání nezveřejní. Ověří se příkazem `gh attestation verify <soubor> --repo <vlastník>/<repo>`; příkaz je v návodu ke stažení. Potvrzení vytváří `release.yml` šablony (šablona §Cesty vydání).
 - **Pravost staženého balíčku** ověřuje instalační skript i aktualizace podpisem popisu vydání (§Instalace příkazem); potvrzení původu ho nenahrazuje.
 
 Soubor stažený příkazem nemá značku stažení z internetu, takže se varování systému neočekává; protože jsou balíčky nepodepsané, může se přesto objevit. Návod ke stažení proto obsahuje krátký postup pro varování (ve Windows „Další informace“ → „Přesto spustit“) a postup pro počítač, kde systém appku zablokuje úplně (ve Windows Smart App Control).
@@ -131,7 +153,7 @@ Obsah: instalační příkaz pro každý systém a jak otevřít terminál, k č
 
 ## Ruční kontrola před vydáním (`platform/R9`, `constraints/R6`, `success-criteria/R6`)
 
-Na čisté instalaci každého podporovaného systému pod běžným uživatelem s vestavěnou ochranou ve výchozím nastavení: Windows 10 a 11 na x86-64, Windows 11 na ARM, Mac s macOS 15 a nejnovějším, Ubuntu 26.04 LTS (`platform/R2`). Instalace příkazem, úvodní obrazovka, propojení, první příkaz, snímek stránky, diagnostika, aktualizace z předchozí verze, odinstalace; na Windows 11 se zapnutým Smart App Control, zda nezablokuje nepodepsaný instalátor, appku nebo QEMU (`platform/R3`, `platform/R7`); měření paměti podle `platform/R8`. Appka je hotová, až když na každém systému projde diagnostika (`ui/R5`), automatické testy a přípravu podle `success-criteria/R4` zvládnou 3 lidé, kteří appku neznají (`constraints/R6`). Školení se nespustí, dokud appka neprojde na všech systémech (`success-criteria/R6`).
+Na čisté instalaci každého podporovaného systému pod běžným uživatelem s vestavěnou ochranou ve výchozím nastavení: Windows 10 a 11 na x86-64, Windows 11 na ARM, Mac s macOS 15 a nejnovějším, Ubuntu 26.04 LTS (`platform/R2`). Instalace příkazem, úvodní obrazovka, propojení, první příkaz, snímek stránky, diagnostika, aktualizace z předchozí verze, odinstalace; na Windows 11 se zapnutým Smart App Control, zda nezablokuje nepodepsaný instalátor, appku nebo QEMU (`platform/R3`, `platform/R7`); měření paměti podle `platform/R8` a zátěže v klidu podle `platform/R16` (`runtime.md` §Zátěž v klidu). Appka je hotová, až když na každém systému projde diagnostika (`ui/R5`), automatické testy a přípravu podle `success-criteria/R4` zvládnou 3 lidé, kteří appku neznají (`constraints/R6`). Školení se nespustí, dokud appka neprojde na všech systémech (`success-criteria/R6`).
 
 ## Akceptační kritéria
 
@@ -148,3 +170,6 @@ Na čisté instalaci každého podporovaného systému pod běžným uživatelem
 11. Sestavení se zamčeným balíčkem, který v repozitáři už není, skončí chybou se jménem balíčku a příkazem na obnovu zámků a nepoužije jinou verzi (`platform/R6`).
 12. Balíčky pro všechny tři systémy jde vydat bez podpisového certifikátu a `gh attestation verify` projde u každého z nich (`platform/R3`).
 13. V appce, instalaci, `README.md`, `doc/boxmybot/` ani v adresách repozitáře se nevyskytuje jméno MCP Buddy ani `mcp-buddy`; ověřuje automatický test nad texty a názvy souborů balíčku (`constraints/R7`).
+14. `scripts/measure_idle.py` projde na každém systému z §Ruční kontrola: bez Linuxu nejvýš 1 %, s nečinným Linuxem nejvýš 3 % výkonu jednoho jádra, s otevřeným i skrytým oknem; bez výsledku ze všech systémů se verze nevydá (`platform/R16`).
+15. Vydání, jehož některý balíček je o více než 10 % větší než v předchozím vydání, bez záznamu ve `size-approvals.yaml` pro tuto verzi nevznikne ani jako koncept; se záznamem projde. Velikost všech balíčků je v popisu vydání. Ověřuje automatický test nad `check_package_size.py` (`platform/R17`).
+16. Automatický test nad obsahem balíčku najde jen soubory povolené seznamy v `package/`; nejsou v něm ladicí symboly, manuálové stránky, mezipaměť balíčků ani dočasné soubory ze sestavení. Bez připojení k internetu projde po instalaci první start Linuxu, příkaz a snímek místní stránky (`platform/R17`).

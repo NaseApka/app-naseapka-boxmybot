@@ -15,6 +15,7 @@ use crate::health::{self, Problem};
 use crate::logbook::{self, Component};
 use crate::output::{BACKGROUND_LIMIT, BackgroundOutput, BackgroundRead, Masker};
 use crate::project_fs::ProjectFs;
+use crate::pulse;
 use crate::sftp;
 use crate::vm_link::{Keys, Link, Stream};
 use crate::vm_process::{self, LAST_PORT, MOUNT, Machine};
@@ -155,7 +156,7 @@ async fn measure(shared: &Arc<Shared>, running: &Arc<Running>) {
     let sizes = Sizes {
         at: crate::project_access::now(),
         homes,
-        disk: std::fs::metadata(data.join("data.qcow2")).map_or(0, |m| m.len()),
+        disk: vm_process::disk_usage(&data.join(vm_process::DATA_DISK)),
     };
     let saved = serde_json::to_vec(&sizes)
         .map_err(|e| e.to_string())
@@ -304,9 +305,10 @@ impl Linux {
         let Some(source) = self.0.git.get() else {
             return Ok(());
         };
+        let mut written = slot.git.lock().await;
         let wanted = source(folder);
         running.control(&wanted.command(&slot.user)).await?;
-        *lock(&slot.git) = Some(wanted);
+        *written = Some(wanted);
         Ok(())
     }
 
@@ -360,6 +362,7 @@ impl Linux {
             let request = logbook::request_id();
             let task = tokio::spawn(logbook::within(request, start(self.0.clone())));
             *phase = Phase::Starting(task.abort_handle());
+            pulse::changed();
         }
         Err(NotReady::Starting)
     }
@@ -419,6 +422,7 @@ impl Linux {
     /// `limit` by force.
     pub async fn stop(&self, limit: Duration) {
         let before = std::mem::replace(&mut *lock(&self.0.phase), Phase::Stopping);
+        pulse::changed();
         match before {
             // Dropping the task ends the emulator.
             Phase::Starting(task) => task.abort(),
@@ -433,6 +437,7 @@ impl Linux {
             Phase::Stopped | Phase::Stopping | Phase::Failed(_) => {}
         }
         *lock(&self.0.phase) = Phase::Stopped;
+        pulse::changed();
     }
 }
 
@@ -454,6 +459,8 @@ async fn start(shared: Arc<Shared>) {
             health::clear(Problem::LinuxNotResponding);
             *lock(&shared.last_use) = Instant::now();
             *phase = Phase::Running(running.clone());
+            pulse::changed();
+            tokio::spawn(ask(shared.clone(), running.clone()));
             tokio::spawn(watch(shared.clone(), running));
             if let Some(listener) = shared.on_start.get() {
                 listener(Ok(()));
@@ -468,6 +475,7 @@ async fn start(shared: Arc<Shared>) {
                 listener(Err(&reason));
             }
             *phase = Phase::Failed(reason);
+            pulse::changed();
         }
     }
 }
@@ -551,25 +559,42 @@ async fn reinstall(shared: &Arc<Shared>, running: &Arc<Running>) {
 
 /// Turns an idle Linux off and notices one that has ended.
 async fn watch(shared: Arc<Shared>, running: Arc<Running>) {
-    let mut compared = Instant::now();
+    let mut ends = vm_process::OUTPUT_ENDS.subscribe();
     reconcile(&shared, &running).await;
     let mut measured = Instant::now();
     measure(&shared, &running).await;
     reinstall(&shared, &running).await;
     set_clock(&running).await;
-    let mut answering = Answering::new();
     loop {
-        tokio::time::sleep(WATCH).await;
-        answering.check(&running);
-        if compared.elapsed() >= RECONCILE {
-            compared = Instant::now();
-            reconcile(&shared, &running).await;
+        let clock = std::time::SystemTime::now();
+        let ended = tokio::select! {
+            () = tokio::time::sleep(RECONCILE) => false,
+            _ = ends.changed() => true,
+        };
+        if ended {
+            // The output ends a moment before the process.
+            for _ in 0..20 {
+                if running.machine.ended() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        } else {
             // After the computer slept the clock of Linux lags behind.
-            set_clock(&running).await;
-        }
-        if measured.elapsed() >= MEASURE {
-            measured = Instant::now();
-            measure(&shared, &running).await;
+            let slept = clock.elapsed().is_ok_and(|t| t > RECONCILE + SLEPT);
+            reconcile(&shared, &running).await;
+            // Nothing in the homes changes without a use (`platform/R16`).
+            let used = running.has_background()
+                || shared.calls.load(Ordering::Relaxed) > 0
+                || *lock(&shared.last_use) > measured;
+            let time = measured.elapsed() >= MEASURE && used;
+            if slept || time {
+                set_clock(&running).await;
+            }
+            if time {
+                measured = Instant::now();
+                measure(&shared, &running).await;
+            }
         }
         let current =
             |phase: &Phase| matches!(phase, Phase::Running(r) if Arc::ptr_eq(r, &running));
@@ -588,6 +613,7 @@ async fn watch(shared: Arc<Shared>, running: Arc<Running>) {
                 .log();
                 health::report(Problem::LinuxCrashed);
                 *phase = Phase::Stopped;
+                pulse::changed();
                 return;
             }
             let used = shared.calls.load(Ordering::Relaxed) > 0 || running.has_background();
@@ -598,6 +624,7 @@ async fn watch(shared: Arc<Shared>, running: Arc<Running>) {
                 continue;
             }
             *phase = Phase::Stopping;
+            pulse::changed();
         }
         running.stop(STOP).await;
         logbook::event(Component::Linux, "stopped")
@@ -605,7 +632,35 @@ async fn watch(shared: Arc<Shared>, running: Arc<Running>) {
             .log();
         compact(&shared.config).await;
         *lock(&shared.phase) = Phase::Stopped;
+        pulse::changed();
         return;
+    }
+}
+
+/// Watches whether Linux answers. Apart from [`watch`]: that one waits for
+/// commands in Linux, which never end once Linux hangs (U-48).
+async fn ask(shared: Arc<Shared>, running: Arc<Running>) {
+    let mut answering = Answering::new();
+    let mut ends = vm_process::OUTPUT_ENDS.subscribe();
+    loop {
+        // Sooner when the limit comes sooner.
+        let silent_at = (*lock(&answering.answered) + SILENT).into();
+        let next = tokio::time::Instant::now() + ASK;
+        let next = if answering.told {
+            next
+        } else {
+            next.min(silent_at)
+        };
+        answering.planned = next.into();
+        tokio::select! {
+            () = tokio::time::sleep_until(next) => {}
+            _ = ends.changed() => {}
+        }
+        let runs = matches!(&*lock(&shared.phase), Phase::Running(r) if Arc::ptr_eq(r, &running));
+        if !runs {
+            return;
+        }
+        answering.check(&running);
     }
 }
 
@@ -614,13 +669,14 @@ struct Answering {
     /// Updated by the answers.
     answered: Arc<Mutex<Instant>>,
     asked: Instant,
-    looked: Instant,
+    /// When to look next.
+    planned: Instant,
     told: bool,
 }
 
 const ASK: Duration = Duration::from_secs(30);
 const SILENT: Duration = Duration::from_secs(120);
-/// A longer pause between looks: the computer slept.
+/// Waking up this much later than planned: the computer slept.
 const SLEPT: Duration = Duration::from_secs(10);
 
 impl Answering {
@@ -629,7 +685,7 @@ impl Answering {
         Self {
             answered: Arc::new(Mutex::new(now)),
             asked: now,
-            looked: now,
+            planned: now,
             told: false,
         }
     }
@@ -660,10 +716,9 @@ impl Answering {
     }
 
     fn is_time_to_ask(&mut self, now: Instant) -> bool {
-        if now.duration_since(self.looked) > SLEPT {
+        if now.saturating_duration_since(self.planned) > SLEPT {
             *lock(&self.answered) = now;
         }
-        self.looked = now;
         let time = now.duration_since(self.asked) >= ASK;
         if time {
             self.asked = now;
@@ -689,8 +744,7 @@ async fn compact(config: &Config) {
                 .number("saved_mb", saved >> 20)
                 .log();
             if let Some(mut sizes) = Sizes::load(&config.data) {
-                sizes.disk =
-                    std::fs::metadata(config.data.join("data.qcow2")).map_or(0, |m| m.len());
+                sizes.disk = vm_process::disk_usage(&config.data.join(vm_process::DATA_DISK));
                 if let Ok(text) = serde_json::to_vec(&sizes) {
                     let _ = std::fs::write(Sizes::path(&config.data), text);
                 }
@@ -775,7 +829,9 @@ struct Slot {
     oom_kills: Mutex<u64>,
     /// The git configuration written last; written again when it changes,
     /// e.g. after connecting GitHub (`github/R8`).
-    git: Mutex<Option<GitSetup>>,
+    /// Held while it is being written: calls at once write it one after
+    /// another, the script in Linux uses one temporary file (U-50).
+    git: tokio::sync::Mutex<Option<GitSetup>>,
     /// Dropping it disconnects the folder, which is then not held open.
     folder: Mutex<Option<Connected>>,
 }
@@ -961,7 +1017,7 @@ impl Call {
                 last_use: Mutex::new(Instant::now()),
                 home_made_now: Mutex::new(None),
                 oom_kills: Mutex::new(0),
-                git: Mutex::new(None),
+                git: tokio::sync::Mutex::new(None),
                 folder: Mutex::new(None),
             });
             projects.insert(project.folder.clone(), slot.clone());
@@ -981,12 +1037,13 @@ impl Call {
         let Some(source) = self.shared.git.get() else {
             return Ok(());
         };
+        let mut written = slot.git.lock().await;
         let wanted = source(&project.folder);
-        if lock(&slot.git).as_ref() == Some(&wanted) {
+        if written.as_ref() == Some(&wanted) {
             return Ok(());
         }
         self.control(&wanted.command(&slot.user)).await?;
-        *lock(&slot.git) = Some(wanted);
+        *written = Some(wanted);
         Ok(())
     }
 
@@ -1050,7 +1107,11 @@ impl Call {
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
         };
+        let connected = slot.link.initialized();
         let link = slot.link.get_or_try_init(|| open).await;
+        if !connected {
+            pulse::changed();
+        }
         if link.is_err() {
             // The next call starts over.
             let mut projects = lock(&self.running.projects);
@@ -1343,6 +1404,7 @@ impl Call {
             let mut all = lock(&self.running.background);
             forget_oldest(&mut all, &project.folder);
             all.insert(id.clone(), background.clone());
+            pulse::changed();
         }
         let line = format!("/usr/lib/boxmybot/run {id} {}", quoted(&command.text));
         let work = &self.shared.work;
@@ -1367,6 +1429,7 @@ impl Call {
                 state.output.push(&masker.finish());
             }
             state.ended = Some(code);
+            pulse::changed();
             record
                 .exit_code(code)
                 .number("output_bytes", state.output.end())
@@ -1685,9 +1748,10 @@ mod tests {
     #[test]
     fn linux_is_silent_after_two_minutes_but_not_after_sleep() {
         let mut answering = Answering::new();
-        let start = answering.looked;
+        let start = answering.planned;
         let after = |seconds| start + Duration::from_secs(seconds);
         for second in 1..120 {
+            answering.planned = after(second);
             let asks = answering.is_time_to_ask(after(second));
             assert_eq!(asks, second % 30 == 0, "{second}");
             assert!(!answering.is_silent(after(second)));

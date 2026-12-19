@@ -48,3 +48,35 @@ Dosavadní záměr pro Windows: certifikát bezplatné služby pro open source p
 Mac by vyžadoval placený účet Applu a ověření Applem. Pro Linux zatím záměr není.
 Důvod vrátit se k tomu: varování nebo blokace systému či antiviru při instalaci u uživatelů.
 Záložní cesta pro Windows, pokud bezplatný podpis nevyjde: placený certifikát. Jeho vyřízení trvá dny až týdny. Pokud zkouška u prvních uživatelů ukáže výrazné varování nebo blokaci Windows či Microsoft Defenderu (pravděpodobně Smart App Control), vyřešit podpis dřív, než verzi dostanou další lidé.
+
+## B-14 Práce s videem (střih, titulky)
+Stav: nápad
+Popis: Pochází z README (sekce „Co je v plánu?“), Jarek 18. 12. 2026 přesunul mimo aktuální rozsah.
+
+## B-15 Práce s fotkami a grafikou
+Stav: nápad
+Popis: Pochází z README (sekce „Co je v plánu?“), Jarek 18. 12. 2026 přesunul mimo aktuální rozsah.
+
+## B-16 Práce s dokumenty Office (texty, tabulky, prezentace)
+Stav: nápad
+Popis: Pochází z README (sekce „Co je v plánu?“), Jarek 18. 12. 2026 přesunul mimo aktuální rozsah.
+
+## B-17 Napojení na e-mailovou schránku
+Stav: nápad
+Popis: Pochází z README (sekce „Co je v plánu?“), Jarek 18. 12. 2026 přesunul mimo aktuální rozsah.
+
+## B-18 Napojení na marketingové nástroje (e-mail marketing, sociální sítě, návštěvnost webu)
+Stav: nápad
+Popis: Pochází z README (sekce „Co je v plánu?“), Jarek 18. 12. 2026 přesunul mimo aktuální rozsah.
+
+## B-19 Pravidelné úlohy, které se spouštějí samy
+Stav: nápad
+Popis: Pochází z README (sekce „Co je v plánu?“), Jarek 18. 12. 2026 přesunul mimo aktuální rozsah.
+
+## B-20 Podpora dalších chatbotů (např. Google Gemini)
+Stav: nápad
+Popis: Pochází z README (sekce „Co je v plánu?“), Jarek 18. 12. 2026 přesunul mimo aktuální rozsah.
+
+## B-21 Práce na dálku
+Stav: nápad
+Popis: Pochází z README (sekce „Co je v plánu?“), Jarek 18. 12. 2026 přesunul mimo aktuální rozsah. Webový chatbot připojený k BoxMyBotu na uživatelově počítači. Poznámka: odporuje dnešní záruce, že se k appce nejde připojit z internetu. Před převzetím do požadavků je nutné výslovně rozhodnout, jak se s ní srovná.
