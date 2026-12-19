@@ -3269,7 +3269,10 @@ mod tests {
                 .run(parse(input.clone()).0, std::future::pending())
                 .await,
         );
-        assert!(failed && texts[0].contains("no-image"), "{texts:?}");
+        // A Mac without virtualization (CI runners) fails even before the image.
+        let told = texts[0].contains("no-image")
+            || (cfg!(target_os = "macos") && texts[0].contains("cannot run virtual machines"));
+        assert!(failed && told, "{texts:?}");
         // The project has got its user in Linux.
         let state = State::load(&dir.path().join("state.yaml")).unwrap();
         assert_eq!(state.projects[0].linux_user.as_deref(), Some("web"));

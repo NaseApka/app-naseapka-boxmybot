@@ -117,7 +117,7 @@ nebo v záznamech appky (`logs/`, událost `aborted`, pole `offsets`; `:` je v n
 Funkci k posunu najdete takto:
 
 ```sh
-x86_64-w64-mingw32-addr2line -fCe "$CARGO_TARGET_DIR/symbols/boxmybot-0.0.1-x86_64.exe" 0x$(printf '%x' $((0x140000000 + 0x<posun>)))
+x86_64-w64-mingw32-addr2line -fCe "$CARGO_TARGET_DIR/symbols/boxmybot-0.0.2-x86_64.exe" 0x$(printf '%x' $((0x140000000 + 0x<posun>)))
 ```
 
 Kopie se symboly patří ke konkrétnímu sestavení; po novém `make windows` platí jen pro nové balíčky.

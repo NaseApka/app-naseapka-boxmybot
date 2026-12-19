@@ -1,6 +1,6 @@
 # BoxMyBot
 
-Verze appky: 0.0.1
+Verze appky: 0.0.2
 
 BoxMyBot pustí agenta s umělou inteligencí, například Claude nebo ChatGPT/Codex,
 jen k jedné složce ve vašem počítači. Příkazy agenta běží odděleně v malém Linuxu.

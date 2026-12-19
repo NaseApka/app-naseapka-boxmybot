@@ -60,7 +60,7 @@ irm https://github.com/NaseApka/app-naseapka-boxmybot/releases/latest/download/i
 5. Appka se po instalaci sama otevře. Příště ji najdete v nabídce Start jako
    **BoxMyBot**.
 
-Stejnou instalaci udělá i soubor `boxmybot-0.0.1-x86_64-windows-setup.exe`
+Stejnou instalaci udělá i soubor `boxmybot-0.0.2-x86_64-windows-setup.exe`
 z vydání appky.
 
 <a id="first-start"></a>
