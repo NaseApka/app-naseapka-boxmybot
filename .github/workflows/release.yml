@@ -55,6 +55,9 @@ jobs:
       # release-files: other files of the release made by the app's
       # package/release-files.sh, e.g. sources (SPEC.md §Automatická aktualizace).
       - run: make check prebuilt dist release-files
+        env:
+          # The GitHub mirror of Alpine aports (package/release_sources.py).
+          GH_TOKEN: ${{ github.token }}
 
       - uses: actions/upload-artifact@v7
         with:

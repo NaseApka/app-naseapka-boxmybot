@@ -103,5 +103,52 @@ class Sources(unittest.TestCase):
         self.assertIn("alpine/gcc-abcdef012345/common-1.tar.gz", names)
 
 
+    def test_aports_come_from_the_mirror_when_gitlab_fails(self):
+        apkbuild = b'source="https://x.org/sed-1.tar.gz"\n'
+        listings = {
+            "main/sed": [
+                {"type": "file", "path": "main/sed/APKBUILD", "download_url": "raw/APKBUILD"},
+                {"type": "dir", "path": "main/sed/files"},
+            ],
+            "main/sed/files": [{"type": "file", "path": "main/sed/files/a.patch", "download_url": "raw/a.patch"}],
+        }
+
+        def get(url):
+            if url.startswith("raw/"):
+                return apkbuild if url.endswith("APKBUILD") else b"patch"
+            path = url.split("/contents/")[1].split("?")[0]
+            if path not in listings:
+                raise OSError("HTTP Error 404")
+            return __import__("json").dumps(listings[path]).encode()
+
+        root = self.out / "root"
+        files = {
+            "dist/prebuilt/vm-x86_64/copyleft.tsv": "sed\t4-r0\tsed\tabcdef0123456789\tGPL-3.0-or-later\n",
+            "dist/prebuilt/vm-aarch64/copyleft.tsv": "",
+            "package/qemu-alpine.lock": "",
+            "package/qemu-msys2.lock": "",
+            "package/chromium/chromium-components.json": '{"commit": "c", "components": []}',
+        }
+        for name, text in files.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(text)
+        real_fetch = release_sources.fetch
+
+        def fetch(url, cache):
+            if "gitlab" in url:
+                raise OSError("HTTP Error 403")
+            return self.file
+
+        with mock.patch.object(release_sources, "fetch", side_effect=fetch), mock.patch.object(
+            release_sources, "github_get", side_effect=get
+        ):
+            release_sources.main(str(root), str(self.out / "work"), str(self.out), "1.0.0")
+        self.assertIs(release_sources.fetch, real_fetch)
+        with tarfile.open(self.out / "sources-alpine-1.0.0.tar") as t:
+            names = t.getnames()
+        self.assertIn("alpine/sed-abcdef012345/aports/APKBUILD", names)
+        self.assertIn("alpine/sed-abcdef012345/aports/files/a.patch", names)
+        self.assertIn("alpine/sed-abcdef012345/sed-1.tar.gz", names)
+
 if __name__ == "__main__":
     unittest.main()

@@ -16,6 +16,7 @@ against the list.
 import hashlib
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -25,6 +26,9 @@ from pathlib import Path
 
 ALPINE_BRANCH = "v3.25"
 APORTS = "https://gitlab.alpinelinux.org/alpine/aports/-/archive/{c}/aports-{c}.tar.gz?path={repo}/{origin}"
+# The same aports on the GitHub mirror, used when the Alpine GitLab does not
+# answer (it refuses some CI runners).
+APORTS_MIRROR = "https://api.github.com/repos/alpinelinux/aports/contents/{path}?ref={c}"
 DISTFILES = f"https://distfiles.alpinelinux.org/distfiles/{ALPINE_BRANCH}/"
 MSYS2_SOURCES = "https://repo.msys2.org/mingw/sources/"
 CHROMIUM = "https://chromium.googlesource.com/chromium/src/+archive/{commit}/{path}.tar.gz"
@@ -45,6 +49,48 @@ def fetch(url: str, cache: Path) -> Path:
             while chunk := r.read(1 << 20):
                 f.write(chunk)
         part.rename(target)
+    return target
+
+
+def github_get(url: str) -> bytes:
+    request = urllib.request.Request(url, headers={"User-Agent": "release-sources"})
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if token and url.startswith("https://api.github.com/"):
+        request.add_header("Authorization", f"Bearer {token}")
+    with urllib.request.urlopen(request, timeout=300) as r:
+        return r.read()
+
+
+def mirror_aports(commit: str, repo: str, origin: str, cache: Path) -> Path:
+    """The aports directory from the GitHub mirror, packed like the GitLab
+    archive (aports-<commit>/<repo>/<origin>/...)."""
+    target = cache / f"mirror-{commit[:12]}-{repo}-{origin}.tar.gz"
+    if target.exists():
+        return target
+    files: list[tuple[str, bytes]] = []
+
+    def walk(path: str) -> None:
+        listing = json.loads(github_get(APORTS_MIRROR.format(path=path, c=commit)))
+        if not isinstance(listing, list):
+            raise ValueError(f"{path} is not a directory")
+        for item in listing:
+            if item["type"] == "dir":
+                walk(item["path"])
+            elif item["type"] == "file":
+                files.append((item["path"], github_get(item["download_url"])))
+            else:
+                raise ValueError(f"{item['path']}: unsupported {item['type']}")
+
+    walk(f"{repo}/{origin}")
+    if not any(name == f"{repo}/{origin}/APKBUILD" for name, _ in files):
+        raise ValueError("no APKBUILD")
+    part = target.with_suffix(".part")
+    with tarfile.open(part, "w:gz") as t:
+        for name, data in files:
+            info = tarfile.TarInfo(f"aports-{commit}/{name}")
+            info.size, info.mode = len(data), 0o644
+            t.addfile(info, io.BytesIO(data))
+    part.rename(target)
     return target
 
 
@@ -131,7 +177,7 @@ def main(root: str, work: str, out: str, release: str) -> None:
     for (origin, commit), pkgs in sorted(origins.items()):
         folder = f"alpine/{origin}-{commit[:12]}"
         expected.append(folder)
-        aports = None
+        aports, errors = None, []
         for repo in ("main", "community"):
             try:
                 aports = fetch(APORTS.format(c=commit, repo=repo, origin=origin), cache)
@@ -139,10 +185,18 @@ def main(root: str, work: str, out: str, release: str) -> None:
                     if any(m.name.endswith(f"/{repo}/{origin}/APKBUILD") for m in t.getmembers()):
                         break
                 aports = None
-            except OSError:
+            except (OSError, tarfile.TarError) as e:
+                errors.append(f"gitlab {repo}: {e}")
                 aports = None
         if aports is None:
-            sys.exit(f"aports {origin} at {commit}: not found")
+            for repo in ("main", "community"):
+                try:
+                    aports = mirror_aports(commit, repo, origin, cache)
+                    break
+                except (OSError, ValueError) as e:
+                    errors.append(f"github {repo}: {e}")
+        if aports is None:
+            sys.exit(f"aports {origin} at {commit}: not found ({'; '.join(errors)})")
         unpacked = work_p / "aports" / folder
         if not unpacked.exists():
             unpacked.mkdir(parents=True)

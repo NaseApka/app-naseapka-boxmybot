@@ -1,10 +1,9 @@
-# Rozpracovaná verze 0.0.2 (vydaná: — ; tag v0.0.1 existuje, ale release.yml shodil test a nic nezveřejnil)
+# Rozpracovaná verze 0.0.3 (vydaná: — ; v0.0.1 shodil test, v0.0.2 shodil krok release-files v release.yml)
 
-Opakované první vydání. Obsah je stejný jako u v0.0.1 (viz v0.0.1.md), navíc je v něm oprava testu, který shodil release.yml.
+Opakované první vydání. Obsah je stejný jako u v0.0.2, navíc oprava kroku release-files.
 
 ## Mimo backlog
-- Oprava testu, který shodil release.yml u tagu v0.0.1 (člověk, 19. 12. 2026; už je v gitu).
+- v0.0.2: `make release-files` → `package/release-files.sh` selhal: „aports alpine-baselayout at 5b1304f9d08f9bd7f8780f7d0cf47f99518b6a65: not found“ (člověk, 19. 12. 2026). Předáno implementátorovi.
 
 ## Kandidáti
-- bez kandidátů, plný UX test se nedělá (rozhodnutí člověka u 0.0.1)
-- implementátor požádán o version = 0.0.2 a balíčky
+- bez kandidátů a bez plného UX testu (rozhodnutí člověka)
