@@ -147,19 +147,36 @@ nemá používat). Skončí chybou, překročí-li appka limit ze specifikace.
 ## Dokumentace pro školení
 
 `doc/boxmybot/` čte editor školení, který z repozitáře nevidí nic jiného.
-Mění se spolu s chováním, které popisuje; co appka ještě neumí, je označené
-„Zatím nefunguje“. Testy hlídají, že `mcp-interface.md` popisuje přesně
-nabízené nástroje a jejich parametry, že verze v `README.md` odpovídá
-`Cargo.toml` a že odkazy nevedou mimo složku.
+Má podsložku pro každý z osmi jazyků (`cs`, `en`, `de`, `fr`, `es`, `pl`, `it`,
+`pt`) se stejnými soubory. Zdrojem je čeština; ostatní jazyky se upravují ve
+stejné změně jako ona. Mění se spolu s chováním, které popisuje; co appka ještě
+neumí, je označené „Zatím nefunguje“ (v jazyce složky). Testy hlídají, že
+`mcp-interface.md` popisuje přesně nabízené nástroje a jejich parametry, že
+verze v `README.md` odpovídá `Cargo.toml`, že odkazy nevedou mimo složku a že
+všechny jazyky mají stejné kotvy a bloky kódu jako čeština.
+
+## Jazyky okna
+
+Texty okna, ikony, upozornění a diagnostiky jsou v `locales/<jazyk>/app.ftl`
+v osmi jazycích se stejnými klíči (`scripts/check_i18n.py`). Zdrojem je čeština,
+ostatní se překládají ve stejné změně. Když jazyk systému appka nemá, mluví
+anglicky; jazyk jde zvolit v Nastavení. Instalační skripty a instalátor pro
+Windows jsou zatím jen česky (dodá je šablona).
 
 ## Web appky
 
-Web `https://boxmybot.com` se celý vyrábí z `doc/boxmybot/` generátorem mdBook.
-Místně ho postaví `make site` do `dist/site/`, stejný příkaz web i zkontroluje.
+Web `https://boxmybot.com` se celý vyrábí z `doc/boxmybot/<jazyk>/` generátorem
+mdBook, každý jazyk pod `/<jazyk>/`. Popisky navigace, heslo do titulku
+a alternativní texty obrázků jsou v `assets/<jazyk>/site.yaml`, obrázky
+v `assets/media/` (obrázky s textem jako `<název>.<jazyk>.svg`). Kořen webu
+a adresy z doby jednojazyčného webu přesměrují podle jazyka prohlížeče, jinak
+na angličtinu; nic se neukládá. Místně web postaví `make site` do `dist/site/`,
+stejný příkaz web i zkontroluje. Testy webu (`tests/test_site.py`) potřebují `node`.
 
-Každý nadpis druhé a třetí úrovně v `doc/boxmybot/` i v `README.md` má před sebou
-kotvu `<a id="…"></a>`. Vydané adresy a kotvy se nemění ani nemažou; jejich seznam
-je v `doc/site-anchors.txt` a nová do něj patří ve stejné změně.
+Každý nadpis druhé a třetí úrovně v `doc/boxmybot/` i v README každého jazyka má
+před sebou kotvu `<a id="…"></a>`, ve všech jazycích stejnou. Vydané adresy a kotvy
+se nemění ani nemažou; jejich seznam (bez jazyka) je v `doc/site-anchors.txt`
+a nová do něj patří ve stejné změně.
 
 Web zveřejní `pages.yml`, když člověk zveřejní vydání, a jde spustit i ručně
 (Actions → Web → Run workflow). Bere vždy nejnovější zveřejněné vydání.

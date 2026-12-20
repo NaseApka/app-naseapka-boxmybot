@@ -1,0 +1,14 @@
+claim: AI pracuje, komputer pozostaje bezpieczny
+copy_button: Kopiuj
+nav_source: Kod źródłowy
+nav_license: Licencja
+nav_releases: Wydania
+version_label: Wersja
+language_name: Polski
+image_alt:
+  banner: Logo boxmybot.com i kartonowe pudełko z oczami robota
+  security_layers: Ogr z napisem „Layers!”
+  isolation_windows: 'Warstwy izolacji w Windows: komputer, a w nim moje konto z aplikacją desktopową ChatGPT / Claude i moimi danymi. ChatGPT / Claude łączy się z BoxMyBot przez MCP. Wewnątrz BoxMyBot w izolacji Windows (AppContainer) działa maszyna wirtualna (QEMU) z Linuksem (Alpine). Linux oferuje Pythona, powłokę, Git, ImageMagick, curl, jq i standardowe narzędzia Linuksa; użytkownik projektu ma w nim folder projektu i uruchamia polecenia, które pracują z folderem projektu. Folder projektu prowadzi przez zaporę BoxMyBot do danych projektu w moich danych, a polecenia przez zaporę do internetu. Obok maszyny wirtualnej BoxMyBot oferuje przeglądarkę (Chromium), Git (GitHub) i kopiowanie na serwery (SFTP, FTPS).'
+  isolation_macos: 'Warstwy izolacji na Macu: komputer, a w nim moje konto z aplikacją desktopową ChatGPT / Claude i moimi danymi. ChatGPT / Claude łączy się z BoxMyBot przez MCP. Wewnątrz BoxMyBot działa maszyna wirtualna (Virtualization.framework) z Linuksem (Alpine). Linux oferuje Pythona, powłokę, Git, ImageMagick, curl, jq i standardowe narzędzia Linuksa; użytkownik projektu ma w nim folder projektu i uruchamia polecenia, które pracują z folderem projektu. Folder projektu prowadzi przez zaporę BoxMyBot do danych projektu w moich danych, a polecenia przez zaporę do internetu. Obok maszyny wirtualnej BoxMyBot oferuje przeglądarkę (Chromium), Git (GitHub) i kopiowanie na serwery (SFTP, FTPS).'
+  isolation_linux: 'Warstwy izolacji w Linuksie: komputer, a w nim moje konto z aplikacją desktopową ChatGPT / Claude i moimi danymi. ChatGPT / Claude łączy się z BoxMyBot przez MCP. Wewnątrz BoxMyBot w izolacji Linuksa (Landlock, seccomp) działa maszyna wirtualna (QEMU, KVM) z Linuksem (Alpine). Linux oferuje Pythona, powłokę, Git, ImageMagick, curl, jq i standardowe narzędzia Linuksa; użytkownik projektu ma w nim folder projektu i uruchamia polecenia, które pracują z folderem projektu. Folder projektu prowadzi przez zaporę BoxMyBot do danych projektu w moich danych, a polecenia przez zaporę do internetu. Obok maszyny wirtualnej BoxMyBot oferuje przeglądarkę (Chromium), Git (GitHub) i kopiowanie na serwery (SFTP, FTPS).'
+  app_icon: Ikona aplikacji BoxMyBot

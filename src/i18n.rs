@@ -8,11 +8,22 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::{FluentArgs, FluentResource, FluentValue};
 
-/// Language code and its texts. The first one is the fallback. The app adds
-/// more languages here and in `locales/`.
-const SOURCES: &[(&str, &str)] = &[("cs", include_str!("../locales/cs/app.ftl"))];
+/// Language code and its texts. The first one is the fallback when the
+/// system language is not here (spec ui.md §Jazyky); Czech is the source
+/// the others are translated from.
+const SOURCES: &[(&str, &str)] = &[
+    ("en", include_str!("../locales/en/app.ftl")),
+    ("cs", include_str!("../locales/cs/app.ftl")),
+    ("de", include_str!("../locales/de/app.ftl")),
+    ("fr", include_str!("../locales/fr/app.ftl")),
+    ("es", include_str!("../locales/es/app.ftl")),
+    ("pl", include_str!("../locales/pl/app.ftl")),
+    ("it", include_str!("../locales/it/app.ftl")),
+    ("pt", include_str!("../locales/pt/app.ftl")),
+];
 
-static CURRENT: AtomicUsize = AtomicUsize::new(0);
+/// Unit tests check the Czech source texts; the app starts with the fallback.
+static CURRENT: AtomicUsize = AtomicUsize::new(if cfg!(test) { 1 } else { 0 });
 
 static BUNDLES: LazyLock<Vec<FluentBundle<FluentResource>>> = LazyLock::new(|| {
     SOURCES
@@ -115,9 +126,57 @@ mod tests {
 
     #[test]
     fn values_are_inserted_without_invisible_marks() {
+        let czech = languages().position(|c| c == "cs").unwrap();
         assert_eq!(
-            tr_args("about-version", &[("version", "1.2".into())]),
+            format(czech, "about-version", &[("version", "1.2".into())]),
             "Verze 1.2"
+        );
+    }
+
+    /// Keys of a Fluent source.
+    fn keys(source: &str) -> Vec<&str> {
+        source
+            .lines()
+            .filter_map(|line| line.split_once(" ="))
+            .map(|(key, _)| key)
+            .filter(|key| {
+                key.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+                    && !key.is_empty()
+            })
+            .collect()
+    }
+
+    /// Spec ui.md criterion 15: eight languages, the system language picks
+    /// one and every text (window, tray menu, diagnostics) comes from it;
+    /// a language the app does not have gives English.
+    #[test]
+    fn every_language_has_every_text_and_the_system_picks_it() {
+        let codes: Vec<_> = languages().collect();
+        assert_eq!(codes, ["en", "cs", "de", "fr", "es", "pl", "it", "pt"]);
+        let czech = SOURCES.iter().find(|(c, _)| *c == "cs").unwrap().1;
+        for (index, (code, source)) in SOURCES.iter().enumerate() {
+            let system = format!("{code}-XX");
+            assert_eq!(resolve(None, Some(&system), languages()), index);
+            assert_eq!(keys(source), keys(czech), "{code}");
+            for key in keys(czech) {
+                assert!(BUNDLES[index].get_message(key).is_some(), "{code}: {key}");
+            }
+        }
+        assert_eq!(resolve(None, Some("ja-JP"), languages()), 0);
+        let names: Vec<_> = codes.iter().map(|c| language_name(c)).collect();
+        assert_eq!(
+            names,
+            [
+                "English",
+                "Čeština",
+                "Deutsch",
+                "Français",
+                "Español",
+                "Polski",
+                "Italiano",
+                "Português"
+            ]
         );
     }
 

@@ -982,11 +982,21 @@ impl App {
             if i18n::languages().count() > 1 {
                 ui.horizontal(|ui| {
                     ui.label(tr("settings-language"));
+                    // Eight languages do not fit in a row (spec ui.md §Jazyky).
                     let chosen = &mut self.settings.language;
-                    ui.radio_value(chosen, None, tr("language-system"));
-                    for code in i18n::languages() {
-                        ui.radio_value(chosen, Some(code.to_owned()), i18n::language_name(code));
-                    }
+                    let shown = match chosen {
+                        Some(code) => i18n::language_name(code),
+                        None => tr("language-system"),
+                    };
+                    egui::ComboBox::from_id_salt("settings-language")
+                        .selected_text(shown)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(chosen, None, tr("language-system"));
+                            for code in i18n::languages() {
+                                let name = i18n::language_name(code);
+                                ui.selectable_value(chosen, Some(code.to_owned()), name);
+                            }
+                        });
                 });
             }
             if cfg!(feature = "auto-update") {

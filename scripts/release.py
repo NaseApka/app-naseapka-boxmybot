@@ -37,6 +37,8 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+import install_texts
+
 ROOT = Path(__file__).resolve().parent.parent
 KEYS = ROOT / "installer" / "release-keys"
 KEY_NAMES = ("primary", "backup")
@@ -323,10 +325,15 @@ def pascal(switch: str) -> str:
     return "".join(part.capitalize() for part in switch.split("-"))
 
 
-def write_scripts(out: Path, app: str, url: str, keys: list[Path], settings: dict) -> None:
-    """install.sh and install.ps1 with this app's values. Keys that are not
+def write_scripts(
+    out: Path, app: str, url: str, keys: list[Path], settings: dict, texts: dict | None = None
+) -> None:
+    """install.sh and install.ps1 with this app's values and texts (SPEC.md
+    §Jazyk instalace; `texts` = install_texts.load()). Keys that are not
     public keys yet (the placeholders) make it fail: a script without a key
     could not check anything."""
+    if texts is None:
+        texts = install_texts.load()
     if not url.startswith("https://"):
         raise ReleaseError("update_url v [package.metadata.release] musí být adresa https://")
     pems = [k.read_text(encoding="utf-8") for k in keys]
@@ -357,6 +364,8 @@ def write_scripts(out: Path, app: str, url: str, keys: list[Path], settings: dic
         "MACOS_MIN": makefile_value("MACOS_MIN"),
         "SWITCHES": " ".join(switches),
         "KEYS": "".join(pems),
+        "LANGUAGES": " ".join(texts),
+        "TEXTS": install_texts.sh_case(texts),
     }
     numbers = [rsa_numbers(pem) for pem in pems]
     ps = {
@@ -367,6 +376,8 @@ def write_scripts(out: Path, app: str, url: str, keys: list[Path], settings: dic
             f"if (${pascal(s)}) {{ $FirstRun += '--{s}' }}\n" for s in switches
         ),
         "KEYS": ",\n".join(f"    @('{m}', '{e}')" for m, e in numbers),
+        "TEXTS": install_texts.ps_table(texts),
+        "FALLBACK": next(iter(texts)),
     }
     out.mkdir(parents=True, exist_ok=True)
     for template, values in (("install.sh", sh), ("install.ps1", ps)):
@@ -451,7 +462,7 @@ def main(argv: list[str]) -> int:
         else:
             info = verify(target, keys, app)
             print(f"{target}: vydání {info['version']} v pořádku")
-    except (ReleaseError, OSError, KeyError, ValueError) as e:
+    except (ReleaseError, install_texts.TextsError, OSError, KeyError, ValueError) as e:
         print(f"release.py: {e}", file=sys.stderr)
         return 1
     return 0

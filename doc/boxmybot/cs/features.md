@@ -47,7 +47,7 @@ a jak se používá. Podrobnosti jsou v odkazovaných návodech.
 - **Projekty**: u každého je vidět, zda agent pracuje nebo kdy naposledy, stav
   Linuxu, běžící příkazy na pozadí a upozornění na neodeslanou zálohu.
   Kliknutím na název otevřete detail projektu. Chybějící složka je označená
-  červeně s tlačítky **Připojit k jiné složce** a **Smazat data**.
+  červeně s tlačítky **Vybrat jinou složku…** a **Smazat data**.
 - **Šablony projektů**: **Přidat šablonu…** (nebo přetažení zipu do okna),
   **Nový projekt ze šablony**, odebrání šablony
   ([Šablony projektů](project-templates.md)).

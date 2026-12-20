@@ -21,6 +21,6 @@ Ověřit, že MSYS2 `clangarm64` má balíček QEMU pro Windows na ARM (`feature
 Doplnit výsledky bodů z `runtime.md` §Co ověřit a `features/mcp/connection.md` §Ověření a `macos.md` §Co ověřit (včetně ikony, spojky a aktualizace ze šablony v34–v36).
 
 ## Stav při přerušení (18. 12. 2026)
-- Hotové: `spec/` odpovídá `req/` a šabloně v51 (`macos.md`: ikony v liště, nabídka okna, okénko po odinstalaci). Všechny doručené generace jsou zpracované.
+- Hotové: `spec/` odpovídá `req/` a šabloně v53 (README ve více jazycích). Všechny doručené generace jsou zpracované, poslední `app_template-00f3d8b9` (v53).
 - Rozpracované: nic.
 - Další krok: čekat na novou generaci nebo zprávu. Očekávají se výsledky měření zátěže v klidu (`runtime.md` §Zátěž v klidu), velikostí balíčků a zkoušky trezoru na Macu (`macos.md` kritéria 7 a 8); podle nich upravit návrh nebo předat editorovi požadavků či šabloně.

@@ -1,0 +1,14 @@
+claim: A IA trabalha, o computador fica seguro
+copy_button: Copiar
+nav_source: Código-fonte
+nav_license: Licença
+nav_releases: Versões
+version_label: Versão
+language_name: Português
+image_alt:
+  banner: Logótipo boxmybot.com e uma caixa de cartão com olhos de robô
+  security_layers: Ogre com a inscrição «Layers!»
+  isolation_windows: 'Camadas de isolamento no Windows: um computador com a minha conta, que contém a app para desktop ChatGPT / Claude e os meus dados. O ChatGPT / Claude está ligado ao BoxMyBot por MCP. Dentro do BoxMyBot, uma máquina virtual (QEMU) com Linux (Alpine) corre no isolamento do Windows (AppContainer). O Linux oferece Python, uma shell, Git, ImageMagick, curl, jq e ferramentas padrão do Linux; o utilizador do projeto tem lá uma pasta do projeto e executa comandos que trabalham com ela. A pasta do projeto chega aos dados do projeto dentro dos meus dados através da firewall do BoxMyBot, e os comandos chegam à internet através da firewall. Ao lado da máquina virtual, o BoxMyBot oferece um navegador (Chromium), Git (GitHub) e cópia para servidores (SFTP, FTPS).'
+  isolation_macos: 'Camadas de isolamento no Mac: um computador com a minha conta, que contém a app para desktop ChatGPT / Claude e os meus dados. O ChatGPT / Claude está ligado ao BoxMyBot por MCP. Dentro do BoxMyBot corre uma máquina virtual (Virtualization.framework) com Linux (Alpine). O Linux oferece Python, uma shell, Git, ImageMagick, curl, jq e ferramentas padrão do Linux; o utilizador do projeto tem lá uma pasta do projeto e executa comandos que trabalham com ela. A pasta do projeto chega aos dados do projeto dentro dos meus dados através da firewall do BoxMyBot, e os comandos chegam à internet através da firewall. Ao lado da máquina virtual, o BoxMyBot oferece um navegador (Chromium), Git (GitHub) e cópia para servidores (SFTP, FTPS).'
+  isolation_linux: 'Camadas de isolamento no Linux: um computador com a minha conta, que contém a app para desktop ChatGPT / Claude e os meus dados. O ChatGPT / Claude está ligado ao BoxMyBot por MCP. Dentro do BoxMyBot, uma máquina virtual (QEMU, KVM) com Linux (Alpine) corre no isolamento do Linux (Landlock, seccomp). O Linux oferece Python, uma shell, Git, ImageMagick, curl, jq e ferramentas padrão do Linux; o utilizador do projeto tem lá uma pasta do projeto e executa comandos que trabalham com ela. A pasta do projeto chega aos dados do projeto dentro dos meus dados através da firewall do BoxMyBot, e os comandos chegam à internet através da firewall. Ao lado da máquina virtual, o BoxMyBot oferece um navegador (Chromium), Git (GitHub) e cópia para servidores (SFTP, FTPS).'
+  app_icon: Ícone da app BoxMyBot

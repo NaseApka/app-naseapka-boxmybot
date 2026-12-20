@@ -1,3 +1,8 @@
+## Osm jazyků (spec-b4c12c19, spec-efd31d5d; 19. 12. 2026)
+- Hotové: `locales/` a `doc/boxmybot/<jazyk>/` v 8 jazycích (překlad AI, lidsky nezkontrolovaný), `i18n` s `en` jako náhradním, volba jazyka v Nastavení jako rozbalovací seznam, web `/<jazyk>/` s přesměrováním, testy.
+- Šablona v52/v53 převzatá (instalace v 8 jazycích, `locales/<jazyk>/install.ftl`). Ve Windows neověřené: instalátor a `install.ps1` v angličtině a jednom dalším jazyce (distribution krit. 17).
+- Ruční kontrola (ui krit. 16, documentation krit. 9): každý jazyk v okně 800 × 600 a namátkou soubor dokumentace; přeložené popisky Windows/macOS/Ubuntu v `installation.md` a `separate-account.md` jsou odhadem.
+
 ## Stav při přerušení (18. 12. 2026 odpoledne)
 - Hotové: šablona v47 převzatá včetně opravy z 18. 12. večer (mazání staré verze až po převzetí zámku), `dist/` přestavěné po ní; (`template.yaml` v47), všechny doručené generace potvrzené; tajemství na Macu v `vault.bin` (`src/vault_file.rs`, testy, Nastavení nabídne smazání nečitelných, `doc/operations.md`); na Macu ověřeny krit. 2, 6, 8, aktualizace z `~/Applications`, Codex přes spojku, Chromium, místo na disku; `make check` prošel; `dist/` přestavěné (0.1.0, Linux `.tar.xz`, Windows zip + instalátor) 15:34.
 - Mac (virtuál `macos`) od 18. 12. odpoledne funguje i s obrazovkou. Na Macu je nainstalovaná 0.1.1 (zkušební verze z `~/bmb2`), projekty `mactest`, `macweb`, účet `test2`.

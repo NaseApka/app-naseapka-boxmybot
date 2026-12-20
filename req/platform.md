@@ -51,3 +51,6 @@ Když neběží žádný příkaz, přenos ani jiná práce zadaná agentem nebo
 
 ## R17 · kvalitativní · zákazník
 Instalační balíčky ([[R14]]) jsou co nejmenší. Obsahují jen to, co appka potřebuje k funkcím slíbeným v požadavcích; nepoužívané části přibalených programů, jejich dokumentace, ladicí data a dočasné soubory ze sestavení v nich nejsou. Zmenšení nesmí odebrat slíbenou funkci, zhoršit bezpečnost ani znatelně prodloužit instalaci nebo start Linuxu ([[sandbox/R9]]). Co appka potřebuje k první práci agenta, zůstává v balíčku a nestahuje se až dodatečně. Velikost každého balíčku se uvádí u vydání ([[R7]]); návod ke stažení ji neuvádí. Před každým vydáním se porovná s předchozím; naroste-li o více než 10 %, vydání se zveřejní jen s vědomým souhlasem NašíApky.
+
+## R18 · funkční · zákazník
+Instalační příkaz ([[R2]]) i instalátor a odinstalátor pro Windows mluví ve stejných osmi jazycích jako okno appky ([[ui/R16]]), podle jazyka systému; když ho nepodporujeme, anglicky. Platí to i pro kontrolu počítače, dotaz na pokračování a hlášky při selhání ([[logging/R6]]). Splněno, když na systému v kterémkoli z osmi jazyků instalace ani odinstalace neukáže text v jiném jazyce.

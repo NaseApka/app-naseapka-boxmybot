@@ -1,3 +1,9 @@
+- type: vylepšení
+  title: Obrázky a názvy stránek na webu
+  text: Web boxmybot.com ukazuje úvodní obrázek, ikonu appky v záhlaví i na kartě prohlížeče a obrázky, jak vás appka chrání ve Windows, na Macu a v Linuxu. Stránky mají srozumitelné názvy, podle kterých je v prohlížeči snadno najdete.
+- type: novinka
+  title: Osm jazyků
+  text: Okno, nabídka ikony, upozornění i kontrola, že vše funguje, jsou česky, anglicky, německy, francouzsky, španělsky, polsky, italsky a portugalsky. Jazyk se řídí systémem a jde změnit v Nastavení; když jazyk systému appka nemá, mluví anglicky. Instalace, instalátor pro Windows, dokumentace i web jsou ve stejných osmi jazycích.
 - type: oprava
   title: Srozumitelné odmítnutí šablony
   text: Když šablonu projektu nejde přidat, appka česky řekne proč a co s tím, třeba že je soubor poškozený nebo že šablona nesmí obsahovat hesla. Starší verzi šablony, než máte přidanou, rovnou řekne, že ji přidat nejde.

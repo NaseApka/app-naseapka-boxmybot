@@ -8,11 +8,15 @@ makensis."""
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import install_texts
+
 NSI = ROOT / "installer" / "windows.nsi"
 
 
@@ -32,7 +36,7 @@ class AbortNoteTest(unittest.TestCase):
 
     def test_cleanup_sets_the_note_and_prints_it(self):
         body = function_body(self.text, "FailCleanup")
-        self.assertIn("Zůstala vám dosavadní verze", body)
+        self.assertIn("$(installer_kept_previous)", body)
         self.assertLess(body.rindex("StrCpy $AbortNote"), body.index('DetailPrint "$AbortNote"'))
         self.assertLess(body.index("SetDetailsPrint both"), body.index('DetailPrint "$AbortNote"'))
 
@@ -60,10 +64,17 @@ class CompileTest(unittest.TestCase):
                 ["python3", "scripts/make_icon.py", "assets/media/app.png", str(icon)],
                 cwd=ROOT, check=True,
             )
-            for contact in ([], ["-DSUPPORT_CONTACT=podpora@example.cz"]):
+            # The app's texts, and the same texts in more languages (SPEC.md
+            # §Jazyk instalace): NSIS must know every language of the table.
+            czech = install_texts.load(ROOT)
+            many = {code: next(iter(czech.values())) for code in ("en", *install_texts.NSIS_LANGUAGES)}
+            script = NSI.read_text(encoding="utf-8")
+            for name, texts in (("app", czech), ("many", many)):
+                (tmp / f"{name}.nsh").write_text(install_texts.nsis(texts, script), encoding="utf-8")
+            for contact, lang in (([], "app"), (["-DSUPPORT_CONTACT=podpora@example.cz"], "many")):
                 result = subprocess.run(
                     ["makensis", "-V2", "-WX", *contact, "-DAPP_ID=app", "-DVERSION=0.0.0",
-                     "-DARCH=x86_64", f"-DSRC={src}", f"-DICON={icon}",
+                     "-DARCH=x86_64", f"-DSRC={src}", f"-DICON={icon}", f"-DLANG_NSH={tmp / lang}.nsh",
                      f"-DOUTFILE={tmp / 'app-0.0.0-x86_64-windows-setup.exe.part'}", str(NSI)],
                     cwd=ROOT, check=False, capture_output=True, text=True,
                 )

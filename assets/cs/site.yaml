@@ -1,0 +1,14 @@
+claim: AI pracuje, počítač zůstává v bezpečí
+copy_button: Zkopírovat
+nav_source: Zdrojový kód
+nav_license: Licence
+nav_releases: Vydání
+version_label: Verze
+language_name: Čeština
+image_alt:
+  banner: Logo boxmybot.com a kartonová krabice s očima robota
+  security_layers: Zlobr s nápisem „Layers!“
+  isolation_windows: 'Vrstvy izolace ve Windows: počítač a v něm můj účet s desktopovou verzí ChatGPT / Claude a mými daty. ChatGPT / Claude je připojený k BoxMyBot přes MCP. Uvnitř BoxMyBot běží v izolaci Windows (AppContainer) virtuální počítač (QEMU) s Linuxem (Alpine). Linux nabízí Python, shell, Git, ImageMagick, curl, jq a standardní linuxové nástroje; projektový uživatel v něm má projektovou složku a spouští příkazy, které pracují s projektovou složkou. Projektová složka vede přes firewall BoxMyBot k projektovým datům uvnitř mých dat a příkazy přes firewall na internet. BoxMyBot vedle virtuálního počítače nabízí prohlížeč (Chromium), Git (GitHub) a kopírování na servery (SFTP, FTPS).'
+  isolation_macos: 'Vrstvy izolace na Macu: počítač a v něm můj účet s desktopovou verzí ChatGPT / Claude a mými daty. ChatGPT / Claude je připojený k BoxMyBot přes MCP. Uvnitř BoxMyBot běží virtuální počítač (Virtualization.framework) s Linuxem (Alpine). Linux nabízí Python, shell, Git, ImageMagick, curl, jq a standardní linuxové nástroje; projektový uživatel v něm má projektovou složku a spouští příkazy, které pracují s projektovou složkou. Projektová složka vede přes firewall BoxMyBot k projektovým datům uvnitř mých dat a příkazy přes firewall na internet. BoxMyBot vedle virtuálního počítače nabízí prohlížeč (Chromium), Git (GitHub) a kopírování na servery (SFTP, FTPS).'
+  isolation_linux: 'Vrstvy izolace v Linuxu: počítač a v něm můj účet s desktopovou verzí ChatGPT / Claude a mými daty. ChatGPT / Claude je připojený k BoxMyBot přes MCP. Uvnitř BoxMyBot běží v izolaci Linuxu (Landlock, seccomp) virtuální počítač (QEMU, KVM) s Linuxem (Alpine). Linux nabízí Python, shell, Git, ImageMagick, curl, jq a standardní linuxové nástroje; projektový uživatel v něm má projektovou složku a spouští příkazy, které pracují s projektovou složkou. Projektová složka vede přes firewall BoxMyBot k projektovým datům uvnitř mých dat a příkazy přes firewall na internet. BoxMyBot vedle virtuálního počítače nabízí prohlížeč (Chromium), Git (GitHub) a kopírování na servery (SFTP, FTPS).'
+  app_icon: Ikona appky BoxMyBot

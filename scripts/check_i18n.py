@@ -4,7 +4,10 @@
 1. every key used by the code exists and gets exactly its variables,
 2. no text is unused,
 3. all languages have the same keys and variables,
-4. no Czech text is written directly in the code outside tests and comments.
+4. no Czech text is written directly in the code outside tests and comments,
+5. the texts of the installation (locales/*/install.ftl, SPEC.md §Jazyk
+   instalace) have the allowed form, the same keys and variables in all
+   languages, and the scripts in installer/ use exactly them.
 
 Text without diacritics is not recognised as Czech; code review covers that.
 
@@ -17,6 +20,8 @@ import re
 import sys
 from pathlib import Path
 
+import install_texts
+
 LOCALES = Path("locales")
 FALLBACK = "cs"
 CZECH = re.compile(r"[áčďéěíňóřšťúůýž]", re.IGNORECASE)
@@ -28,6 +33,38 @@ TESTS = re.compile(r"^#\[cfg\(test\)\]\nmod \w+ \{.*?^\}", re.MULTILINE | re.DOT
 CALL = re.compile(r"(?<![\w.])(?:i18n::)?(tr|tr_args)\(\s*")
 # Used by i18n.rs itself through its private function.
 INTERNAL_KEYS = {"language-name"}
+# How the files in installer/ use a text of install.ftl.
+INSTALL_USES = {
+    "install.sh": re.compile(r"\$\(t ([a-z0-9-]+)"),
+    "install.ps1": re.compile(r"\(T '([a-z0-9-]+)'"),
+    "windows.nsi": install_texts.NSIS_USE,
+}
+
+
+def check_install() -> list[str]:
+    try:
+        texts = install_texts.load(Path("."))
+    except install_texts.TextsError as e:
+        return [str(e)]
+    problems = []
+    first, *others = texts
+    reference = texts[first]
+    for code in others:
+        for key in sorted(reference.keys() ^ texts[code].keys()):
+            problems.append(f"{code}/install.ftl: klíč {key} není ve všech jazycích")
+        for key in sorted(reference.keys() & texts[code].keys()):
+            if install_texts.variables(reference[key]) != install_texts.variables(texts[code][key]):
+                problems.append(f"{code}/install.ftl: {key} má jiné proměnné než {first}")
+    used = set()
+    for name, pattern in INSTALL_USES.items():
+        for key in pattern.findall((Path("installer") / name).read_text(encoding="utf-8")):
+            key = key.replace("_", "-")
+            used.add(key)
+            if key not in reference:
+                problems.append(f"installer/{name}: neznámý klíč {key} (install.ftl)")
+    for key in sorted(reference.keys() - used):
+        problems.append(f"install.ftl: nepoužitý klíč {key}")
+    return problems
 
 
 def blank(text: str) -> str:
@@ -120,6 +157,7 @@ def main() -> int:
     for key in sorted(texts.keys() - used):
         problems.append(f"nepoužitý klíč {key}")
 
+    problems += check_install()
     for problem in problems:
         print(f"CHYBA: {problem}", file=sys.stderr)
     if problems:

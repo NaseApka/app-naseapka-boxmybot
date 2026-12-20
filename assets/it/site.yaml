@@ -1,0 +1,14 @@
+claim: L’IA lavora, il computer resta al sicuro
+copy_button: Copia
+nav_source: Codice sorgente
+nav_license: Licenza
+nav_releases: Versioni
+version_label: Versione
+language_name: Italiano
+image_alt:
+  banner: Logo boxmybot.com e una scatola di cartone con occhi da robot
+  security_layers: Orco con la scritta «Layers!»
+  isolation_windows: 'Livelli di isolamento su Windows: un computer con il mio account, che contiene l’app desktop ChatGPT / Claude e i miei dati. ChatGPT / Claude è collegato a BoxMyBot tramite MCP. Dentro BoxMyBot, nell’isolamento Windows (AppContainer), gira una macchina virtuale (QEMU) con Linux (Alpine). Linux offre Python, una shell, Git, ImageMagick, curl, jq e gli strumenti Linux standard; l’utente del progetto vi ha una cartella del progetto ed esegue comandi che lavorano con essa. La cartella del progetto raggiunge i dati del progetto nei miei dati attraverso il firewall di BoxMyBot, e i comandi raggiungono internet attraverso il firewall. Accanto alla macchina virtuale, BoxMyBot offre un browser (Chromium), Git (GitHub) e la copia sui server (SFTP, FTPS).'
+  isolation_macos: 'Livelli di isolamento su Mac: un computer con il mio account, che contiene l’app desktop ChatGPT / Claude e i miei dati. ChatGPT / Claude è collegato a BoxMyBot tramite MCP. Dentro BoxMyBot gira una macchina virtuale (Virtualization.framework) con Linux (Alpine). Linux offre Python, una shell, Git, ImageMagick, curl, jq e gli strumenti Linux standard; l’utente del progetto vi ha una cartella del progetto ed esegue comandi che lavorano con essa. La cartella del progetto raggiunge i dati del progetto nei miei dati attraverso il firewall di BoxMyBot, e i comandi raggiungono internet attraverso il firewall. Accanto alla macchina virtuale, BoxMyBot offre un browser (Chromium), Git (GitHub) e la copia sui server (SFTP, FTPS).'
+  isolation_linux: 'Livelli di isolamento su Linux: un computer con il mio account, che contiene l’app desktop ChatGPT / Claude e i miei dati. ChatGPT / Claude è collegato a BoxMyBot tramite MCP. Dentro BoxMyBot, nell’isolamento Linux (Landlock, seccomp), gira una macchina virtuale (QEMU, KVM) con Linux (Alpine). Linux offre Python, una shell, Git, ImageMagick, curl, jq e gli strumenti Linux standard; l’utente del progetto vi ha una cartella del progetto ed esegue comandi che lavorano con essa. La cartella del progetto raggiunge i dati del progetto nei miei dati attraverso il firewall di BoxMyBot, e i comandi raggiungono internet attraverso il firewall. Accanto alla macchina virtuale, BoxMyBot offre un browser (Chromium), Git (GitHub) e la copia sui server (SFTP, FTPS).'
+  app_icon: Icona dell’app BoxMyBot

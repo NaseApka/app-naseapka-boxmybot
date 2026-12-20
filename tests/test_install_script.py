@@ -18,6 +18,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
+import install_texts
 import release
 
 FIXTURES = Path(__file__).parent / "fixtures" / "release"
@@ -76,7 +77,9 @@ class InstallScriptTest(unittest.TestCase):
         self.url = f"https://127.0.0.1:{self.server.server_address[1]}"
         self.publish(FAKE_APP)
 
-    def publish(self, app_text: str, settings: dict = SETTINGS, flat: bool = False) -> None:
+    def publish(
+        self, app_text: str, settings: dict = SETTINGS, flat: bool = False, texts: dict | None = None
+    ) -> None:
         dist = self.root / "dist"
         shutil.rmtree(dist, ignore_errors=True)
         package = dist / "app-1.3.0-x86_64-linux"
@@ -93,10 +96,17 @@ class InstallScriptTest(unittest.TestCase):
         shutil.copy(archive, (self.site if flat else self.site / "1.3.0") / archive.name)
         # The other key first: any of the keys may sign.
         keys = [FIXTURES / "other-key.pem", FIXTURES / "test-key.pem"]
-        release.write_scripts(self.root / "scripts", "app", self.url, keys, settings)
+        release.write_scripts(self.root / "scripts", "app", self.url, keys, settings, texts)
 
-    def install(self, *args: str, tools: Path | None = None) -> subprocess.CompletedProcess:
+    def install(
+        self, *args: str, tools: Path | None = None, lang: str | None = "cs_CZ.UTF-8"
+    ) -> subprocess.CompletedProcess:
+        # The Czech source texts; the fallback of the app is English.
         env = {**os.environ, "HOME": str(self.home), "CURL_CA_BUNDLE": str(self.cert)}
+        for name in ("LC_ALL", "LC_MESSAGES", "LANG"):
+            env.pop(name, None)
+        if lang is not None:
+            env["LANG"] = lang
         if tools:
             env["PATH"] = f"{tools}:{env['PATH']}"
         for name in ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
@@ -245,6 +255,51 @@ class InstallScriptTest(unittest.TestCase):
                 self.assertEqual("Upozornění" in result.stderr, warned, result.stderr)
                 if warned:
                     self.assertIn(f"nix 99 (tady je {here})", result.stderr)
+
+    def test_language_follows_lang_and_falls_back_to_the_first(self):
+        """SPEC.md §Jazyk instalace: the first language of the app is the fallback."""
+        czech = install_texts.load()["cs"]
+        english = {**czech, "install-unknown-switch": "unknown switch { $switch }",
+                   "install-failed": "Installing { $app } failed: { $reason }",
+                   "install-done-linux": "Done: { $app } { $version } is in the app list."}
+        self.publish(FAKE_APP, texts={"en": english, "cs": czech})
+        for lang, expected in (
+            ("cs_CZ.UTF-8", "Instalace app selhala: neznámý přepínač --nope"),
+            ("en_GB.UTF-8", "Installing app failed: unknown switch --nope"),
+            ("de_DE.UTF-8", "Installing app failed: unknown switch --nope"),
+            ("", "Installing app failed: unknown switch --nope"),
+            ("C", "Installing app failed: unknown switch --nope"),
+        ):
+            with self.subTest(lang):
+                result = self.install("--nope", lang=lang)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(expected, result.stderr)
+        result = self.install(lang="en_US.UTF-8")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Done: app 1.3.0 is in the app list.", result.stderr)
+
+    def test_text_with_shell_characters_stays_literal(self):
+        czech = install_texts.load()["cs"]
+        tricky = {**czech, "install-unknown-switch": "a \\ \" $HOME `id` ' { $switch }"}
+        self.publish(FAKE_APP, texts={"cs": tricky})
+        result = self.install("--nope")
+        self.assertIn("a \\ \" $HOME `id` ' --nope", result.stderr)
+
+
+class InstallTextsTest(unittest.TestCase):
+    def parse(self, text: str) -> dict:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "install.ftl"
+            path.write_text(text, encoding="utf-8")
+            return install_texts.parse(path)
+
+    def test_variables_are_normalised(self):
+        self.assertEqual(self.parse("# c\na-b = x {$name} y\n"), {"a-b": "x { $name } y"})
+
+    def test_other_fluent_is_refused(self):
+        for text in ("a = { NUMBER($n) }\n", "a = {\"{\"}\n", "a =\n    x\n", "a = x\na = y\n"):
+            with self.subTest(text), self.assertRaises(install_texts.TextsError):
+                self.parse(text)
 
 
 if __name__ == "__main__":

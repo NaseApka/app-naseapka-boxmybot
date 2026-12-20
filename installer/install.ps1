@@ -26,6 +26,20 @@ $Keys = @(
 $FirstRun = @()
 @SWITCH_ARGS@
 
+# Texts in the languages of the app (SPEC.md §Jazyk instalace): the language
+# of Windows, or the first language of the app.
+$Texts = @{
+@TEXTS@
+}
+$Lang = (Get-UICulture).TwoLetterISOLanguageName
+if (-not $Texts.ContainsKey($Lang)) { $Lang = '@FALLBACK@' }
+# The text <key> from locales/*/install.ftl with its variables.
+function T([string]$Key, [hashtable]$Vars = @{}) {
+    $text = $Texts[$Lang][$Key]
+    foreach ($name in $Vars.Keys) { $text = $text.Replace('{ $' + $name + ' }', [string]$Vars[$name]) }
+    $text
+}
+
 # Record of a failure for the app (SPEC.md §Záznam o selhání instalace). Never
 # a path, an address or the text of an error: the app only takes known values.
 $Record = Join-Path $env:LOCALAPPDATA "naseapka\$App\cache\install-failure.txt"
@@ -41,13 +55,13 @@ function Save-Failure([string]$Code, [string]$ErrorNumber) {
         New-Item -ItemType Directory -Force -Path (Split-Path $Record) | Out-Null
         [IO.File]::WriteAllText($Record, ($lines -join "`n") + "`n")
     } catch {
-        Write-Host 'Záznam o selhání se nepodařilo zapsat.'
+        Write-Host (T 'install-record-failed')
     }
 }
 # Never `exit`: under `irm | iex` it would close the user's window.
 function Fail([string]$Code, [string]$Message, [string]$ErrorNumber) {
     Save-Failure $Code $ErrorNumber
-    throw "Instalace $App selhala: $Message (krok $($State.Step), kód $Code)"
+    throw (T 'install-failed-at' @{ app = $App; reason = $Message; step = $State.Step; code = $Code })
 }
 
 try {
@@ -56,33 +70,33 @@ try {
     $arch = switch ($native) {
         'AMD64' { 'x86_64' }
         'ARM64' { 'aarch64' }
-        default { Fail 'unsupported-processor' "procesor $native není podporovaný" }
+        default { Fail 'unsupported-processor' (T 'install-windows-processor' @{ processor = $native }) }
     }
 
     $unmet = @()
     $build = [int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuildNumber
     if ($MinBuild -and $build -lt [int]$MinBuild) {
-        $unmet += "Windows sestavení $MinBuild nebo novější (tady je $build)"
+        $unmet += T 'install-unmet-windows' @{ required = $MinBuild; found = $build }
     }
     # Windows reports a little less memory than is installed.
     $memory = [int]((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1MB)
     if ($MinMemoryMb -and $memory -lt [int]$MinMemoryMb) {
-        $unmet += "paměť aspoň $MinMemoryMb MB (tady je $memory MB)"
+        $unmet += T 'install-unmet-memory' @{ required = $MinMemoryMb; found = $memory }
     }
     $cpus = [Environment]::ProcessorCount
     if ($MinCpus -and $cpus -lt [int]$MinCpus) {
-        $unmet += "aspoň $MinCpus logické procesory (tady jsou $cpus)"
+        $unmet += T 'install-unmet-cpus' @{ required = $MinCpus; found = $cpus }
     }
     if ($unmet) {
-        Write-Host "Tenhle počítač nesplňuje, co $App potřebuje:"
+        Write-Host (T 'install-unmet-title' @{ app = $App })
         $unmet | ForEach-Object { Write-Host "  - $_" }
-        Write-Host 'Program nemusí fungovat správně.'
+        Write-Host (T 'install-unmet-risk')
         if (-not $Force) {
-            $answer = Read-Host 'Přesto nainstalovat? [a/N]'
-            if ($answer -notmatch '^(a|ano|y|yes)$') {
+            $answer = (Read-Host (T 'install-ask-terminal')).Trim().ToLower()
+            if (-not $answer -or ((T 'install-yes-answers').Split(' ') + 'y', 'yes') -notcontains $answer) {
                 # The user's decision, not a failure to record.
                 $State.Done = $true
-                throw "Instalace $App selhala: zrušeno"
+                throw (T 'install-failed' @{ app = $App; reason = (T 'install-cancelled') })
             }
         }
     }
@@ -97,7 +111,7 @@ try {
             } catch {
                 $status = ''
                 if ($_.Exception.Response) { $status = [string][int]$_.Exception.Response.StatusCode }
-                Fail 'download-failed' "nejde stáhnout $UpdateUrl/$Path ($($_.Exception.Message))" $status
+                Fail 'download-failed' ((T 'install-download-failed' @{ address = "$UpdateUrl/$Path" }) + " ($($_.Exception.Message))") $status
             }
             $out
         }
@@ -116,29 +130,29 @@ try {
             if ($rsa.VerifyData($json, 'SHA256', $signature)) { $signed = $true }
             $rsa.Dispose()
         }
-        if (-not $signed) { Fail 'bad-signature' 'podpis popisu vydání nesouhlasí s klíčem NašíApky' }
+        if (-not $signed) { Fail 'bad-signature' (T 'install-bad-signature') }
 
         $info = [Text.Encoding]::UTF8.GetString($json) | ConvertFrom-Json
-        if ($info.app -ne $App) { Fail 'wrong-app' 'popis vydání patří jiné appce' }
+        if ($info.app -ne $App) { Fail 'wrong-app' (T 'install-wrong-app') }
         $State.Version = [string]$info.version
         $package = $info.packages | Where-Object {
             $_.os -eq 'windows' -and $_.arch -eq $arch -and $_.kind -eq 'installer'
         } | Select-Object -First 1
-        if (-not $package) { Fail 'no-package' "vydání $($info.version) nemá instalátor pro $arch" }
+        if (-not $package) { Fail 'no-package' (T 'install-no-installer' @{ version = $info.version; processor = $arch }) }
         # <version>/<name>, or just <name> on GitHub Releases (SPEC.md §Cesty vydání).
         if (($package.path -ne "$($info.version)/$($package.name)" -and $package.path -ne $package.name) -or $package.name -match '[\\/]') {
-            Fail 'bad-path' "neplatná cesta balíčku $($package.path)"
+            Fail 'bad-path' (T 'install-bad-path' @{ path = $package.path })
         }
 
-        Write-Host "Stahuji $App $($info.version) pro $arch…"
+        Write-Host (T 'install-downloading' @{ app = $App; version = "$($info.version) ($arch)" })
         $State.Step = 'download-package'
         $setup = Get-File $package.path
         $State.Step = 'verify-package'
         if ((Get-Item $setup).Length -ne [int64]$package.size) {
-            Fail 'bad-size' 'velikost instalátoru nesouhlasí s popisem vydání'
+            Fail 'bad-size' (T 'install-bad-size')
         }
         if ((Get-FileHash -Algorithm SHA256 $setup).Hash.ToLower() -ne $package.sha256) {
-            Fail 'bad-checksum' 'kontrolní součet instalátoru nesouhlasí s popisem vydání'
+            Fail 'bad-checksum' (T 'install-bad-checksum')
         }
 
         # Silent installation for this user; the installer stops the running app
@@ -158,18 +172,18 @@ try {
             if (Test-Path $Record) {
                 $State.Done = $true
                 $saved = @(Get-Content $Record | Where-Object { $_ -match '^(step|code)=' }) -join ', '
-                throw "Instalace $App selhala: instalátor skončil kódem $($process.ExitCode) ($saved)"
+                throw (T 'install-failed' @{ app = $App; reason = (T 'install-installer-exit' @{ number = $process.ExitCode }) + " ($saved)" })
             }
-            Fail 'installer-failed' "instalátor skončil kódem $($process.ExitCode)" $process.ExitCode
+            Fail 'installer-failed' (T 'install-installer-exit' @{ number = $process.ExitCode }) $process.ExitCode
         }
-        Write-Host "Hotovo: $App $($info.version) je v nabídce Start."
+        Write-Host (T 'install-done-windows' @{ app = $App; version = $info.version })
     } finally {
         Remove-Item -Recurse -Force -Path $temp -ErrorAction SilentlyContinue
     }
 } catch {
     if (-not $State.Done) {
         Save-Failure 'unexpected' ([string]$_.Exception.HResult)
-        Write-Host "Instalace $App selhala (krok $($State.Step), kód unexpected)."
+        Write-Host (T 'install-failed-unexpected' @{ app = $App; step = $State.Step })
     }
     throw
 }

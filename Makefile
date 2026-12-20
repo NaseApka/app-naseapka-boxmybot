@@ -121,7 +121,9 @@ windows-%: toolchain-%
 	$(call archive_zip,$(PKG))
 ifeq ($(WINDOWS_INSTALLER),1)
 	python3 scripts/make_icon.py assets/media/app.png $(DIST)/app.ico
+	python3 scripts/install_texts.py nsis $(DIST)/install-lang.nsh
 	makensis -V2 -WX $(NSIS_REQUIREMENTS) -DAPP_ID=$(APP) -DVERSION=$(VERSION) -DARCH=$* -DSRC=../$(DIST)/$(PKG) -DICON=../$(DIST)/app.ico \
+		-DLANG_NSH=../$(DIST)/install-lang.nsh \
 		-DOUTFILE=../$(DIST)/$(PKG)-setup.exe.part installer/windows.nsi
 	mv $(DIST)/$(PKG)-setup.exe.part $(DIST)/$(PKG)-setup.exe
 endif

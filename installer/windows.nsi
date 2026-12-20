@@ -39,23 +39,21 @@ Var Replaced ; 1 = the previous version waits in $INSTDIR.old
 Var Recorded ; 1 = the failure is already in the record for the app
 Var RunArgs  ; /RUNARGS=<switches> from the install script, for the first start
 Var WasRunning ; 1 = the installer stopped the running app
-Var FailStep   ; step and code of the failure, for the user
-Var FailCode
 Var AbortNote  ; subtitle of the page after a failure
 Var Cleaned    ; 1 = FailCleanup ran
 
-; How the user reports a failure, appended to every message about it.
+; How the user reports a failure, appended to every message about it. The
+; step and code of the failure are in $T_step and $T_code.
 !ifdef SUPPORT_CONTACT
-  !define REPORT_PREFIX "Pošlete na ${SUPPORT_CONTACT}: "
-  !define RETRY_REPORT "Nepomůže-li to, pošlete na ${SUPPORT_CONTACT}: "
+  !define REPORT "$(installer_report_contact)"
+  !define RETRY_REPORT "$(installer_retry_report_contact)"
 !else
-  !define REPORT_PREFIX "Pro podporu: "
-  !define RETRY_REPORT "Pro podporu: "
+  !define REPORT "$(installer_report)"
+  !define RETRY_REPORT "$(installer_report)"
 !endif
-!define REPORT "${REPORT_PREFIX}krok $FailStep, kód $FailCode."
 
 ; After a failure the page keeps the step, the code and what stayed installed.
-!define MUI_INSTFILESPAGE_ABORTHEADER_TEXT "Instalace nebyla dokončena"
+!define MUI_INSTFILESPAGE_ABORTHEADER_TEXT "$(installer_not_finished)"
 !define MUI_INSTFILESPAGE_ABORTHEADER_SUBTEXT "$AbortNote"
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -64,7 +62,19 @@ UninstPage custom un.DataPage un.DataPageLeave
 ; The last page without the default picture of an old computer, like the
 ; other steps (U-57).
 UninstPage custom un.DonePage
-!insertmacro MUI_LANGUAGE "Czech"
+; Languages and texts from locales/*/install.ftl (SPEC.md §Jazyk instalace),
+; made by scripts/install_texts.py. NSIS picks the language of Windows, or the
+; first one. A text's variable { $x } is $T_x, set before the text is shown.
+!include "${LANG_NSH}"
+
+; Values the texts show; the rest is set where it is known.
+!macro SetTexts
+  !insertmacro ClearTextVariables
+  StrCpy $T_app "${DISPLAY_NAME}"
+!ifdef SUPPORT_CONTACT
+  StrCpy $T_contact "${SUPPORT_CONTACT}"
+!endif
+!macroend
 
 ; --- Record of a failure --------------------------------------------------
 
@@ -81,8 +91,8 @@ Function RecordFailure
   Exch $R1 ; code
   Exch
   Exch $R0 ; step
-  StrCpy $FailStep $R0
-  StrCpy $FailCode $R1
+  StrCpy $T_step $R0
+  StrCpy $T_code $R1
   Push $R2
   Push $R3
   Push $R4
@@ -127,6 +137,7 @@ FunctionEnd
 ; --- Requirements ---------------------------------------------------------
 
 Function .onInit
+  !insertmacro SetTexts
   StrCpy $Recorded 0
   StrCpy $Replaced 0
   StrCpy $WasRunning 0
@@ -146,16 +157,16 @@ Function .onInit
 !if "${ARCH}" == "aarch64"
   ${IfNot} ${IsNativeARM64}
     !insertmacro RecordFailure "check-computer" "unsupported-processor"
-    MessageBox MB_OK|MB_ICONSTOP "Tahle verze je jen pro počítače s procesorem ARM. Stáhněte si verzi x86_64.$\n$\n${REPORT}" /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "$(installer_arm_only)$\n$\n${REPORT}" /SD IDOK
     SetErrorLevel 2
     Quit
   ${EndIf}
 !else
   ${If} ${IsNativeARM64}
-    StrCpy $Unmet "$Unmet$\n• procesor x86-64 (tenhle počítač má ARM, program poběží pomaleji nebo vůbec)"
+    StrCpy $Unmet "$Unmet$\n• $(installer_unmet_arm)"
   ${ElseIfNot} ${IsNativeAMD64}
     !insertmacro RecordFailure "check-computer" "unsupported-processor"
-    MessageBox MB_OK|MB_ICONSTOP "Program potřebuje 64bitový počítač.$\n$\n${REPORT}" /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "$(installer_needs_64bit)$\n$\n${REPORT}" /SD IDOK
     SetErrorLevel 2
     Quit
   ${EndIf}
@@ -164,7 +175,9 @@ Function .onInit
 !ifdef MIN_BUILD
   ${WinVerGetBuild} $0
   ${If} $0 < ${MIN_BUILD}
-    StrCpy $Unmet "$Unmet$\n• Windows sestavení ${MIN_BUILD} nebo novější (tady je $0)"
+    StrCpy $T_required ${MIN_BUILD}
+    StrCpy $T_found $0
+    StrCpy $Unmet "$Unmet$\n• $(install_unmet_windows)"
   ${EndIf}
 !endif
 
@@ -180,7 +193,9 @@ Function .onInit
     System::Int64Op $3 / 1048576
     Pop $3
     ${If} $3 < ${MIN_RAM_MB}
-      StrCpy $Unmet "$Unmet$\n• paměť aspoň ${MIN_RAM_MB} MB (tady je $3 MB)"
+      StrCpy $T_required ${MIN_RAM_MB}
+      StrCpy $T_found $3
+      StrCpy $Unmet "$Unmet$\n• $(install_unmet_memory)"
     ${EndIf}
   ${EndIf}
 !endif
@@ -189,13 +204,15 @@ Function .onInit
   System::Call "kernel32::GetActiveProcessorCount(i 0xffff) i .r0"
   ${If} $0 > 0
   ${AndIf} $0 < ${MIN_CPUS}
-    StrCpy $Unmet "$Unmet$\n• aspoň ${MIN_CPUS} logické procesory (tady jsou $0)"
+    StrCpy $T_required ${MIN_CPUS}
+    StrCpy $T_found $0
+    StrCpy $Unmet "$Unmet$\n• $(install_unmet_cpus)"
   ${EndIf}
 !endif
 
   ; Silent run = update of an app the user already decided to install.
   ${If} $Unmet != ""
-    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "Tenhle počítač nesplňuje, co ${DISPLAY_NAME} potřebuje:$\n$Unmet$\n$\nProgram nemusí fungovat správně. Přesto nainstalovat?" /SD IDYES IDYES accepted
+    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "$(install_unmet_title)$\n$Unmet$\n$\n$(install_unmet_risk) $(installer_ask)" /SD IDYES IDYES accepted
     SetErrorLevel 1
     Quit
     accepted:
@@ -243,7 +260,7 @@ Function FailCleanup
   Call Rollback
   SetErrorLevel 2
   ${If} ${FileExists} "$INSTDIR\${APP_ID}.exe"
-    StrCpy $AbortNote "Zůstala vám dosavadní verze ${DISPLAY_NAME}. ${REPORT}"
+    StrCpy $AbortNote "$(installer_kept_previous) ${REPORT}"
     ${If} $WasRunning == 1
     ${OrIf} ${Silent}
       Exec '"$INSTDIR\${APP_ID}.exe"'
@@ -288,9 +305,9 @@ Section "Install"
       Sleep 500
     ${Loop}
     ${If} $Replaced <> 1
-      StrCpy $FailStep "replace"
-      StrCpy $FailCode "app-running"
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Soubory ${DISPLAY_NAME} používá jiný program, třeba antivirus. Zavřete ostatní programy a zkuste to znovu.$\n$\n${RETRY_REPORT}krok $FailStep, kód $FailCode." /SD IDCANCEL IDRETRY move
+      StrCpy $T_step "replace"
+      StrCpy $T_code "app-running"
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(installer_files_locked)$\n$\n${RETRY_REPORT}" /SD IDCANCEL IDRETRY move
       !insertmacro RecordFailure "replace" "app-running"
       Call Fail
     ${EndIf}
@@ -300,14 +317,14 @@ Section "Install"
   SetOverwrite try
   SetOutPath "$INSTDIR"
   ; Listing every file makes a run with a window several times slower.
-  DetailPrint "Rozbalují se soubory, může to trvat několik minut…"
+  DetailPrint "$(installer_unpacking)"
   SetDetailsPrint none
   File /r "${SRC}\*.*"
   SetDetailsPrint lastused
   WriteUninstaller "$INSTDIR\uninstall.exe"
   ${If} ${Errors}
     !insertmacro RecordFailure "unpack" "write-failed"
-    MessageBox MB_OK|MB_ICONSTOP "Soubory se nepodařilo zapsat. Zůstává předchozí stav.$\n$\n${REPORT}" /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "$(installer_write_failed)$\n$\n${REPORT}" /SD IDOK
     Call Fail
   ${EndIf}
   StrCpy $Replaced 0
@@ -402,6 +419,10 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+Function un.onInit
+  !insertmacro SetTexts
+FunctionEnd
+
 Function un.DataPage
   ; Total of the config, data, local data and cache directories (SPEC.md §Instalátor).
   StrCpy $R7 0
@@ -414,45 +435,52 @@ Function un.DataPage
   System::Int64Op $R7 / 1024
   Pop $R3
   ${If} $R8 <> 0
-    StrCpy $R4 "velikost se nepodařilo zjistit"
+    StrCpy $R4 "$(uninstaller_size_unknown)"
   ${ElseIf} $R3 == 0
     ${If} ${FileExists} "$APPDATA\naseapka\${APP_ID}\*.*"
     ${OrIf} ${FileExists} "$LOCALAPPDATA\naseapka\${APP_ID}\*.*"
-      StrCpy $R4 "méně než 1 kB"
+      StrCpy $R4 "$(uninstaller_size_small)"
     ${Else}
       Abort ; no user data: do not ask
     ${EndIf}
   ${ElseIf} $R3 < 1024
-    StrCpy $R4 "$R3 kB"
+    StrCpy $T_whole $R3
+    StrCpy $R4 "$(uninstaller_size_kb)"
   ${ElseIf} $R3 >= 1048576
     IntOp $R5 $R3 / 1048576
     IntOp $R6 $R3 % 1048576
     IntOp $R6 $R6 * 10
     IntOp $R6 $R6 / 1048576
-    StrCpy $R4 "$R5,$R6 GB"
+    StrCpy $T_whole $R5
+    StrCpy $T_tenths $R6
+    StrCpy $R4 "$(uninstaller_size_gb)"
   ${Else}
     IntOp $R5 $R3 / 1024
     IntOp $R6 $R3 % 1024
     IntOp $R6 $R6 * 10
     IntOp $R6 $R6 / 1024
-    StrCpy $R4 "$R5,$R6 MB"
+    StrCpy $T_whole $R5
+    StrCpy $T_tenths $R6
+    StrCpy $R4 "$(uninstaller_size_mb)"
   ${EndIf}
-  !insertmacro MUI_HEADER_TEXT "Uživatelská data" "Data a nastavení se běžně ponechávají."
+  !insertmacro MUI_HEADER_TEXT "$(uninstaller_data_title)" "$(uninstaller_data_subtitle)"
   nsDialogs::Create 1018
   Pop $0
-  ${NSD_CreateCheckbox} 0 0 100% 12u "Smazat i moje data a nastavení ($R4)"
+  StrCpy $T_size $R4
+  ${NSD_CreateCheckbox} 0 0 100% 12u "$(uninstaller_delete_data)"
   Pop $DeleteDataBox
-  ${NSD_CreateLabel} 12u 16u -12u 36u "Smaže nastavení a Linux včetně všeho, co si v něm projekty uložily. Složky projektů s vašimi soubory zůstanou."
+  ${NSD_CreateLabel} 12u 16u -12u 36u "$(uninstaller_data_note)"
   Pop $0
   nsDialogs::Show
 FunctionEnd
 
 ; The app does not change the agents' settings (spec distribution.md §Odinstalace).
 Function un.DonePage
-  !insertmacro MUI_HEADER_TEXT "BoxMyBot je odinstalovaný" "Složky projektů zůstaly beze změny."
+  !insertmacro MUI_HEADER_TEXT "$(uninstaller_done_title)" "$(uninstaller_done_subtitle)"
   nsDialogs::Create 1018
   Pop $0
-  ${NSD_CreateLabel} 0 0 100% 100% "Propojení s agenty si odeberte sami:$\r$\n$\r$\n- Claude: Settings, Desktop app, Extensions, BoxMyBot, Uninstall.$\r$\n- Codex: v souboru $PROFILE\.codex\config.toml smažte část [mcp_servers.boxmybot].$\r$\n$\r$\nPostup je i v návodu ke stažení."
+  StrCpy $T_file "$PROFILE\.codex\config.toml"
+  ${NSD_CreateLabel} 0 0 100% 100% "$(uninstaller_done_agents)$\r$\n$\r$\n- $(uninstaller_done_claude)$\r$\n- $(uninstaller_done_codex)$\r$\n$\r$\n$(uninstaller_done_guide)"
   Pop $0
   nsDialogs::Show
 FunctionEnd
@@ -476,16 +504,18 @@ Section "Uninstall"
     ClearErrors
     ExecWait '"$INSTDIR\${APP_ID}.exe" --uninstall-cleanup$1 "--report=$2"' $0
     ${If} ${Errors}
-      StrCpy $0 "nespuštěno"
+      StrCpy $0 "$(uninstaller_not_started)"
     ${EndIf}
     ${If} $0 != 0
-      StrCpy $3 "kód $0"
+      StrCpy $T_number $0
+      StrCpy $3 "$(uninstaller_exit_code)"
       ${If} ${FileExists} "$2"
         FileOpen $4 "$2" r
         FileReadUTF16LE $4 $3
         FileClose $4
       ${EndIf}
-      MessageBox MB_YESNO|MB_ICONEXCLAMATION "Úklid před odinstalací se nepovedl: $3$\n$\nPokračovat v odinstalaci? Něco po programu může v počítači zůstat." /SD IDYES IDYES continue
+      StrCpy $T_reason $3
+      MessageBox MB_YESNO|MB_ICONEXCLAMATION "$(uninstaller_cleanup_failed)$\n$\n$(uninstaller_continue)" /SD IDYES IDYES continue
       SetErrorLevel 2
       Abort
       continue:
@@ -502,7 +532,7 @@ Section "Uninstall"
     ${EndIf}
     IntOp $0 $0 + 1
     ${If} $0 >= 20
-      MessageBox MB_OK|MB_ICONEXCLAMATION "Některé soubory ještě používá běžící program a zůstaly v:$\n$INSTDIR" /SD IDOK
+      MessageBox MB_OK|MB_ICONEXCLAMATION "$(uninstaller_files_left)$\n$INSTDIR" /SD IDOK
       ${ExitDo}
     ${EndIf}
     Sleep 500
@@ -516,7 +546,7 @@ Section "Uninstall"
     RMDir /r "$APPDATA\naseapka\${APP_ID}"
     RMDir /r "$LOCALAPPDATA\naseapka\${APP_ID}"
     ${If} ${Errors}
-      MessageBox MB_OK|MB_ICONEXCLAMATION "Některá data se nepodařilo smazat. Zůstala v:$\n$APPDATA\naseapka\${APP_ID}$\n$LOCALAPPDATA\naseapka\${APP_ID}" /SD IDOK
+      MessageBox MB_OK|MB_ICONEXCLAMATION "$(uninstaller_data_left)$\n$APPDATA\naseapka\${APP_ID}$\n$LOCALAPPDATA\naseapka\${APP_ID}" /SD IDOK
     ${EndIf}
     ; The shared parents only when no other app of ours uses them.
     RMDir "$APPDATA\naseapka"

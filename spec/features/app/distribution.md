@@ -20,10 +20,14 @@ Před prvním vydáním musí člověk z NašíApky repozitář zveřejnit a zap
 
 Pro každý systém je jeden příkaz ke zkopírování z návodu: Windows PowerShell (`irm <adresa>/install.ps1 | iex`), Mac a Ubuntu `curl -fsSL <adresa>/install.sh | sh`. Skript je ze šablony, appka určuje jen požadavky a cílové umístění. Skript:
 
-1. ověří systém, procesor, paměť a počet logických procesorů podle tabulky níže; nesplněné vyjmenuje česky a zeptá se, zda pokračovat. Nepodporovaný systém nebo procesor pokračovat nedovolí;
+1. ověří systém, procesor, paměť a počet logických procesorů podle tabulky níže; nesplněné vyjmenuje v jazyce instalace (§Jazyk instalace) a zeptá se, zda pokračovat. Nepodporovaný systém nebo procesor pokračovat nedovolí;
 2. stáhne `release.json` a jeho podpis, ověří podpis veřejným klíčem NašíApky, stáhne balíček pro svůj systém a procesor a ověří velikost a SHA-256. Při nesouladu nic nespustí;
 3. nainstaluje appku jen pro přihlášeného uživatele, bez práv správce a bez jiného instalačního nástroje;
 4. appku spustí; ta začne úvodní obrazovkou (`ui.md` §Úvodní obrazovka).
+
+### Jazyk instalace (`platform/R18`)
+
+Instalační skript, instalátor i odinstalátor pro Windows mluví v osmi jazycích okna (`ui.md` §Jazyky): `cs`, `en`, `de`, `fr`, `es`, `pl`, `it`, `pt`. Jazyk se bere z jazyka systému (porovnává se kód před pomlčkou nebo podtržítkem), jinak anglicky. Platí to pro kontrolu počítače, dotaz na pokračování, průběh, hlášky při selhání se záznamem (`logging/R6`) i závěrečné „Hotovo“. Mechanismus je ze šablony (v52 §Jazyk instalace): texty jsou v `locales/<jazyk>/install.ftl` pro každý z osmi jazyků se stejnými klíči, `install-yes-answers` jsou odpovědi „ano“ v daném jazyce malými písmeny. Náhradní jazyk je první v `i18n::SOURCES`, tedy `en` (`ui.md` §Jazyky). Čeština je zdroj, ostatní jazyky se překládají ve stejné změně. Technické hodnoty (kód chyby, krok, adresy, otisky) se nepřekládají. `pt` je evropská portugalština.
 
 Přepínač `--separate-account` (v PowerShellu `-SeparateAccount`) skript předá prvnímu spuštění appky (`ui/R11`).
 
@@ -173,3 +177,4 @@ Na čisté instalaci každého podporovaného systému pod běžným uživatelem
 14. `scripts/measure_idle.py` projde na každém systému z §Ruční kontrola: bez Linuxu nejvýš 1 %, s nečinným Linuxem nejvýš 3 % výkonu jednoho jádra, s otevřeným i skrytým oknem; bez výsledku ze všech systémů se verze nevydá (`platform/R16`).
 15. Vydání, jehož některý balíček je o více než 10 % větší než v předchozím vydání, bez záznamu ve `size-approvals.yaml` pro tuto verzi nevznikne ani jako koncept; se záznamem projde. Velikost všech balíčků je v popisu vydání. Ověřuje automatický test nad `check_package_size.py` (`platform/R17`).
 16. Automatický test nad obsahem balíčku najde jen soubory povolené seznamy v `package/`; nejsou v něm ladicí symboly, manuálové stránky, mezipaměť balíčků ani dočasné soubory ze sestavení. Bez připojení k internetu projde po instalaci první start Linuxu, příkaz a snímek místní stránky (`platform/R17`).
+17. Na systému v každém z osmi jazyků (a s jazykem `ja` anglicky) instalační skript, instalátor i odinstalátor ukážou texty jen v daném jazyce, i při nesplněném požadavku a při selhání; `install.sh` a překlad instalátoru ověří automatické testy šablony (`test_install_script.py`, `test_windows_installer.py`), `install.ps1` a instalátor na Windows v náhradním a jednom dalším jazyce ruční kontrola před vydáním (`platform/R18`).

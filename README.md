@@ -1,308 +1,316 @@
-![BoxMyBot](doc/banner.png)
+![BoxMyBot](assets/media/banner.png)
 
-🇨🇿 **Čeština** · [🇬🇧 English](assets/en/README.md)
+🇬🇧 **English** · [🇨🇿 Čeština](assets/cs/README.md) · [🇩🇪 Deutsch](assets/de/README.md) · [🇫🇷 Français](assets/fr/README.md) · [🇪🇸 Español](assets/es/README.md) · [🇵🇱 Polski](assets/pl/README.md) · [🇮🇹 Italiano](assets/it/README.md) · [🇵🇹 Português](assets/pt/README.md)
 
-Instalace: [Windows](#install-windows) · [Mac](#install-macos) · [Linux](#install-linux) | [Web](https://boxmybot.com)
+Installation: [Windows](#install-windows) · [Mac](#install-macos) · [Linux](#install-linux) | [Website](https://boxmybot.com/en/)
 
-**Jednotné prostředí pro lidi, kteří chtějí pracovat s AI, ale nejsou programátoři
-ani administrátoři. Chatboti v něm spouštějí potenciálně nebezpečné operace
-odděleně od vašeho počítače a dat a dostanou se jen tam, kam je pustíte.**
+**A unified environment for people who want to work with AI but are not programmers
+or administrators. Chatbots use it to run potentially dangerous operations
+separately from your computer and data, and they can only get where you let them.**
 
-✅ Funguje pro OpenAI (ChatGPT/Codex) i Anthropic (Claude), v desktopových verzích<br>
-✅ Funguje na Windows, Macu i Linuxu<br>
-✅ Funguje i pod běžným uživatelem bez práv správce<br>
-✅ Snaží se uplatňovat osvědčené postupy vývoje softwaru:<br>
-&emsp;&ensp;• oddělené prostředí pro každý projekt<br>
-&emsp;&ensp;• verze v gitu<br>
-&emsp;&ensp;• zálohování na GitHub<br>
-&emsp;&ensp;• hesla v systémové klíčence<br>
-✅ Má zdokumentované vlastnosti i omezení<br>
-✅ Nemění v čase své principy, a když ano, dá o tom dostatečně vědět<br>
-✅ Má otevřený zdrojový kód, takže si můžete sami ověřit, jak to funguje
+✅ Works with OpenAI (ChatGPT/Codex) and Anthropic (Claude), in their desktop versions<br>
+✅ Works on Windows, Mac and Linux<br>
+✅ Works even under a regular user without administrator rights<br>
+✅ Tries to apply software development best practices:<br>
+&emsp;&ensp;• a separate environment for each project<br>
+&emsp;&ensp;• versions in git<br>
+&emsp;&ensp;• backups to GitHub<br>
+&emsp;&ensp;• passwords in the system keychain<br>
+✅ Has documented properties and limitations<br>
+✅ Doesn't change its principles over time, and if it does, the change is clearly communicated<br>
+✅ Has open source code, so you can verify for yourself how it works
 
-**K čemu je to dobré?**
+**What is it good for?**
 
-BoxMyBot vznikl, když jsem chtěl školit vývoj webových stránek a potřeboval jsem
-k tomu 15 různých verzí návodů pro různé operační systémy a dodavatele AI. Teď
-stačí nainstalovat desktopového chatbota a spustit BoxMyBot. Od té chvíle běží
-celé školení u všech stejně a nemusím obcházet počítače a zjišťovat, proč jednomu
-něco funguje a druhému ne.
+BoxMyBot came about when I wanted to teach website development and needed 15
+different versions of the instructions for different operating systems and AI
+vendors. Now it's enough to install a desktop
+chatbot and start BoxMyBot. From then on, the whole course runs the same for
+everyone, and I don't have to go from computer to computer finding out why
+something works for one person and not for another.
 
-Účastníkům školení bude prostředí fungovat i po jeho skončení. A když starý počítač
-doslouží nebo se potřebují přestěhovat na nový, projekty i nastavení si na něm
-poměrně jednoduše obnoví ze zálohy na GitHubu.
+For participants, the environment keeps working after the course ends. And when the
+old computer gives out or they need to move to a new one, they can restore their
+projects and settings on it fairly easily from the backup on GitHub.
 
-**K čemu to není dobré?**
+**What is it not good for?**
 
-❌ Nehodí se pro pokročilé uživatele, pro ty existují lepší volby sandboxingu<br>
-❌ Nehodí se pro sandbox s větším výkonem, na ten je lepší jiná forma virtualizace<br>
-❌ Nehlídá, co chatbot dělá mimo BoxMyBot<br>
-❌ Nechrání proti velmi sofistikovaným útokům<br>
-❌ Nechrání soubory v projektu, chatbot je může přepsat i smazat<br>
-❌ Nechrání před následky vlastních rozhodnutí
+❌ Isn't suited to advanced users, who have better sandboxing options<br>
+❌ Isn't suited to a sandbox that needs more performance; another form of virtualization is better for that<br>
+❌ Doesn't control what the chatbot does outside BoxMyBot<br>
+❌ Doesn't protect against very sophisticated attacks<br>
+❌ Doesn't protect the files in a project; the chatbot can overwrite or delete them<br>
+❌ Doesn't protect you from the consequences of your own decisions
 
-**Co je v plánu?**
+**What is planned?**
 
-🔜 Práce s videem (střih, titulky)<br>
-🔜 Práce s fotkami a grafikou<br>
-🔜 Práce s dokumenty Office (texty, tabulky, prezentace)<br>
-🔜 Napojení na e-mailovou schránku<br>
-🔜 Napojení na marketingové nástroje (e-mail marketing, sociální sítě, návštěvnost webu)<br>
-🔜 Pravidelné úlohy, které se spouštějí samy<br>
-🔜 Podpora dalších chatbotů (např. Google Gemini)<br>
-🔜 Práce na dálku: webový chatbot připojený k BoxMyBotu na vašem počítači
+🔜 Working with video (editing, subtitles)<br>
+🔜 Working with photos and graphics<br>
+🔜 Working with Office documents (texts, spreadsheets, presentations)<br>
+🔜 Connecting to an email inbox<br>
+🔜 Integration with marketing tools (email marketing, social networks, website traffic)<br>
+🔜 Scheduled tasks that run on their own<br>
+🔜 Support for more chatbots (such as Google Gemini)<br>
+🔜 Remote work: a web chatbot connected to BoxMyBot on your computer
 
 ---
 
-- [Popis](#description)
-- [Architektura](#architecture)
+- [Description](#description)
+- [Architecture](#architecture)
     - [Windows](#architecture-windows)
     - [Mac](#architecture-macos)
     - [Linux](#architecture-linux)
-- [Instalace](#install)
+- [Installation](#install)
     - [Windows](#install-windows)
     - [Mac](#install-macos)
     - [Linux](#install-linux)
-    - [Ověření původu balíčku](#verify-package)
-    - [Když appku blokuje antivirus](#antivirus)
-    - [Odinstalace](#uninstall)
-- [Vývoj](#development)
+    - [Verifying a package's origin](#verify-package)
+    - [If your antivirus blocks the app](#antivirus)
+    - [Uninstalling](#uninstall)
+- [Development](#development)
     - [Build](#build)
-    - [Spuštění a kontroly](#run-and-check)
-- [Licence](#license)
+    - [Running and checks](#run-and-check)
+- [License](#license)
 
 <a id="description"></a>
 
-## Popis
+## Description
 
-BoxMyBot umožňuje bezpečně používat AI k programování, zpracování dat a podobné
-práci. Chatbot, kterému dál říkáme agent, dostane jen složky, které vyberete,
-a jen ty adresy na internetu, které mu povolíte. O další musí požádat. Příkazy
-spouští v izolovaném prostředí.
+BoxMyBot lets you use AI safely for programming, data processing, and similar
+work. The chatbot, which we call the agent from here on, gets only the folders you
+choose and only the internet addresses you allow. It has to ask for anything more.
+It runs commands in an isolated environment.
 
 <a id="your-part"></a>
 
-### Co se očekává od vás
+### What is expected of you
 
-Aby vám BoxMyBot pomohl a vaše data zůstala v bezpečí, potřebuje od vás tohle:
+For BoxMyBot to help you and keep your data safe, it needs this from you:
 
-- **Do projektu dávejte kopie, ne jediné originály, a průběžně ukládejte
-  verze (git).** Appka vám s ukládáním verzí pomůže. Uložená verze se vždycky
-  dá vrátit. Co vznikne od poslední uložené verze, o to můžete přijít, když to
-  agent přepíše nebo smaže. Týká se to ale jen složky, kterou jste mu
-  zpřístupnili; zbytku počítače se to nedotkne.
-- **Rozmyslete si, kam agenta pustíte.** Appka mu zpřístupní jen to, co
-  vyberete, takže vybírejte s rozmyslem. Když si nejste jistí, nechte si
-  poradit.
-- **Počítejte s tím, že BoxMyBot hlídá jen to, co agent dělá přes něj.** Co smí
-  jinak, se nastavuje přímo v agentovi.
+- **Put copies in a project, not the only originals, and save versions
+  regularly (git).** The app helps you save versions. A saved version can
+  always be restored. What you create after the last saved version can be
+  lost if the agent overwrites or deletes it. This only affects the folder
+  you gave it access to; the rest of your computer is not touched.
+- **Think about where you let the agent in.** The app gives it access only
+  to what you choose, so choose carefully. If you are not sure, ask for
+  advice.
+- **Keep in mind that BoxMyBot only controls what the agent does through
+  it.** What else it may do is set in the agent itself.
 
 <a id="responsibility"></a>
 
-### Kdo za co odpovídá
+### Who is responsible for what
 
-Když BoxMyBot používáte podle návodu, appka je navržená tak, aby agent sám
-nepřekročil hranice, které hlídá. Za následky vlastních rozhodnutí odpovídáte
-vy: například když agentovi povolíte další adresy na internetu, necháte ho
-pracovat mimo appku, přidáte mu jiná rozšíření, pracujete s cizím kódem nebo
-spustíte či otevřete, co agent vytvořil.
+When you use BoxMyBot as instructed, the app is designed to keep the agent from
+crossing, on its own, the boundaries the app guards. You are responsible for the consequences of your own
+decisions: for example, when you allow the agent more internet addresses, let it
+work outside the app, add other extensions to it, work with someone else's code,
+or run or open something the agent created.
 
-BoxMyBot je otevřený projekt, který dáváme k dispozici zdarma. Děláme, co můžeme,
-aby fungoval spolehlivě a bezpečně, ale poskytujeme ho bez záruky. Podrobnosti
-jsou v [licenci](#license).
+BoxMyBot is an open project that we make available for free. We do what we can to
+make it work reliably and safely, but we provide it without warranty. See the
+[license](#license) for details.
 
 <a id="architecture"></a>
 
-## Architektura
+## Architecture
 
 <a id="security-layers"></a>
 
-### Bezpečnost je jako zlobr… ehm, cibule
+### Security is like an ogre… ahem, an onion
 
-<img src="assets/media/security-layers.png" alt="Zlobr s nápisem „Layers!“" width="224">
+<img src="assets/media/security-layers.png" alt="Ogre with the word “Layers!”" width="224">
 
-Osvědčený postup je stavět obranu proti útokům ve vrstvách: když jedna selže,
-může útok zastavit další. BoxMyBot se proto drží těchto zásad:
+The established practice is to defend against attacks in layers: when one fails,
+the next one can still stop the attack. BoxMyBot therefore follows these principles:
 
-- **Oddělovat věci od sebe.** Příkazy agenta neběží přímo ve vašem počítači, ale
-  bokem, ve virtuálním počítači s Linuxem. Každý projekt v něm má vlastního
-  uživatele.
-- **Co není povolené, je zakázané.** Agent se dostane jen do projektů, které mu
-  povolíte, a příkazy jen na povolené adresy na internetu. Bez ptaní mají
-  jen balíčky pro Python a Alpine Linux.
-- **Dávat jen nejnutnější práva.** Appka nepotřebuje práva správce. Přístup
-  k projektu můžete agentovi kdykoli odebrat a po 7 dnech bez použití vyprší sám.
-- **Držet hesla stranou.** Jsou v systémové klíčence, na Macu v souboru
-  zašifrovaném klíčem z Klíčenky. Na disku nikdy nejsou v čitelné podobě.
-- **Vědět, co se stalo.** Appka si zapisuje, co agent dělal a co mu zakázala.
-  Záznamy zůstávají ve vašem počítači a neobsahují hesla ani obsah souborů.
+- **Keep things separate.** The agent's commands don't run directly on your
+  computer but off to the side, in a virtual machine with Linux. Each project has
+  its own user there.
+- **What isn't allowed is forbidden.** The agent can only get into projects you
+  allow, and commands can only reach allowed internet addresses. Only packages
+  for Python and Alpine Linux are available without asking.
+- **Grant only the necessary permissions.** The app doesn't need administrator
+  rights. You can revoke the agent's access to a project at any time, and it
+  expires on its own after 7 days without use.
+- **Keep passwords out of the way.** They are in the system keychain; on a Mac,
+  in a file encrypted with a key from the Keychain. They never touch the disk in
+  readable form.
+- **Know what happened.** The app records what the agent did and what it
+  blocked. The records stay on your computer and contain neither passwords nor
+  file contents.
 
 <a id="architecture-windows"></a>
 
 ### Windows
 
-![Vrstvy izolace ve Windows: počítač a v něm můj účet s desktopovou verzí ChatGPT / Claude a mými daty. ChatGPT / Claude je připojený k BoxMyBot přes MCP. Uvnitř BoxMyBot běží v izolaci Windows (AppContainer) virtuální počítač (QEMU) s Linuxem (Alpine). Linux nabízí Python, shell, Git, ImageMagick, curl, jq a standardní linuxové nástroje; projektový uživatel v něm má projektovou složku a spouští příkazy, které pracují s projektovou složkou. Projektová složka vede přes firewall BoxMyBot k projektovým datům uvnitř mých dat a příkazy přes firewall na internet. BoxMyBot vedle virtuálního počítače nabízí prohlížeč (Chromium), Git (GitHub) a kopírování na servery (SFTP, FTPS).](assets/media/isolation-layers-windows.svg)
+![Isolation layers on Windows: a computer with my account containing the ChatGPT / Claude desktop app and my data. ChatGPT / Claude is connected to BoxMyBot via MCP. Inside BoxMyBot, a virtual machine (QEMU) with Linux (Alpine) runs in Windows isolation (AppContainer). Linux provides Python, a shell, Git, ImageMagick, curl, jq, and standard Linux tools; the project user there has a project folder and runs commands that work with the project folder. The project folder reaches the project data inside my data through the BoxMyBot firewall, and commands reach the internet through the firewall. Next to the virtual machine, BoxMyBot provides a browser (Chromium), Git (GitHub), and copying to servers (SFTP, FTPS).](assets/media/isolation-layers-windows.en.svg)
 
 <a id="architecture-macos"></a>
 
 ### Mac
 
-![Vrstvy izolace na Macu: počítač a v něm můj účet s desktopovou verzí ChatGPT / Claude a mými daty. ChatGPT / Claude je připojený k BoxMyBot přes MCP. Uvnitř BoxMyBot běží virtuální počítač (Virtualization.framework) s Linuxem (Alpine). Linux nabízí Python, shell, Git, ImageMagick, curl, jq a standardní linuxové nástroje; projektový uživatel v něm má projektovou složku a spouští příkazy, které pracují s projektovou složkou. Projektová složka vede přes firewall BoxMyBot k projektovým datům uvnitř mých dat a příkazy přes firewall na internet. BoxMyBot vedle virtuálního počítače nabízí prohlížeč (Chromium), Git (GitHub) a kopírování na servery (SFTP, FTPS).](assets/media/isolation-layers-macos.svg)
+![Isolation layers on a Mac: a computer with my account containing the ChatGPT / Claude desktop app and my data. ChatGPT / Claude is connected to BoxMyBot via MCP. Inside BoxMyBot, a virtual machine (Virtualization.framework) runs Linux (Alpine). Linux provides Python, a shell, Git, ImageMagick, curl, jq, and standard Linux tools; the project user there has a project folder and runs commands that work with the project folder. The project folder reaches the project data inside my data through the BoxMyBot firewall, and commands reach the internet through the firewall. Next to the virtual machine, BoxMyBot provides a browser (Chromium), Git (GitHub), and copying to servers (SFTP, FTPS).](assets/media/isolation-layers-macos.en.svg)
 
 <a id="architecture-linux"></a>
 
 ### Linux
 
-![Vrstvy izolace v Linuxu: počítač a v něm můj účet s desktopovou verzí ChatGPT / Claude a mými daty. ChatGPT / Claude je připojený k BoxMyBot přes MCP. Uvnitř BoxMyBot běží v izolaci Linuxu (Landlock, seccomp) virtuální počítač (QEMU, KVM) s Linuxem (Alpine). Linux nabízí Python, shell, Git, ImageMagick, curl, jq a standardní linuxové nástroje; projektový uživatel v něm má projektovou složku a spouští příkazy, které pracují s projektovou složkou. Projektová složka vede přes firewall BoxMyBot k projektovým datům uvnitř mých dat a příkazy přes firewall na internet. BoxMyBot vedle virtuálního počítače nabízí prohlížeč (Chromium), Git (GitHub) a kopírování na servery (SFTP, FTPS).](assets/media/isolation-layers-linux.svg)
+![Isolation layers on Linux: a computer with my account containing the ChatGPT / Claude desktop app and my data. ChatGPT / Claude is connected to BoxMyBot via MCP. Inside BoxMyBot, a virtual machine (QEMU, KVM) with Linux (Alpine) runs in Linux isolation (Landlock, seccomp). Linux provides Python, a shell, Git, ImageMagick, curl, jq, and standard Linux tools; the project user there has a project folder and runs commands that work with the project folder. The project folder reaches the project data inside my data through the BoxMyBot firewall, and commands reach the internet through the firewall. Next to the virtual machine, BoxMyBot provides a browser (Chromium), Git (GitHub), and copying to servers (SFTP, FTPS).](assets/media/isolation-layers-linux.en.svg)
 
 <a id="install"></a>
 
-## Instalace
+## Installation
 
-Jestli váš počítač splňuje požadavky, nemusíte zjišťovat sami. Instalační
-příkaz ho zkontroluje ještě předtím, než appku stáhne. Když něco nesplňuje,
-vypíše co a zeptá se, zda pokračovat. Na nepodporovaném systému nebo procesoru
-pokračovat nejde.
+You don't have to find out yourself whether your computer meets the
+requirements. The installation command checks it before downloading the app.
+If something doesn't meet them, it tells you what and asks whether to continue.
+On an unsupported system or processor, you can't continue.
 
-Když instalace selže, ukáže krok a kód chyby, například „krok download-package,
-kód download-failed“. Opište je a pošlete nám je na podpora@naseapka.cz.
+If the installation fails, it shows the step and the error code, for example
+"step download-package, code download-failed".
+Copy them and send them to podpora@naseapka.cz.
 
 <a id="install-windows"></a>
 
-### Instalace na Windows
+### Installing on Windows
 
-Otevřete PowerShell a spusťte:
+Open PowerShell and run:
 
 ```powershell
 irm https://github.com/NaseApka/app-naseapka-boxmybot/releases/latest/download/install.ps1 | iex
 ```
 
-Požadavky: Windows 10 (sestavení 17763 a novější) nebo 11 na x86-64,
-Windows 11 na ARM; 8 GB paměti a 4 logické procesory.
+Requirements: Windows 10 (build 17763 or later) or 11 on x86-64,
+Windows 11 on ARM; 8 GB of memory and 4 logical processors.
 
-Instalace nepotřebuje práva správce a appku najdete v nabídce Start.
+Installation does not require administrator rights, and you will find the app in the Start menu.
 
-Instalátor ani program nejsou digitálně podepsané, Windows proto může ukázat modré okno „Systém Windows ochránil váš počítač“. V tom případě klikněte na **Další informace** a pak na **Přesto spustit**. Pokud appku zablokuje funkce Smart App Control, výjimku pro jeden program v ní udělat nejde. Nevypínejte ji a napište nám na podpora@naseapka.cz.
+Neither the installer nor the program is digitally signed, so Windows may display the blue “Windows protected your PC” window. If it does, click **More info**, then **Run anyway**. If Smart App Control blocks the app, it can't make an exception for a single program. Don't turn it off; write to us at podpora@naseapka.cz.
 
-**Windows 10** se podporují jen se zapnutými rozšířenými bezpečnostními
-aktualizacemi (ESU) a nejdéle do 12. 10. 2027. Jak ESU zapnout, popisuje
-[Microsoft](https://learn.microsoft.com/windows/whats-new/extended-security-updates).
+**Windows 10** is supported only with Extended Security Updates (ESU)
+enabled, and no later than October 12, 2027. [Microsoft](https://learn.microsoft.com/windows/whats-new/extended-security-updates)
+explains how to enable ESU.
 
 <a id="install-macos"></a>
 
-### Instalace na Macu
+### Installing on Mac
 
-Otevřete Terminál a spusťte:
+Open Terminal and run:
 
 ```sh
 curl -fsSL https://github.com/NaseApka/app-naseapka-boxmybot/releases/latest/download/install.sh | sh
 ```
 
-Požadavky: Mac s procesorem Apple, macOS 15 a novější; 8 GB paměti
-a 4 logické procesory. Appka se nainstaluje do `~/Applications` bez hesla
-správce.
+Requirements: a Mac with Apple silicon, macOS 15 or later; 8 GB of memory
+and 4 logical processors. The app installs into `~/Applications` without an
+administrator password.
 
-Pokud macOS appku zablokuje, otevřete **Nastavení systému → Soukromí a zabezpečení**, najděte dole zprávu o této appce a klikněte na **Přesto otevřít**. Mac si může vyžádat heslo správce. Když to nepomůže, napište nám na podpora@naseapka.cz.
+If macOS blocks the app, open **System Settings → Privacy & Security**, find the message about this app near the bottom, and click **Open Anyway**. Your Mac may ask for an administrator password. If that doesn't help, write to us at podpora@naseapka.cz.
 
 <a id="install-linux"></a>
 
-### Instalace na Linuxu
+### Installing on Linux
 
-Otevřete terminál a spusťte:
+Open a terminal and run:
 
 ```sh
 curl -fsSL https://github.com/NaseApka/app-naseapka-boxmybot/releases/latest/download/install.sh | sh
 ```
 
-Požadavky: Linux na x86-64; 8 GB paměti a 4 logické procesory. Ověřujeme ho
-na Ubuntu 26.04 LTS. Na jiných distribucích a verzích může fungovat také, ale
-to nezaručujeme. Pokud ho chcete provozovat na jiném systému
-nebo nám chcete pomoct s ověřením, dejte nám vědět. Appka se nainstaluje do `~/.local/lib/boxmybot/` bez
-práv správce a objeví se v seznamu aplikací.
+Requirements: Linux on x86-64; 8 GB of memory and 4 logical processors. We
+test it on Ubuntu 26.04 LTS. It may also work on other distributions and
+versions, but we don't guarantee it. If you want to run it on another system
+or help us test it there, let us know. The app installs into `~/.local/lib/boxmybot/`
+without administrator rights and appears in the application list.
 
 <a id="verify-package"></a>
 
-### Ověření původu balíčku
+### Verifying a package's origin
 
-GitHub ke každému balíčku zveřejňuje potvrzení, že vznikl z veřejného zdrojového
-kódu appky. Stažený balíček ověříte nástrojem [GitHub CLI](https://cli.github.com/):
+For every package, GitHub publishes an attestation that it was built from the
+app's public source code. You can verify a downloaded package with
+[GitHub CLI](https://cli.github.com/):
 
 ```sh
-gh attestation verify <soubor> --repo NaseApka/app-naseapka-boxmybot
+gh attestation verify <file> --repo NaseApka/app-naseapka-boxmybot
 ```
 
 <a id="antivirus"></a>
 
-### Když appku blokuje antivirus
+### If your antivirus blocks the app
 
-Antivirus nevypínejte. Povolte v něm jen složku BoxMyBot, a to až po ověření, že
-soubor je opravdu od nás. Postup vám poradí AI, které pošlete tento text. Údaje
-v závorkách doplňte:
+Don't turn your antivirus off. Allow only the BoxMyBot folder in it, and only
+after verifying that the file really comes from us. An AI can guide you through
+it if you send it this text. Fill in the details in parentheses:
 
-> Nainstaloval jsem program BoxMyBot od firmy NašeApka, verze (doplňte), do
-> složky (doplňte). Můj antivirus (doplňte název) blokuje soubor (doplňte).
-> Otisky SHA-256 všech souborů jsou v popisu vydání na
-> https://github.com/NaseApka/app-naseapka-boxmybot/releases. Napiš mi krok
-> za krokem, jak nejdřív ověřit, že soubor na mém disku má stejný otisk jako ve
-> vydání mé verze. Teprve když souhlasí, poraď mi, jak v antiviru povolit jen
-> složku BoxMyBot a jak výrobci antiviru nahlásit planý poplach. Antivirus
-> nechci vypnout.
+> I installed the program BoxMyBot by the company NašeApka, version (fill in),
+> into the folder (fill in). My antivirus (fill in its name) is blocking the file
+> (fill in). The SHA-256 hashes of all files are in the release description at
+> https://github.com/NaseApka/app-naseapka-boxmybot/releases. Tell me step by
+> step how to first verify that the file on my disk has the same hash as in the
+> release of my version. Only if it matches, tell me how to allow just the
+> BoxMyBot folder in the antivirus and how to report a false positive to the
+> antivirus vendor. I don't want to turn the antivirus off.
 
-Složka je ve Windows `%LOCALAPPDATA%\Programs\boxmybot`, na Macu
-`~/Applications/boxmybot.app` a na Linuxu `~/.local/lib/boxmybot/`.
+The folder is `%LOCALAPPDATA%\Programs\boxmybot` on Windows,
+`~/Applications/boxmybot.app` on Mac, and `~/.local/lib/boxmybot/` on Linux.
 
 <a id="uninstall"></a>
 
-### Odinstalace
+### Uninstalling
 
-- **Windows:** Nastavení → Aplikace → Nainstalované aplikace (ve Windows 10
-  **Aplikace a funkce**), najděte BoxMyBot a zvolte **Odinstalovat**.
-- **Mac a Linux:** v Nastavení appky klikněte na **Odinstalovat BoxMyBot**. Na
-  Macu nestačí přesunout appku do koše, v počítači by zůstala data i přihlašovací
-  údaje.
+- **Windows:** go to Settings → Apps → Installed apps (**Apps & features** on
+  Windows 10), find BoxMyBot and choose **Uninstall**.
+- **Mac and Linux:** in the app's settings, click **Uninstall BoxMyBot**. On
+  Mac, moving the app to the Trash isn't enough; your
+  data and credentials would stay on the computer.
 
-Uložené přihlašovací údaje a tajemství se smažou vždy. Nastavení a data appky se
-smažou, jen když to při odinstalaci zaškrtnete. Složky s vašimi projekty zůstanou
-vždy.
+Saved credentials and secrets are always deleted. The app's settings and data are
+deleted only if you tick that option when uninstalling. The folders with your
+projects always stay.
 
-Propojení s agentem si odeberte sami:
+Remove the connection to your agent yourself:
 
-- **Anthropic (Claude):** v nastavení aplikace otevřete rozšíření a odeberte BoxMyBot.
-- **OpenAI (ChatGPT/Codex):** v souboru `config.toml` (ve Windows
-  `%USERPROFILE%\.codex\`, na Macu a Linuxu `~/.codex/`) smažte část `mcp_servers`, která patří BoxMyBot.
+- **Anthropic (Claude):** in Claude's settings, open the extensions and remove BoxMyBot.
+- **OpenAI (ChatGPT/Codex):** in the `config.toml` file (in `%USERPROFILE%\.codex\` on Windows,
+  `~/.codex/` on Mac and Linux), delete the `mcp_servers` section that belongs to
+  BoxMyBot.
 
 <a id="development"></a>
 
-## Vývoj
+## Development
 
-Celá appka je napsaná pomocí AI. Lidé určují, co má umět, a kontrolují výsledek.
+The whole app is written with AI. People decide what it should do and check the result.
 
 <a id="build"></a>
 
 ### Build
 
 ```sh
-make linux     # dist/boxmybot-<verze>-x86_64-linux.tar.xz
-make windows   # dist/boxmybot-<verze>-x86_64-windows.zip
-               # a instalátor …-windows-setup.exe
+make linux     # dist/boxmybot-<version>-x86_64-linux.tar.xz
+make windows   # dist/boxmybot-<version>-x86_64-windows.zip
+               # and the …-windows-setup.exe installer
 ```
 
-Hotové binárky leží v `dist/` v kořeni repa (gitignorované). Verze je
-`version` z `Cargo.toml`.
+The built binaries are in `dist/` at the repository root (ignored by git).
+The version comes from `version` in `Cargo.toml`.
 
 <a id="run-and-check"></a>
 
-### Spuštění a kontroly
+### Running and checks
 
 ```sh
 cargo run
-make check                    # texty, formát, clippy, testy
+make check                    # text checks, formatting, clippy, tests
 python3 scripts/check_docs.py
 python3 scripts/check_reqvis.py
 ```
 
 <a id="license"></a>
 
-## Licence
+## License
 
-Appka je svobodný software pod licencí GNU GPL verze 3 nebo pozdější (GPL-3.0-or-later), úplné znění je v `LICENSE`.
+The app is free software licensed under GNU GPL version 3 or later
+(GPL-3.0-or-later). The full text is in `LICENSE`.

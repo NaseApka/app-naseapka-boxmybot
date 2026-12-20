@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1000" viewBox="0 0 1500 1000">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="20" markerHeight="20" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#25638f"/></marker>
+  </defs>
+  <rect width="1500" height="1000" fill="#f8fafc"/>
+  <g font-family="DejaVu Sans, sans-serif" fill="#14253d">
+    <rect x="30" y="30" width="1110" height="940" rx="24" fill="#e8eef5" stroke="#344b65" stroke-width="3"/>
+    <text x="60" y="75" font-size="28" font-weight="bold">Computer Windows</text>
+    <rect x="60" y="100" width="1050" height="840" rx="18" fill="#fff" stroke="#8aa0b8" stroke-width="3"/>
+    <text x="85" y="142" font-size="24" font-weight="bold">Il mio account</text>
+    <rect x="95" y="190" width="290" height="160" rx="10" fill="#dcefff" stroke="#3476ab" stroke-width="3"/>
+    <path d="M96.5 228 V200 Q96.5 191.5 105 191.5 H375 Q383.5 191.5 383.5 200 V228 Z" fill="#3476ab"/>
+    <circle cx="117" cy="210" r="6" fill="#fff"/>
+    <circle cx="137" cy="210" r="6" fill="#fff"/>
+    <circle cx="157" cy="210" r="6" fill="#fff"/>
+    <text x="240" y="272" font-size="24" font-weight="bold" text-anchor="middle">ChatGPT / Claude</text>
+    <text x="240" y="303" font-size="19" text-anchor="middle">app desktop</text>
+    <path d="M95 572 Q95 560 107 560 H180 Q188 560 193 567 L203 580 H373 Q385 580 385 592 V798 Q385 810 373 810 H107 Q95 810 95 798 Z" fill="#e1f3eb" stroke="#43906c" stroke-width="3"/>
+    <path d="M95 604 H385" fill="none" stroke="#43906c" stroke-width="3"/>
+    <text x="115" y="640" font-size="24" font-weight="bold">I miei dati</text>
+    <path d="M125 677 Q125 665 137 665 H180 Q188 665 193 672 L203 685 H353 Q365 685 365 697 V768 Q365 780 353 780 H137 Q125 780 125 768 Z" fill="#fff" stroke="#43906c" stroke-width="3"/>
+    <text x="245" y="737" font-size="19" font-weight="bold" text-anchor="middle">Dati del progetto</text>
+    <rect x="470" y="170" width="610" height="720" rx="18" fill="#e8efff" stroke="#355f9c" stroke-width="3"/>
+    <text x="495" y="210" font-size="23" font-weight="bold">BoxMyBot</text>
+    <rect x="488" y="222" width="574" height="556" rx="17" fill="#eaf6f4" stroke="#3a8a80" stroke-width="3"/>
+    <text x="508" y="252" font-size="20" font-weight="bold">Isolamento Windows (AppContainer)</text>
+    <rect x="503" y="264" width="544" height="500" rx="16" fill="#f3edff" stroke="#7557a3" stroke-width="3"/>
+    <text x="523" y="293" font-size="21" font-weight="bold">Macchina virtuale (QEMU)</text>
+    <rect x="518" y="306" width="514" height="444" rx="15" fill="#f8f2e6" stroke="#aa7e36" stroke-width="3"/>
+    <text x="538" y="334" font-size="21" font-weight="bold">Linux (Alpine)</text>
+    <rect x="535" y="348" width="480" height="200" rx="14" fill="#fff" stroke="#a76343" stroke-width="3"/>
+    <text x="555" y="377" font-size="21" font-weight="bold">Utente del progetto</text>
+    <path d="M558 415 Q558 403 570 403 H603 Q611 403 616 410 L626 423 H706 Q718 423 718 435 V511 Q718 523 706 523 H570 Q558 523 558 511 Z" fill="#fff" stroke="#43906c" stroke-width="3"/>
+    <text x="638" y="465" font-size="18" font-weight="bold" text-anchor="middle">Cartella del</text>
+    <text x="638" y="488" font-size="18" font-weight="bold" text-anchor="middle">progetto</text>
+    <rect x="833" y="426" width="160" height="74" rx="12" fill="#fdecea" stroke="#b5483c" stroke-width="3"/>
+    <text x="913" y="458" font-size="18" font-weight="bold" text-anchor="middle">Esecuzione</text>
+    <text x="913" y="481" font-size="18" font-weight="bold" text-anchor="middle">dei comandi</text>
+    <path d="M833 463 H718" fill="none" stroke="#25638f" stroke-width="5" marker-end="url(#arrow)"/>
+    <rect x="535" y="563" width="155" height="46" rx="10" fill="#f4f6f9" stroke="#8796a8" stroke-width="2"/>
+    <text x="612.5" y="593" font-size="18" font-weight="bold" text-anchor="middle">Python</text>
+    <rect x="697" y="563" width="155" height="46" rx="10" fill="#f4f6f9" stroke="#8796a8" stroke-width="2"/>
+    <text x="774.5" y="593" font-size="18" font-weight="bold" text-anchor="middle">Shell</text>
+    <rect x="859" y="563" width="156" height="46" rx="10" fill="#f4f6f9" stroke="#8796a8" stroke-width="2"/>
+    <text x="937.0" y="593" font-size="18" font-weight="bold" text-anchor="middle">Git</text>
+    <rect x="535" y="617" width="236" height="46" rx="10" fill="#f4f6f9" stroke="#8796a8" stroke-width="2"/>
+    <text x="653.0" y="647" font-size="18" font-weight="bold" text-anchor="middle">ImageMagick</text>
+    <rect x="779" y="617" width="236" height="46" rx="10" fill="#f4f6f9" stroke="#8796a8" stroke-width="2"/>
+    <text x="897.0" y="647" font-size="18" font-weight="bold" text-anchor="middle">curl, jq</text>
+    <rect x="535" y="671" width="480" height="46" rx="10" fill="#f4f6f9" stroke="#8796a8" stroke-width="2"/>
+    <text x="775.0" y="701" font-size="18" font-weight="bold" text-anchor="middle">Strumenti Linux standard</text>
+    <rect x="488" y="795" width="183" height="78" rx="12" fill="#fff" stroke="#355f9c" stroke-width="2.5"/>
+    <text x="579.5" y="830" font-size="17" font-weight="bold" text-anchor="middle">Browser</text>
+    <text x="579.5" y="851" font-size="17" font-weight="bold" text-anchor="middle">(Chromium)</text>
+    <rect x="683" y="795" width="183" height="78" rx="12" fill="#fff" stroke="#355f9c" stroke-width="2.5"/>
+    <text x="774.5" y="840" font-size="17" font-weight="bold" text-anchor="middle">Git (GitHub)</text>
+    <rect x="878" y="795" width="183" height="78" rx="12" fill="#fff" stroke="#355f9c" stroke-width="2.5"/>
+    <text x="969.5" y="822" font-size="17" font-weight="bold" text-anchor="middle">Copia</text>
+    <text x="969.5" y="843" font-size="17" font-weight="bold" text-anchor="middle">sui server</text>
+    <text x="969.5" y="862" font-size="15" text-anchor="middle">(SFTP, FTPS)</text>
+    <text x="427" y="268" font-size="18" font-weight="bold" text-anchor="middle">MCP</text>
+    <path d="M385 281 H470" fill="none" stroke="#25638f" stroke-width="5" marker-end="url(#arrow)"/>
+    <path d="M558 463 H430 V722 H365" fill="none" stroke="#25638f" stroke-width="5" marker-end="url(#arrow)"/>
+    <path d="M993 461 H1222" fill="none" stroke="#25638f" stroke-width="5" marker-end="url(#arrow)"/>
+    <rect x="452" y="442" width="36" height="42" rx="3" fill="#b5523b" stroke="#fff" stroke-width="2"/>
+    <path d="M452 452.5 H488 M452 463 H488 M452 473.5 H488 M470 442.0 V452.5 M461 452.5 V463.0 M479 452.5 V463.0 M470 463.0 V473.5 M461 473.5 V484.0 M479 473.5 V484.0 " fill="none" stroke="#fff" stroke-width="2"/>
+    <rect x="1062" y="440" width="36" height="42" rx="3" fill="#b5523b" stroke="#fff" stroke-width="2"/>
+    <path d="M1062 450.5 H1098 M1062 461 H1098 M1062 471.5 H1098 M1080 440.0 V450.5 M1071 450.5 V461.0 M1089 450.5 V461.0 M1080 461.0 V471.5 M1071 471.5 V482.0 M1089 471.5 V482.0 " fill="none" stroke="#fff" stroke-width="2"/>
+    <g transform="translate(0 -146)">
+    <path d="M1270 565 C1244 565 1224 583 1224 607 C1224 627 1239 642 1257 645 H1420 C1444 645 1461 627 1461 606 C1461 585 1446 568 1425 565 C1414 541 1387 533 1365 542 C1342 525 1308 531 1292 552 C1280 545 1276 552 1270 565 Z" fill="#fff" stroke="#45688d" stroke-width="3"/>
+    <text x="1287" y="610" font-size="23" font-weight="bold">Internet</text>
+    </g>
+  </g>
+</svg>

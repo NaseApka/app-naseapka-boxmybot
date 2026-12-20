@@ -3,7 +3,7 @@
 
     make_template_fixtures.py <dir>
 
-Writes into <dir> the example of doc/boxmybot/project-templates.md as a valid
+Writes into <dir> the example of doc/boxmybot/cs/project-templates.md as a valid
 template (version 1.0.0 and a newer 1.1.0) and zips that must be refused,
 each with the reason in its name. The result is fixed (no times), so the
 zips in tests/fixtures/templates/ stay the same until the example changes.
@@ -15,7 +15,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DOC = ROOT / "doc" / "boxmybot" / "project-templates.md"
+DOC = ROOT / "doc" / "boxmybot" / "cs" / "project-templates.md"
 STAMP = (2026, 1, 1, 0, 0, 0)
 LICENSE = "MIT License\n\nCopyright (c) 2026 Jana Nováková\n"
 

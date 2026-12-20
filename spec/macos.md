@@ -13,7 +13,7 @@ Instalační skript a odinstalaci tlačítkem v Nastavení dává šablona (v24)
 | pojmenovaná roura s právy uživatele | místní spojení ze šablony přístupné jen přihlášenému uživateli, ne síťový port (`mcp/R5`) |
 | Správce pověření | zašifrovaný soubor `vault.bin` s jediným klíčem v Klíčence (§Tajemství); stejné názvy i limity hodnot |
 | koš Windows | koš macOS (`projects/R8`) |
-| oznamovací oblast | horní lišta (`ui/R6`); ikony stavů jsou jednobarevné šablonové obrázky `assets/media/tray/macos/normal.png` a `error.png` (36 × 36 px, chyba s malou značkou), které macOS obarví podle lišty (šablona v50). Kliknutí na ikonu otevře menu, okno otevírá položka Otevřít. Jádro nemá ikonu v Docku (`LSUIElement` v `installer/Info.plist`), okno ji má, dokud je otevřené; Cmd+Q zavře jen okno (šablona v34). Okno má českou nabídku šablony s názvem „BoxMyBot“ (`APP_NAME`, zároveň `CFBundleDisplayName`; šablona v50) |
+| oznamovací oblast | horní lišta (`ui/R6`); ikony stavů jsou jednobarevné šablonové obrázky `assets/media/tray/macos/normal.png` a `error.png` (36 × 36 px, chyba s malou značkou), které macOS obarví podle lišty (šablona v50). Kliknutí na ikonu otevře menu, okno otevírá položka Otevřít. Jádro nemá ikonu v Docku (`LSUIElement` v `installer/Info.plist`), okno ji má, dokud je otevřené; Cmd+Q zavře jen okno (šablona v34). Okno má nabídku šablony v jazyce okna (`ui/R16`) s názvem „BoxMyBot“ (`APP_NAME`, zároveň `CFBundleDisplayName`; šablona v50) |
 | `src/win32/` | `src/macos/` podle šablony §Volání systému s `unsafe` |
 | `%USERPROFILE%` | `~`; nastavení Codexu `~/.codex/config.toml` |
 | kontrola Defenderem | ochrana systému ve výchozím nastavení (`platform/R9`) |

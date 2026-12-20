@@ -16,7 +16,7 @@ Pracuje v dočasném testovacím projektu mimo kořenový adresář, který agen
 | běžný prohlížeč | uživatel klikne na Otevřít zkušební stránku (`network/R14`); stránka se do 30 s od kliknutí ozve zpět jednorázovou adresou (`ui/R10`). `--test` adresu vypíše a čeká 60 s, pak krok označí jako přeskočený |
 | agent | aspoň jeden propojený agent se už připojil; jinak „zatím nepropojeno“ s odkazem na návod (`mcp/R4`) |
 
-U každého neúspěšného kroku je česky, co má uživatel udělat, např. „Počítač není připojený k internetu. Zkontrolujte Wi-Fi nebo kabel a spusťte kontrolu znovu.“ V pokročilém režimu (`ui/R12`) je pod ním technický detail. Kroky se ukazují průběžně: v pořádku, chyba, přeskočeno kvůli předchozí chybě. Nezávislé kroky se dokončí i po chybě jiného. Chyba nabídne Zkopírovat text pro AI: krok, popis chyby, verze appky a systému, paměť a jádra, antivirus. Nikdy tajemství, tokeny, názvy projektů, jméno uživatele ani obsah souborů; cesty v profilu se zkrátí na `%USERPROFILE%` (`ui/R10`).
+U každého neúspěšného kroku je v jazyce okna (`ui/R16`), co má uživatel udělat, např. „Počítač není připojený k internetu. Zkontrolujte Wi-Fi nebo kabel a spusťte kontrolu znovu.“ V pokročilém režimu (`ui/R12`) je pod ním technický detail. Kroky se ukazují průběžně: v pořádku, chyba, přeskočeno kvůli předchozí chybě. Nezávislé kroky se dokončí i po chybě jiného. Chyba nabídne Zkopírovat text pro AI: krok, popis chyby, verze appky a systému, paměť a jádra, antivirus. Nikdy tajemství, tokeny, názvy projektů, jméno uživatele ani obsah souborů; cesty v profilu se zkrátí na `%USERPROFILE%` (`ui/R10`).
 
 ## Zastavená práce
 

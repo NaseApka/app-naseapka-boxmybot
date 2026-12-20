@@ -486,7 +486,7 @@ mod tests {
     /// (`documentation/R10`).
     #[test]
     fn example_in_the_documentation_is_a_valid_template() {
-        let doc = include_str!("../doc/boxmybot/project-templates.md");
+        let doc = include_str!("../doc/boxmybot/cs/project-templates.md");
         let block = |heading: &str| {
             let start = doc.find(heading).unwrap() + heading.len();
             let body = &doc[start..];

@@ -1,13 +1,14 @@
 # Dokumentace
 
-Složka `doc/boxmybot/`, v `cml_metadata.yaml` exportovaná jako artefakt `doc_boxmybot` (`path: doc/boxmybot/`, `kind: directory`). Je pro uživatele a pro toho, kdo s appkou učí, ne pro vývojáře; čte ji i editor školení, který z repa nevidí nic jiného (`documentation/R1`). Píše ji implementátor vedle dokumentů `doc/` podle architektury; nenahrazuje je ani návod ke stažení (`distribution.md`). Ze stejných souborů vzniká veřejný web (`website.md`, `documentation/R11`), který určuje i kotvy nadpisů.
+Složka `doc/boxmybot/`, v `cml_metadata.yaml` exportovaná jako artefakt `doc_boxmybot` (`path: doc/boxmybot/`, `kind: directory`). Má podsložku pro každý z osmi jazyků (`documentation/R14`): `cs`, `en`, `de`, `fr`, `es`, `pl`, `it`, `pt`, každá se stejnými soubory podle tabulky níž. Je pro uživatele a pro toho, kdo s appkou učí, ne pro vývojáře; čte ji i editor školení, který z repa nevidí nic jiného (`documentation/R1`). Píše ji implementátor vedle dokumentů `doc/` podle architektury; nenahrazuje je ani návod ke stažení (`distribution.md`). Ze stejných souborů vzniká veřejný web (`website.md`, `documentation/R11`), který určuje i kotvy nadpisů.
 
 ## Pravidla
 
-- Česky, pro uživatele bez technických znalostí a pro toho, kdo je appku učí. Vývojářské pojmy jen tam, kde bez nich nejde popsat rozhraní MCP, a vysvětlené.
+- **Jazyky** (`documentation/R14`): zdrojem znění je čeština (`cs/`); ostatní jazyky jsou její překlad, který implementátor upraví ve stejné změně jako češtinu. Všechny jazyky mají stejné soubory, stejné nadpisy (v překladu) se stejnými kotvami ve stejném pořadí, stejné příkazy, příklady volání a odpovědi MCP a stejnou verzi. Názvy prvků okna se v každém jazyce shodují s texty okna v tomtéž jazyce (`locales/<jazyk>/app.ftl`, `ui.md`). Rodově neutrální text platí v každém jazyce.
+- Pro uživatele bez technických znalostí a pro toho, kdo je appku učí. Vývojářské pojmy jen tam, kde bez nich nejde popsat rozhraní MCP, a vysvětlené.
 - Složka je úplná sama o sobě: neodkazuje na `req/`, `spec/`, kód ani jiné dokumenty v repu a neuvádí jejich id.
 - Obecný popis appky: obsah ani průběh konkrétního školení v ní není (`audience/R1`).
-- Popisuje jen chování aktuální verze, jejíž číslo uvádí `README.md`. Co je v požadavcích, ale appka to ještě neumí, označí „Zatím nefunguje“ (`documentation/R2`). Nyní to platí nejméně pro automatickou aktualizaci (`platform/R4`) a pro verze pro systémy, které se ještě nevydávají.
+- Popisuje jen chování aktuální verze, jejíž číslo uvádí `README.md` každého jazyka. Co je v požadavcích, ale appka to ještě neumí, označí „Zatím nefunguje“ (v jazyce složky) (`documentation/R2`). Nyní to platí nejméně pro automatickou aktualizaci (`platform/R4`) a pro verze pro systémy, které se ještě nevydávají.
 - Mění se ve stejné změně jako chování, které popisuje. Při rozporu platí chování podle `spec/` a opraví se dokumentace.
 
 ## Soubory
@@ -35,10 +36,12 @@ Následují typické úlohy, každá s příkladem volání a odpovědi: zjišt�
 
 ## Akceptační kritéria
 
-1. `doc/boxmybot/` obsahuje všechny soubory z tabulky a `cml_metadata.yaml` artefakt `doc_boxmybot` (`documentation/R1`).
-2. Automatický test porovná nadpisy nástrojů v `mcp-interface.md` s `tools/list` a názvy parametrů každého nástroje s jeho schématem; chybějící i přebývající je chyba. Nástroj z tabulky „Zatím nefunguje“ v `tools/list` být nesmí (`documentation/R2`, `documentation/R7`).
-3. Automatický test ověří, že verze v `README.md` odpovídá verzi appky a že odkazy nevedou mimo složku (`documentation/R2`).
+1. Každá z osmi jazykových složek `doc/boxmybot/<jazyk>/` obsahuje všechny soubory z tabulky a nic navíc (`documentation/R14`) a `cml_metadata.yaml` artefakt `doc_boxmybot` (`documentation/R1`).
+2. Automatický test porovná nadpisy nástrojů v `mcp-interface.md` každého jazyka s `tools/list` a názvy parametrů každého nástroje s jeho schématem; chybějící i přebývající je chyba. Nástroj z tabulky „Zatím nefunguje“ v `tools/list` být nesmí (`documentation/R2`, `documentation/R7`).
+3. Automatický test ověří, že verze v `README.md` každého jazyka odpovídá verzi appky a že odkazy nevedou mimo složku (`documentation/R2`).
 4. Postupy instalace, propojení a odinstalace se před vydáním projdou podle dokumentace při ruční kontrole (`distribution.md`) na systémech, pro které se vydává (`documentation/R5`, `documentation/R6`).
 5. Žádná funkce, která v aktuální verzi není, není popsaná bez označení „Zatím nefunguje“ (`documentation/R2`).
 6. Při ruční kontrole před vydáním se každý prvek okna (`ui.md`) a každá funkce z ostatních specifikací, kterou uživatel v appce najde, dohledá ve `features.md` s popisem, k čemu slouží a jak se používá; chybějící je chyba (`documentation/R12`).
 7. `settings-backup.md` obsahuje všechny body z tabulky včetně varování o kódu a GitHubu a doporučení dvoufázového ověření (`documentation/R13`).
+8. Automatický test ověří, že soubory téhož jména mají ve všech jazycích stejné kotvy ve stejném pořadí a stejné bloky kódu (`documentation/R14`).
+9. Při ruční kontrole před vydáním se u každého jazyka namátkou projde jeden soubor: je celý v daném jazyce a odpovídá češtině (`documentation/R14`).

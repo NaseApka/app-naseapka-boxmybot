@@ -38,3 +38,6 @@ Dokumentace ([[R1]]) popisuje úplnou sadu funkcí appky: u každé funkce, kter
 
 ## R13 · funkční · zákazník
 Dokumentace ([[R1]]) popisuje zálohu nastavení a hesel ([[backup/R1]]): co se zálohuje a co ne ([[backup/R2]]), jak vytvořit a bezpečně uschovat obnovovací kód ([[backup/R3]]), co dělat při jeho ztrátě nebo úniku ([[backup/R4]]), jak vše obnovit na novém počítači i bez kódu ([[backup/R5]]), jak zálohu vypnout a repozitář smazat ([[backup/R6]]) a jak pracovat s více zálohami a počítači ([[backup/R7]]). Řekne i to, že kdo získá kód i přístup ke GitHubu, přečte zálohovaná hesla, a doporučí dvoufázové ověření.
+
+## R14 · funkční · zákazník
+Web ([[R11]]), README i celá dokumentace ([[R1]]) jsou v jazycích čeština, angličtina, němčina, francouzština, španělština, polština, italština a portugalština. Web se otevře v jazyce prohlížeče; když ho nepodporujeme, anglicky. Titulek úvodní stránky má tvar „BoxMyBot – <claim>“ s claimem v jazyce zobrazené stránky. Splněno, když každá část webu a README existuje ve všech osmi jazycích a odpovídá stejné verzi.

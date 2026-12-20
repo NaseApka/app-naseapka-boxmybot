@@ -2,6 +2,14 @@
 
 Poslední testované sestavení: BoxMyBot 0.1.0 ze 17. 12.: Linux 12:27 UTC (1366×768 a 1920×1080, i tmavý režim), Windows setup.exe 12:41 UTC (900×670, 1366×768, 1920×1080). Průchod změn a ověření U-38 až U-46, ne celý průchod; ne každý krok v obou velikostech. Sestavení Linux 15:41 UTC a Windows setup.exe 15:55 UTC: jen nepovedená instalace (instalace-a-start S7); U-47 až U-57 v něm znovu neprověřené.
 
+## Vydání 0.1.0 (20. 12.)
+- Pokyn vedoucího vydání: Mac se netestuje (nedostupný), plný průchod jen Windows a Linux; chybějící dmg nehlásit.
+- Nový scénář web.md (obrázky, ikona, favicon, titulky, jazyky). Sestavený web v builds/site je zatím starý jednojazyčný; testovat až s kandidátem, kterého pošle vedoucí vydání.
+
+## Osm jazyků (20. 12., build 0.0.3)
+- Nový scénář jazyky.md. Linux 0.0.3, 1366×768: úvodní obrazovka v de, fr, pt (a pl spuštěno) i ja→en v pořádku (jazyky S1 část, S2).
+- Zbývá: jazyky S1 (Nastavení, ikona, kontrola v každém jazyce, 800×600), S3 přepnutí v Nastavení, S4 instalátor a odinstalátor Windows (setup.exe 0.0.3) v češtině a jiném jazyce.
+
 ## Stav (19. 12. 2026, 08:40)
 - Mac dmg 07:18 UTC (f9de4f44…) prošlý: šablony (4 neplatné zipy, licence, přidání 1.0.0), projekt ze šablony od agenta (žádost se šablonou, Nastavení ze šablony, soubory), Zastavit práci / Pokračovat, kontrola 9/9 včetně agenta, odinstalace s potvrzením a znovu instalace. U-65 až U-69 ověřené na Macu, žádný nový nález. Na Macu nainstalovaný dmg 07:18 (projekty mactest, macweb, uxmac50, agmac1, šablona 1.0.0).
 - Mac: aktualizace na 1.1.0 (U-70 opraveno a ověřeno v dmg 07:47) a odebrání šablony prošly, agmac1 zůstal. Okno 1366×768 a zkratky s cmd se na pokyn člověka (19. 12.) netestují.

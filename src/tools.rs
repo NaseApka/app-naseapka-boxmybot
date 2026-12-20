@@ -3203,13 +3203,38 @@ mod tests {
         }
     }
 
-    /// `doc/boxmybot/mcp-interface.md` describes exactly the offered tools
-    /// and their parameters (spec features/app/documentation.md).
+    /// `doc/boxmybot/<language>/mcp-interface.md` describes exactly the
+    /// offered tools and their parameters (spec features/app/documentation.md,
+    /// criterion 2). Czech is checked fully; the translations have the same
+    /// tools and parameter names.
     #[test]
     fn training_docs_describe_every_tool_and_parameter() {
         type Described = std::collections::BTreeMap<String, Vec<(String, bool)>>;
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/doc/boxmybot/mcp-interface.md");
-        let docs = std::fs::read_to_string(path).unwrap();
+        let read = |language: &str| {
+            let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/doc/boxmybot/");
+            std::fs::read_to_string(format!("{folder}{language}/mcp-interface.md")).unwrap()
+        };
+        let names_in = |docs: &str| -> Vec<(String, Vec<String>)> {
+            docs.split("\n## ")
+                .skip(1)
+                .filter_map(|section| {
+                    let (heading, body) = section.split_once('\n')?;
+                    if !heading.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
+                        return None;
+                    }
+                    let rows = body.lines().filter_map(|row| row.strip_prefix("| `"));
+                    let mut names: Vec<_> = rows
+                        .map(|row| row.split('`').next().unwrap().to_owned())
+                        .collect();
+                    names.sort();
+                    Some((heading.to_owned(), names))
+                })
+                .collect()
+        };
+        let docs = read("cs");
+        for language in ["en", "de", "fr", "es", "pl", "it", "pt"] {
+            assert_eq!(names_in(&read(language)), names_in(&docs), "{language}");
+        }
         let mut described = Described::new();
         for section in docs.split("\n## ").skip(1) {
             let (heading, body) = section.split_once('\n').unwrap();
