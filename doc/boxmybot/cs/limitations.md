@@ -87,3 +87,4 @@ s čím je potřeba počítat u toho, co funguje.
   a nabídne ji připojit k nové složce. Kdo to odmítne, má z přejmenované
   složky nový projekt s prázdným domovem.
 - Soubory v `~/tmp` zmizí s vypnutím Linuxu, včetně celých výstupů příkazů.
+

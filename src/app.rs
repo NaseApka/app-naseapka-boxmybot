@@ -614,9 +614,12 @@ impl App {
             if changelog.is_empty() {
                 ui.label(tr("about-no-news"));
             }
+            // Read every frame, so a language switch shows at once.
+            let language = i18n::current();
             for entry in changelog {
-                ui.label(format!("{}: {}", entry.kind.label(), entry.title));
-                ui.label(entry.text.as_str());
+                let title = entry.title.get(language);
+                ui.label(format!("{}: {}", entry.kind.label(), title));
+                ui.label(entry.text.get(language));
                 ui.add_space(6.0);
             }
         });
@@ -1126,7 +1129,12 @@ impl App {
 
 /// Who has connected and when (`ui/R1`); `true`: open the guide.
 #[cfg(feature = "mcp")]
-fn show_agents(ui: &mut egui::Ui, agents: &Result<Vec<AgentClient>, String>, now: u64) -> bool {
+fn show_agents(
+    ui: &mut egui::Ui,
+    agents: &Result<Vec<AgentClient>, String>,
+    now: u64,
+    connected: usize,
+) -> bool {
     ui.heading(tr("agents"));
     match agents {
         Err(e) => {
@@ -1146,6 +1154,13 @@ fn show_agents(ui: &mut egui::Ui, agents: &Result<Vec<AgentClient>, String>, now
                 ));
             }
         }
+    }
+    // Inside the Agents section, not above the next one (U-79).
+    if connected > 0 {
+        ui.label(tr_args(
+            "activity-connected",
+            &[("count", connected.into())],
+        ));
     }
     let open = ui.button(tr("agent-setup-open")).clicked();
     ui.separator();
@@ -1543,7 +1558,6 @@ impl App {
         }
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.colored_label(ui.visuals().error_fg_color, tr("work-stopped"));
-            ui.label(tr("diag-work-stopped"));
             // The core may not have saved it yet: read again until it has.
             if self.stopped_details.as_ref().is_none_or(Option::is_none) {
                 self.stopped_details = Some(load_stopped());
@@ -1920,17 +1934,12 @@ impl App {
         let mut chosen = None;
         let mut opened = None;
         #[cfg(feature = "mcp")]
-        let connect_agent = show_agents(ui, &projects.agents, agents::now());
-        #[cfg(feature = "mcp")]
-        {
-            let connected = self.backend.activity().connected_agents;
-            if connected > 0 {
-                ui.label(tr_args(
-                    "activity-connected",
-                    &[("count", connected.into())],
-                ));
-            }
-        }
+        let connect_agent = show_agents(
+            ui,
+            &projects.agents,
+            agents::now(),
+            self.backend.activity().connected_agents,
+        );
         let revoked = show_grants(ui, &projects.grants);
         ui.label(tr("root-label"));
         ui.strong(root.display().to_string());
@@ -2699,7 +2708,7 @@ mod tests {
         for agents in [Ok(vec![agent]), Ok(Vec::new()), Err("broken".to_owned())] {
             let output = ctx.run(egui::RawInput::default(), |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
-                    show_agents(ui, &agents, 1_300);
+                    show_agents(ui, &agents, 1_300, 0);
                 });
             });
             output

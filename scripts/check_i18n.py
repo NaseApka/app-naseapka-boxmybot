@@ -7,7 +7,12 @@
 4. no Czech text is written directly in the code outside tests and comments,
 5. the texts of the installation (locales/*/install.ftl, SPEC.md §Jazyk
    instalace) have the allowed form, the same keys and variables in all
-   languages, and the scripts in installer/ use exactly them.
+   languages, and the scripts in installer/ use exactly them,
+6. every entry of CHANGELOG.yaml has `title` and `text` in all languages of
+   `i18n::SOURCES` (a map by language); a single-language app may write
+   plain strings (SPEC.md §Changelog a verze). The Rust test
+   `changelog::tests::repo_changelog_is_valid` checks the same; this check
+   needs PyYAML and is skipped with a warning without it.
 
 Text without diacritics is not recognised as Czech; code review covers that.
 
@@ -64,6 +69,48 @@ def check_install() -> list[str]:
                 problems.append(f"installer/{name}: neznámý klíč {key} (install.ftl)")
     for key in sorted(reference.keys() - used):
         problems.append(f"install.ftl: nepoužitý klíč {key}")
+    return problems
+
+
+def check_changelog(root: Path = Path(".")) -> list[str]:
+    try:
+        languages = install_texts.languages(root)
+    except install_texts.TextsError as e:
+        return [str(e)]
+    try:
+        import yaml  # type: ignore
+    except ImportError:
+        print("VAROVÁNÍ: yaml není k dispozici, jazyky CHANGELOG.yaml kontroluje jen cargo test",
+              file=sys.stderr)
+        return []
+    try:
+        entries = yaml.safe_load((root / "CHANGELOG.yaml").read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as e:
+        return [f"CHANGELOG.yaml: {e}"]
+    if not isinstance(entries, list):
+        return ["CHANGELOG.yaml: čekám seznam záznamů"]
+    problems = []
+    for number, entry in enumerate(entries, 1):
+        if not isinstance(entry, dict):
+            problems.append(f"CHANGELOG.yaml: záznam {number} není mapa")
+            continue
+        for field in ("title", "text"):
+            where = f"CHANGELOG.yaml: záznam {number}, {field}"
+            value = entry.get(field)
+            if isinstance(value, str):
+                if len(languages) > 1:
+                    problems.append(f"{where}: vícejazyčná appka píše mapu {languages}")
+                elif not value.strip():
+                    problems.append(f"{where}: prázdný text")
+            elif isinstance(value, dict):
+                for code in sorted(set(map(str, value)) - set(languages)):
+                    problems.append(f"{where}: neznámý jazyk {code}")
+                for code in languages:
+                    text = value.get(code)
+                    if not isinstance(text, str) or not text.strip():
+                        problems.append(f"{where}: chybí jazyk {code}")
+            else:
+                problems.append(f"{where}: chybí text")
     return problems
 
 
@@ -158,6 +205,7 @@ def main() -> int:
         problems.append(f"nepoužitý klíč {key}")
 
     problems += check_install()
+    problems += check_changelog()
     for problem in problems:
         print(f"CHYBA: {problem}", file=sys.stderr)
     if problems:

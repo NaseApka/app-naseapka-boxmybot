@@ -87,3 +87,4 @@ what to keep in mind about what does work.
   and offers to attach it to the new folder. If you decline, the renamed
   folder becomes a new project with an empty home.
 - Files in `~/tmp` disappear when Linux turns off, including full command output.
+

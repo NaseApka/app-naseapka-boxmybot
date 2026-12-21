@@ -16,6 +16,8 @@ use crate::store::{self, ProjectsFile, State};
 pub const FOLDER: &str = "diagnostics-project";
 /// Port of the test server in Linux.
 const PORT: u16 = 8765;
+/// How long the test web server may take to listen.
+const SERVER_START_LIMIT: Duration = Duration::from_secs(60);
 const LINUX_WAIT: Duration = Duration::from_secs(120);
 
 pub struct Real {
@@ -202,7 +204,7 @@ impl Real {
         let call = self.call()?;
         let project = self.project()?;
         let command = Command {
-            text: format!("python3 -m http.server {PORT} --bind 127.0.0.1"),
+            text: format!("python3 -u -m http.server {PORT} --bind 127.0.0.1"),
             secrets: Vec::new(),
         };
         let id = call
@@ -210,12 +212,36 @@ impl Real {
             .await
             .map_err(|e| fail(Step::WebServer, e))?;
         {
-            *self.server.lock().unwrap() = Some(id);
+            *self.server.lock().unwrap() = Some(id.clone());
         }
         let started = Instant::now();
-        while !call.listening(&project, PORT).await.unwrap_or(false) {
-            if started.elapsed() > Duration::from_secs(15) {
-                return Err(fail(Step::WebServer, "the server did not start"));
+        let mut checks = 0u32;
+        loop {
+            let listening = call.listening(&project, PORT).await;
+            checks += 1;
+            if matches!(listening, Ok(true)) {
+                break;
+            }
+            // Python takes over 20 s to start in Linux without hardware
+            // virtualisation (U-76); a server that ended fails at once.
+            let ended = call.read(&project, &id, 0, 0).is_ok_and(|r| !r.running);
+            if ended || started.elapsed() > SERVER_START_LIMIT {
+                // What the server said and why the port was not seen (U-76).
+                let said = call
+                    .read(&project, &id, 0, 2000)
+                    .map(|r| {
+                        format!(
+                            "running {}, exit {:?}, output {:?}",
+                            r.running, r.exit_code, r.part.text
+                        )
+                    })
+                    .unwrap_or_else(|e| e);
+                return Err(fail(
+                    Step::WebServer,
+                    format!(
+                        "the server did not start after {checks} checks; last check {listening:?}; {said}"
+                    ),
+                ));
             }
             tokio::time::sleep(Duration::from_millis(300)).await;
         }

@@ -216,6 +216,52 @@ mod tests {
         std::fs::remove_file(path).unwrap();
     }
 
+    /// Spec ui.md criterion 17: the chosen language switches the window and
+    /// the tray menu at once, lasts a new start, and „by the system“ returns
+    /// the system language.
+    #[test]
+    fn chosen_language_applies_at_once_and_lasts() {
+        use crate::i18n::{apply, tr};
+        use crate::tray::MenuCommand;
+        let path = temp("language");
+        let chosen = Settings {
+            language: Some("de".into()),
+            ..Settings::default()
+        };
+        save_to(&path, &chosen).unwrap();
+        apply(chosen.language.as_deref());
+        let german = (tr("settings-language"), MenuCommand::Open.label());
+        assert_eq!(german.1, "Öffnen");
+        // The About window reads the entries in the current language.
+        let entry = &crate::changelog::entries()[0];
+        let news = || entry.title.get(crate::i18n::current()).to_owned();
+        let german_news = news();
+        assert_eq!(german_news, entry.title.get("de"));
+        assert_ne!(german_news, entry.title.get("cs"));
+        // A new start reads the same choice.
+        let loaded = load_from(&path).unwrap();
+        assert_eq!(loaded.language.as_deref(), Some("de"));
+        apply(Some("cs"));
+        assert_eq!(MenuCommand::Open.label(), "Otevřít");
+        assert_eq!(news(), entry.title.get("cs"));
+        apply(loaded.language.as_deref());
+        assert_eq!((tr("settings-language"), MenuCommand::Open.label()), german);
+        // „By the system“ follows the system; here it is whatever the
+        // machine has, so compare with an explicit choice of it.
+        apply(None);
+        let system = sys_locale::get_locale().unwrap_or_default();
+        let code = system
+            .split(['-', '_'])
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+        let by_system = tr("settings-language");
+        apply(Some(&code));
+        assert_eq!(tr("settings-language"), by_system);
+        apply(Some("cs"));
+        std::fs::remove_file(path).unwrap();
+    }
+
     #[test]
     fn older_file_keeps_values_and_gets_defaults() {
         let path = temp("older");

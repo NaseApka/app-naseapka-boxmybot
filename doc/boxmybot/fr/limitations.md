@@ -107,3 +107,4 @@ Voici ce dont il faut tenir compte pour ce qui fonctionne.
   devient un nouveau projet avec un dossier personnel vide.
 - Les fichiers de `~/tmp` disparaissent quand Linux s'éteint, y compris les
   sorties complètes des commandes.
+

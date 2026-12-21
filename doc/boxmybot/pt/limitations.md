@@ -103,3 +103,4 @@ aquilo com que deve contar no que já funciona.
   pasta renomeada como um novo projeto, com a pasta pessoal vazia.
 - Os ficheiros em `~/tmp` desaparecem quando o Linux é desligado, incluindo
   as saídas completas dos comandos.
+

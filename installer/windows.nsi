@@ -480,6 +480,9 @@ Function un.DonePage
   nsDialogs::Create 1018
   Pop $0
   StrCpy $T_file "$PROFILE\.codex\config.toml"
+  ; "Finish", not "Close": the tray menu has its own Close/Quit (U-78).
+  GetDlgItem $1 $HWNDPARENT 1
+  SendMessage $1 ${WM_SETTEXT} 0 "STR:$(uninstaller_finish)"
   ${NSD_CreateLabel} 0 0 100% 100% "$(uninstaller_done_agents)$\r$\n$\r$\n- $(uninstaller_done_claude)$\r$\n- $(uninstaller_done_codex)$\r$\n$\r$\n$(uninstaller_done_guide)"
   Pop $0
   nsDialogs::Show
@@ -552,4 +555,7 @@ Section "Uninstall"
     RMDir "$APPDATA\naseapka"
     RMDir "$LOCALAPPDATA\naseapka"
   ${EndIf}
+  ; Straight to the last page: no extra "complete" page with Next (U-77).
+  ; A failure aborts above and keeps this page open.
+  SetAutoClose true
 SectionEnd

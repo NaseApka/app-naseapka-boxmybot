@@ -126,9 +126,9 @@ notice-still-running-linux = Die App läuft im Hintergrund weiter. Beenden Sie s
 window-quit = Beenden
 notice-window-failed = Das Fenster ließ sich nicht öffnen.
 notice-project-request = { $request }. Erlauben oder ablehnen im Fenster von BoxMyBot.
-project-request-open = Agent { $client } bittet um Zugriff auf Projekt { $project }
-project-request-create = Agent { $client } bittet um Anlegen von Projekt { $project }
-project-request-create-template = Agent { $client } bittet um Anlegen von Projekt { $project } aus Vorlage { $template }
+project-request-open = Agent { $client } möchte auf das Projekt „{ $project }“ zugreifen
+project-request-create = Agent { $client } möchte das Projekt „{ $project }“ anlegen
+project-request-create-template = Agent { $client } möchte das Projekt „{ $project }“ aus der Vorlage „{ $template }“ anlegen
 grants = Erlaubte Projekte
 grants-empty = Noch kein Agent hat ein erlaubtes Projekt. Der Agent fragt selbst danach, Sie erlauben es hier im Fenster.
 grant-line = { $project } – { $client }{ $count ->
@@ -295,7 +295,7 @@ reason-local-network = führt ins lokale Netz; nur mit genauem Namen erlaubbar
 reason-this-computer = Adresse dieses Computers ist nie erreichbar
 reason-address-without-name = Verbindung zu einer Adresse ohne Namen
 detail-init-git = Git einschalten
-detail-no-git = Die Dateien dieses Projekts sind nicht geschützt. Was der Agent überschreibt oder löscht, lässt sich in BoxMyBot nicht zurückholen. Legen Sie Kopien ins Projekt, keine einzigen Originale, und schalten Sie Versionen ein.
+detail-no-git = Die Dateien dieses Projekts sind nicht geschützt. Was der Agent überschreibt oder löscht, lässt sich in BoxMyBot nicht zurückholen. Legen Sie nur Kopien ins Projekt, keine Originale, die es nirgends sonst gibt, und schalten Sie Versionen ein.
 detail-secrets = Geheimnisse
 detail-secrets-warning = Der Agent kann diese Geheimnisse erfahren, da seine Befehle sie erhalten. Speichern Sie nur Daten mit begrenzten Rechten, die sich leicht widerrufen lassen.
 detail-secrets-empty = Das Projekt hat noch keine Geheimnisse.
@@ -348,7 +348,7 @@ missing-delete-back = Zurück
 missing-row = { $project } – Ordner nicht gefunden
 missing-delete-data = Daten löschen
 linux-disk-size = Die Linux-Festplatte belegt { $size } auf dem Computer (ermittelt { $when }).
-detail-home-size = Platz in Linux: Das Home des Projekts belegt { $size } (ermittelt { $when }).
+detail-home-size = Platz in Linux: Das Home-Verzeichnis des Projekts belegt { $size } (ermittelt { $when }).
 
 # Diagnose
 diag-title = Prüfen, ob alles funktioniert
@@ -388,7 +388,7 @@ diag-advice-browser = Die Testseite hat sich aus dem Browser nicht gemeldet. Kli
 diag-browser-waiting = Klicken Sie auf Testseite öffnen; es wird auf den Browser gewartet.
 diag-browser-not-clicked = nicht geprüft: Niemand klickte auf Testseite öffnen oder die Seite meldete sich nicht binnen 30 s
 diag-advice-agent = noch nicht verbunden – verbinden Sie Claude oder Codex mit BoxMyBot und prüfen Sie erneut
-diag-work-stopped = Die Arbeit ist angehalten, die Prüfung startet nach Fortsetzen.
+diag-work-stopped = Die Arbeit ist angehalten. Die Prüfung können Sie nach Fortsetzen starten.
 diag-test-url = Öffnen Sie die Testseite im Browser (Wartezeit 60 s): { $url }
 
 # Entfernte Server
@@ -502,7 +502,7 @@ delete-project-unpushed = Die letzten Änderungen sind noch nicht auf GitHub ges
 delete-project-maybe-unpushed = Die letzten Änderungen sind eventuell noch nicht auf GitHub gesichert. Nach dem Löschen sind sie nur im Ordner im Papierkorb.
 reset-env = Umgebung zurücksetzen
 reset-env-title = Umgebung von Projekt { $name } zurücksetzen?
-reset-env-text = Das Home des Projekts in Linux wird gelöscht: Python-Umgebung, installierte Werkzeuge und temporäre Dateien. Laufende Befehle und freigegebene Server des Projekts werden beendet. Der Projektordner am Computer bleibt unverändert.
+reset-env-text = Das Home-Verzeichnis des Projekts in Linux wird gelöscht: Python-Umgebung, installierte Werkzeuge und temporäre Dateien. Laufende Befehle und freigegebene Server des Projekts werden beendet. Der Projektordner am Computer bleibt unverändert.
 reset-env-confirm = Umgebung zurücksetzen
 reset-env-done = Die Umgebung ist zurückgesetzt; der Agent richtet sie bei der nächsten Arbeit neu ein.
 cancel = Abbrechen
@@ -593,7 +593,7 @@ backup-repository = Repository: { $repository }
 backup-turn-on = Sicherung einschalten
 backup-turn-off = Sicherung ausschalten
 backup-off = Die Sicherung ist aus. Der Agent schaltet sie nicht selbst wieder ein. Repository: { $repository }
-backup-connect-first = Die Sicherung geht, sobald Sie GitHub im Fenster Sicherung auf GitHub verbinden.
+backup-connect-first = Die Sicherung lässt sich einschalten, sobald Sie GitHub im Fenster „Sicherung auf GitHub“ verbinden.
 backup-not-connected = GitHub ist nicht verbunden, Änderungen werden nicht gesendet. Verbinden Sie es im Fenster Sicherung auf GitHub.
 backup-unpushed = Die letzten Änderungen sind eventuell noch nicht gesichert. Bitten Sie den Agenten, sie zu speichern und zu senden.
 backup-copy-message = Nachricht für den Agenten kopieren
@@ -636,7 +636,7 @@ backup-missing = Das Projekt hat keine Sicherung eingeschaltet.
 
 # Sicherung der Einstellungen (backup/R1, backup/R6, backup/R7)
 settings-backup-title = Sicherung der Einstellungen
-settings-backup-connect = Die Sicherung der Einstellungen geht, sobald Sie GitHub im Fenster Sicherung auf GitHub verbinden.
+settings-backup-connect = Die Sicherung der Einstellungen lässt sich einschalten, sobald Sie GitHub im Fenster „Sicherung auf GitHub“ verbinden.
 settings-backup-working = Arbeite mit GitHub…
 settings-backup-off = Die Sicherung der Einstellungen ist aus.
 settings-backup-what = Die App legt ein privates Repository auf Ihrem GitHub an und speichert darin Projektliste, Netzwerkausnahmen und entfernte Server. Passwörter und Geheimnisse werden nur verschlüsselt mit dem Wiederherstellungscode gesichert, sobald Sie ihn erstellen.

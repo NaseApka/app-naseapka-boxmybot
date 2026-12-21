@@ -89,3 +89,4 @@ to, z czym trzeba się liczyć w przypadku tego, co działa.
   i zaproponuje połączenie z nowym folderem. Po odmowie folder o zmienionej nazwie
   staje się nowym projektem z pustym katalogiem domowym.
 - Pliki w `~/tmp` znikają z wyłączeniem Linuxa, łącznie z pełnymi wynikami poleceń.
+

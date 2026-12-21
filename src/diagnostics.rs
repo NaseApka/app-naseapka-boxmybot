@@ -56,6 +56,21 @@ impl Step {
         }
     }
 
+    /// Stable error code of the step's failure in the records.
+    pub fn failure_code(self) -> &'static str {
+        match self {
+            Self::Linux => "step_linux_failed",
+            Self::Files => "step_files_failed",
+            Self::Command => "step_command_failed",
+            Self::WebServer => "step_web_server_failed",
+            Self::Internet => "step_internet_failed",
+            Self::AllowedDomain => "step_allowed_domain_failed",
+            Self::DeniedDomain => "step_denied_domain_failed",
+            Self::UserBrowser => "step_user_browser_failed",
+            Self::Agent => "step_agent_failed",
+        }
+    }
+
     /// What the user does when the step fails.
     pub fn advice(self) -> String {
         match self {
@@ -140,7 +155,13 @@ pub async fn run(probe: &dyn Probe, mut report: impl FnMut(Step, Outcome) + Send
                     Outcome::Skipped(tr("diag-browser-not-clicked"))
                 }
                 Err(f) if f.detail == NOT_CONNECTED => Outcome::Skipped(tr("diag-advice-agent")),
-                Err(f) => Outcome::Failed(f),
+                Err(f) => {
+                    // Written once here, where the failure is handled (U-76).
+                    crate::events::error("diagnostics", step.failure_code())
+                        .detail(&f.detail)
+                        .send();
+                    Outcome::Failed(f)
+                }
             },
         );
         done.push((step, ok));
@@ -247,6 +268,17 @@ pub fn console_line(step: Step, outcome: &Outcome, advanced: bool) -> Option<Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_step_has_its_own_failure_code() {
+        let codes: std::collections::BTreeSet<_> = STEPS.iter().map(|s| s.failure_code()).collect();
+        assert_eq!(codes.len(), STEPS.len());
+        assert!(
+            codes
+                .iter()
+                .all(|c| c.chars().all(|ch| ch.is_ascii_lowercase() || ch == '_'))
+        );
+    }
     use std::collections::HashMap;
 
     struct Fake(HashMap<Step, Result<(), Failure>>);

@@ -3,6 +3,7 @@
 //! refers to them by key. `scripts/check_i18n.py` checks the keys.
 
 use std::sync::LazyLock;
+#[cfg(not(test))]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use fluent_bundle::concurrent::FluentBundle;
@@ -22,8 +23,35 @@ const SOURCES: &[(&str, &str)] = &[
     ("pt", include_str!("../locales/pt/app.ftl")),
 ];
 
-/// Unit tests check the Czech source texts; the app starts with the fallback.
-static CURRENT: AtomicUsize = AtomicUsize::new(if cfg!(test) { 1 } else { 0 });
+#[cfg(not(test))]
+static CURRENT: AtomicUsize = AtomicUsize::new(0);
+
+#[cfg(not(test))]
+fn current_index() -> usize {
+    CURRENT.load(Ordering::Relaxed)
+}
+
+#[cfg(not(test))]
+fn set_current(index: usize) {
+    CURRENT.store(index, Ordering::Relaxed);
+}
+
+// Unit tests check the Czech source texts and run in parallel: each test
+// thread has its own language, Czech unless the test switches it.
+#[cfg(test)]
+thread_local! {
+    static CURRENT: std::cell::Cell<usize> = const { std::cell::Cell::new(1) };
+}
+
+#[cfg(test)]
+fn current_index() -> usize {
+    CURRENT.with(std::cell::Cell::get)
+}
+
+#[cfg(test)]
+fn set_current(index: usize) {
+    CURRENT.with(|c| c.set(index));
+}
 
 static BUNDLES: LazyLock<Vec<FluentBundle<FluentResource>>> = LazyLock::new(|| {
     SOURCES
@@ -50,6 +78,11 @@ pub fn languages() -> impl Iterator<Item = &'static str> + Clone {
     SOURCES.iter().map(|(code, _)| *code)
 }
 
+/// Code of the language the texts are shown in now.
+pub fn current() -> &'static str {
+    SOURCES[current_index()].0
+}
+
 /// Name of the language in that language.
 pub fn language_name(code: &str) -> String {
     let index = languages().position(|c| c == code).unwrap_or(0);
@@ -74,17 +107,17 @@ fn resolve<'a>(
 pub fn apply(chosen: Option<&str>) {
     let system = sys_locale::get_locale();
     let index = resolve(chosen, system.as_deref(), languages());
-    CURRENT.store(index, Ordering::Relaxed);
+    set_current(index);
 }
 
 /// Text without variables.
 pub fn tr(key: &str) -> String {
-    format(CURRENT.load(Ordering::Relaxed), key, &[])
+    format(current_index(), key, &[])
 }
 
 /// Text with variables. A number selects the plural form (`{ $count -> … }`).
 pub fn tr_args(key: &str, args: &[(&'static str, FluentValue<'_>)]) -> String {
-    format(CURRENT.load(Ordering::Relaxed), key, args)
+    format(current_index(), key, args)
 }
 
 fn format(language: usize, key: &str, args: &[(&'static str, FluentValue<'_>)]) -> String {
@@ -164,6 +197,20 @@ mod tests {
             }
         }
         assert_eq!(resolve(None, Some("ja-JP"), languages()), 0);
+        // „Co je nového“ has every entry in every language too.
+        let entries = crate::changelog::entries();
+        assert!(!entries.is_empty());
+        for (index, code) in codes.iter().enumerate() {
+            set_current(index);
+            assert_eq!(current(), *code);
+            for entry in &entries {
+                let crate::changelog::Text::ByLanguage(titles) = &entry.title else {
+                    panic!("plain title in a multilingual app");
+                };
+                assert_eq!(entry.title.get(current()), titles[*code]);
+            }
+        }
+        set_current(1);
         let names: Vec<_> = codes.iter().map(|c| language_name(c)).collect();
         assert_eq!(
             names,

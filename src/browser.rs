@@ -15,6 +15,8 @@ use serde_json::{Value, json};
 
 /// How long the page may load.
 pub const LOAD_LIMIT: Duration = Duration::from_secs(30);
+/// How long Chromium may take to open its first page.
+const FIRST_PAGE_LIMIT: Duration = Duration::from_secs(120);
 /// Quiet of the network that counts as loaded.
 pub const QUIET: Duration = Duration::from_millis(500);
 /// Longest full-page screenshot.
@@ -289,8 +291,18 @@ impl Cdp {
         params: Value,
         session: Option<&str>,
     ) -> Result<Value, String> {
+        self.call_within(method, params, session, LOAD_LIMIT)
+    }
+
+    fn call_within(
+        &mut self,
+        method: &str,
+        params: Value,
+        session: Option<&str>,
+        limit: Duration,
+    ) -> Result<Value, String> {
         let id = self.send(method, params, session)?;
-        let deadline = Instant::now() + LOAD_LIMIT;
+        let deadline = Instant::now() + limit;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             match self.chrome.from.recv_timeout(left) {
@@ -393,7 +405,15 @@ fn open(cdp: &mut Cdp, url: &str, viewport: Viewport) -> Result<(String, Report)
         json!({"behavior": "deny"}),
         None,
     );
-    let target = cdp.call("Target.createTarget", json!({"url": "about:blank"}), None)?;
+    // The first page waits for Chromium to start; the first start after an
+    // install or update takes over 30 s on Windows while the antivirus
+    // scans the new files (U-76).
+    let target = cdp.call_within(
+        "Target.createTarget",
+        json!({"url": "about:blank"}),
+        None,
+        FIRST_PAGE_LIMIT,
+    )?;
     let attached = cdp.call(
         "Target.attachToTarget",
         json!({"targetId": target["targetId"], "flatten": true}),

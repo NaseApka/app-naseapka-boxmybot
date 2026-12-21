@@ -1,6 +1,27 @@
-# TODO – UX test (stav 18. 12. 2026)
+# TODO – UX test (přerušeno 20. 12. 2026)
 
-Poslední testované sestavení: BoxMyBot 0.1.0 ze 17. 12.: Linux 12:27 UTC (1366×768 a 1920×1080, i tmavý režim), Windows setup.exe 12:41 UTC (900×670, 1366×768, 1920×1080). Průchod změn a ověření U-38 až U-46, ne celý průchod; ne každý krok v obou velikostech. Sestavení Linux 15:41 UTC a Windows setup.exe 15:55 UTC: jen nepovedená instalace (instalace-a-start S7); U-47 až U-57 v něm znovu neprověřené.
+Trvalé pokyny člověka jsou v pokyny.md – číst před každým testem.
+
+## Sestavení 0.1.0 z 20. 12. 18:16 (generace builds-2ad896ef, builds-98d60ec4, changelog 79ce444a)
+- Nová položka changelogu: oprava U-77 (odinstalátor Windows) – ověřit ve Windows při průchodu rc.2 (setup.exe 17:36).
+- dist/site je nově v osmi jazycích (titulky, banner, schémata izolace v jazyce, de ověřeno staticky) – U-72 nejspíš opraven; potvrdit v prohlížeči (web S1–S5) s kandidátem rc.2.
+- Zbylý obsah changelogu jen přeformátovaný, beze změny.
+- Sestavení 20:05–20:23 (builds-edbfbcd4, changelog 300b7e88): oprava U-76 (kontrola webového serveru ve Windows, selhání do záznamů) – ověřit ve Windows při průchodu rc.2 (setup.exe 20:23).
+
+## Stav po rc.1 (20. 12.)
+- Průchod rc.1 zastaven pokynem app-release-lead (rc.1 se nevydává). U-71, U-72, U-74 až U-81 odeslané implementátorovi (zpráva 6326a22ea580), výsledek vedoucímu vydání (7b2c93c58100) (o odeslání už člověk rozhodl).
+- Další krok: až přijde rc.2 – ověřit odeslané nálezy a plný průchod včetně web.md a jazyky S3 (pokyny.md: Linux primárně, jazyky německy).
+- Windows uživatele cml ve VM jsou německy (nevráceno). Požadavek na Ubuntu VM 509f7a2bdc4f už v seznamu visících není.
+
+## Průchod 0.1.0-rc.1 (pokyn app-release-lead, 20. 12.)
+- Build 0.1.0 z 20. 12. 11:06 (changelog 3bae7323): U-73 opraven (Linux de), U-71 stále česky (Linux pl).
+- Linux hotovo: jazyky S1 (okno, Nastavení, kontrola v pl; úvod/okno v cs, de, es, it, fr, pt, en; 800×600), S2, S3 (přepnutí bez restartu – v rc.1 podle vedoucího vydání nehotové, nehlásit; přetest v rc.2); hlavní okno S1–S3, Zastavit práci/Pokračovat. Nálezy U-71, U-72 schválené, poslat blokem na konci průchodu.
+- Pokyn člověka (20. 12.): jazyky testovat hlavně v neslovanském jazyce (němčina). U-73 nový.
+- 20. 12. odpoledne: Linux de prošly zadosti-agenta S1, S2 (800×600), detail-projektu, hlavní okno S7; Windows de instalace přes appku (setup 11:24), žádost agenta + Ablehnen. Nálezy U-79 až U-81 schválené. Neprovedeno: Linux šablony (kontejner bez portálu), odinstalace (tar bez instalace), hlavní okno S5, S6; Windows instalace S2–S5, S7, S8, záznamy, šablony, hlavní okno S5–S7.
+- Zbývá Linux (původně): zadosti-agenta, detail-projektu, zaznamy, sablony, odinstalace, nabídka ikony v jazycích (kontejner bez lišty).
+- Windows (20. 12.): jazyky S1, S4 (instalátor, odinstalátor de) prošly; Windows uživatele cml jsou německy (nevráceno). Nálezy U-76 až U-78 schválené. Neprovedeno: jazyky S2, instalace S2–S5, S7, S8, žádosti agenta, záznamy, hlavní okno S5–S7, šablony v plném rozsahu.
+- web.md: blokováno U-72 (web v dist starý).
+- Pokyn člověka (20. 12.): nálezy posílat implementátorovi vždy jedním blokem až na konci testů, i U-72. Pak výsledek ohlásit app-release-lead.
 
 ## Vydání 0.1.0 (20. 12.)
 - Pokyn vedoucího vydání: Mac se netestuje (nedostupný), plný průchod jen Windows a Linux; chybějící dmg nehlásit.

@@ -20,7 +20,8 @@ Propojení agentů: Claude v záložce Code i Codex jsou ve Windows vyzkoušené
 Ověřit, že MSYS2 `clangarm64` má balíček QEMU pro Windows na ARM (`features/app/distribution.md` §QEMU pro Windows); chybí-li, vrátit se k volbě zdroje.
 Doplnit výsledky bodů z `runtime.md` §Co ověřit a `features/mcp/connection.md` §Ověření a `macos.md` §Co ověřit (včetně ikony, spojky a aktualizace ze šablony v34–v36).
 
-## Stav při přerušení (18. 12. 2026)
-- Hotové: `spec/` odpovídá `req/` a šabloně v53 (README ve více jazycích). Všechny doručené generace jsou zpracované, poslední `app_template-00f3d8b9` (v53).
+## Stav při přerušení (20. 12. 2026)
+- Hotové: `spec/` odpovídá `req/` (poslední `req-68046818`), šabloně v56 a architektuře; všechny doručené generace jsou potvrzené. Zapracováno: osm jazyků webu, README, dokumentace, okna a instalace (`documentation/R14`, `ui/R16`, `platform/R18`), volba jazyka v Nastavení, „Co je nového“ v osmi jazycích, obrázky, favicon a titulky webu.
 - Rozpracované: nic.
-- Další krok: čekat na novou generaci nebo zprávu. Očekávají se výsledky měření zátěže v klidu (`runtime.md` §Zátěž v klidu), velikostí balíčků a zkoušky trezoru na Macu (`macos.md` kritéria 7 a 8); podle nich upravit návrh nebo předat editorovi požadavků či šabloně.
+- Čeká na schválení člověkem: zpráva implementátorovi (6386210baf62), že spec ke „Co je nového“ je už upravená.
+- Další krok: čekat na novou generaci nebo zprávu. Očekávají se výsledky měření zátěže v klidu (`runtime.md` §Zátěž v klidu), velikostí balíčků a zkoušky trezoru na Macu (`macos.md` kritéria 7 a 8) a ověření instalace v jiném jazyce na Windows (`features/app/distribution.md` kritérium 17).

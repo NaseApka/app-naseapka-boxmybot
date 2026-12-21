@@ -89,3 +89,4 @@ cosa aspettarti da ciò che funziona.
   e l'app propone di collegarla alla nuova cartella. Chi rifiuta ottiene dalla cartella
   rinominata un nuovo progetto con la home vuota.
 - I file in `~/tmp` spariscono allo spegnimento di Linux, compresi gli output completi dei comandi.
+

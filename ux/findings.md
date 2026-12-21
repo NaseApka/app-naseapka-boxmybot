@@ -1,6 +1,6 @@
 # Nálezy UX testů
 
-Naposledy testované sestavení: BoxMyBot 0.1.0 ze 17. 12. 2026, Linux 15:41 UTC (SHA-256 4d060875…) a Windows setup.exe 15:55 UTC (SHA-256 aa1bd412…), jen nepovedená instalace (U-58, U-59). U-47 až U-57 pocházejí z Linuxu 12:27 UTC (7aaf3ff7…) a Windows 12:41 UTC (9bef9f46…). Další volné id: U-71. Šablony (U-66 až U-68): Windows setup.exe 18. 12. 21:52 UTC. Mac dmg 19. 12. 07:18 UTC: U-65 až U-69 ověřené.
+Naposledy testované sestavení: BoxMyBot 0.1.0 ze 17. 12. 2026, Linux 15:41 UTC (SHA-256 4d060875…) a Windows setup.exe 15:55 UTC (SHA-256 aa1bd412…), jen nepovedená instalace (U-58, U-59). U-47 až U-57 pocházejí z Linuxu 12:27 UTC (7aaf3ff7…) a Windows 12:41 UTC (9bef9f46…). Další volné id: U-82. U-71 až U-78: kandidát 0.1.0-rc.1 (Linux tar.xz 20. 12. 00:22). Šablony (U-66 až U-68): Windows setup.exe 18. 12. 21:52 UTC. Mac dmg 19. 12. 07:18 UTC: U-65 až U-69 ověřené.
 
 ## U-47 Obrazovka „Chci samostatný účet“ ve Windows zamrzá
 Stav: ověřeno
@@ -177,3 +177,69 @@ Ověřeno 19. 12. (Mac dmg 07:47 UTC, a352d7d2…): po Přidat šablonu 1.1.0 se
 Kde: Šablony projektů, Přidat šablonu… s valid-web-v-pythonu-1.1.0.zip, když je přidaná 1.0.0, Přidat šablonu; macOS, dmg 19. 12. 07:18 UTC, okno na celou obrazovku
 Problém: Náhled se zavře, ale v seznamu dál stojí „Jednoduchý web v Pythonu 1.0.0“, přestože `templates.yaml` už má 1.1.0. Nová verze se ukázala až po dalším kliknutí do okna, asi 20 s po přidání. Uživatel si myslí, že se aktualizace nepovedla, a zkouší ji znovu. Drobnost.
 Návrh: Po přidání šablony seznam hned překreslit.
+
+## U-71 Polsky zůstalo tlačítko „O aplikaci“ česky
+Stav: odeslaný
+Kde: hlavní okno, horní lišta (jazyky S1, S3), Linux, 1366×768 i 800×600; kandidát 0.1.0-rc.1
+Problém: v polském okně jsou všechna tlačítka polsky, jen „O aplikaci“ je česky (polsky správně „O aplikacji“). Polský uživatel vidí cizí slovo hned v horní liště a požadavek ui/R16 (žádný text v jiném jazyce) není splněný.
+Návrh: v polském překladu opravit na „O aplikacji“ a zkontrolovat, zda stejný klíč (titulek dialogu O aplikaci) není česky i jinde v polštině.
+
+## U-72 Web v kandidátovi je starý a jen česky
+Stav: odeslaný
+Kde: sestavený web v `dist/site` (web S1–S5), kandidát 0.1.0-rc.1
+Problém: sestavený web v balíčcích kandidáta je ze 17. 12.: nemá jazykové složky `/cs/`, `/en/`… , přepínač jazyka ani novou podobu obrázků a titulků. Novinku „Obrázky a názvy stránek na webu“ a web v osmi jazycích tak nejde ověřit a kandidát ji ve skutečnosti nenese.
+Návrh: sestavit web z commitu kandidáta do `dist/site` (osm jazyků, banner, ikona, favicon, schémata izolace v jazykové variantě, titulky podle spec/features/app/website.md).
+
+## U-73 „Co je nového“ v O aplikaci je v každém jazyce česky
+Stav: ověřeno (build 0.1.0 z 20. 12. 11:06, Linux de: opraveno ještě před odesláním)
+Kde: dialog O aplikaci (jazyky S1), Linux, 1366×768; kandidát 0.1.0-rc.1, ověřeno v němčině
+Problém: v německém okně má dialog „Über die App“ nadpisy přeložené (Neuigkeiten, Verbesserung, Neu, Korrektur), ale samotné názvy a texty změn jsou česky („Obrázky a názvy stránek na webu“, „Osm jazyků“…). Německý uživatel nerozumí, co je nového, a ui/R16 (žádný text v jiném jazyce) není splněný. Text navíc mluví o tom, že appka „česky řekne proč“, což v jiném jazyce neplatí.
+Návrh: ukazovat změny v jazyce okna (přeložený CHANGELOG pro každý z osmi jazyků) a u změny „Srozumitelné odmítnutí šablony“ psát „srozumitelně řekne“ místo „česky řekne“; nebo dokud překlad není, změny v jiném jazyce ukázat aspoň anglicky.
+
+## U-74 Po Zastavit práci hlášení mluví o kontrole, kterou nikdo nespustil
+Stav: odeslaný
+Kde: hlavní okno, pruh po Zastavit práci (zastavit-praci S1), Windows 1366×768 v němčině (`/workspace/.drop/vm-screen-2026-12-20-091433.png`), Linux 1366×768 v polštině
+Problém: pod zprávou „Die Arbeit ist angehalten … bis Sie Fortsetzen drücken.“ je druhý řádek „Die Arbeit ist angehalten, die Prüfung startet nach Fortsetzen.“, i když uživatel kontrolu nespustil. Uživatel si myslí, že se po Pokračovat něco samo spustí, a dvakrát po sobě čte, že je práce zastavená.
+Návrh: řádek o kontrole ukázat jen tehdy, když uživatel kontrolu během zastavení opravdu spustil; jinak stačí neaktivní tlačítko kontroly (případně s vysvětlivkou).
+
+## U-75 Kostrbatá německá věta o záloze nastavení
+Stav: odeslaný
+Kde: Nastavení, část Sicherung der Einstellungen (jazyky S1), Windows 1366×768 v němčině; stejná věta i v detailu projektu (Linux)
+Problém: „Die Sicherung der Einstellungen geht, sobald Sie GitHub … verbinden“ zní nepřirozeně („geht“ je hovorové a nejasné), německý uživatel zaváhá, co má udělat.
+Návrh: „Die Sicherung der Einstellungen lässt sich einschalten, sobald Sie GitHub im Fenster „Sicherung auf GitHub“ verbinden.“
+
+## U-76 Kontrola ve Windows hlásí nefunkční webový server a selhání nezapíše
+Stav: odeslaný
+Kde: dialog Zkontrolovat, že vše funguje, krok Webový server (diagnostika), Windows 1366×768 v němčině (`/workspace/.drop/vm-screen-2026-12-20-110159.png`); kandidát 0.1.0-rc.1
+Problém: krok selhal třikrát po sobě, i na nevytíženém virtuálu („Der Webserver in Linux lässt sich auf diesem Computer nicht öffnen…“), krok běžného prohlížeče se proto přeskočí. Uživatel dostane radu hledat program blokující místní adresy, ale v záznamech, které by poslal podpoře, o selhání nic není.
+Návrh: zjistit příčinu ve Windows (port, firewall, Defender) a opravit; selhání kroku kontroly zapisovat do záznamů s kódem chyby.
+
+## U-77 Odinstalátor má na konci dvě stránky za sebou
+Stav: odeslaný
+Kde: odinstalátor Windows, konec (odinstalace, jazyky S4), němčina (`…-110415.png`, `…-110419.png`)
+Problém: po stránce „Die Deinstallation ist vollständig“ s Weiter přijde ještě stránka „BoxMyBot ist deinstalliert“ s Beenden – krok navíc bez nové informace.
+Návrh: sloučit do jedné závěrečné stránky s textem o zachovaných projektových složkách a tlačítkem pro dokončení.
+
+## U-78 Nepřirozená německá slova v detailu projektu a instalátoru
+Stav: odeslaný
+Kde: detail projektu (Platz in Linux) a průběh instalátoru, Windows v němčině (`…-105812.png`, `…-104809.png`)
+Problém: „Das Home des Projekts belegt 1 MB“ – holé „Home“ je anglicismus; tlačítko „Beenden“ v instalátoru znamená ukončit a plete se s „Beenden“ v nabídce ikony.
+Návrh: „Das Home-Verzeichnis des Projekts belegt …“; v instalátoru „Fertig stellen“.
+
+## U-79 Počet připojených agentů stojí v sekci Povolené projekty
+Stav: odeslaný
+Kde: hlavní okno, Linux 800×600 (`/workspace/.drop/ui/20261220-104632-203.png`) a Windows 1920×1080 (`/workspace/.drop/vm-screen-2026-12-20-115824.png`), němčina; 0.1.0 z 20. 12.
+Problém: řádek „Verbundene Agenten: 1“ je pod oddělovačem sekce Agenti, těsně nad nadpisem Povolené projekty. Vypadá jako součást povolených projektů a opakuje, co sekce Agenti už říká.
+Návrh: přesunout řádek do sekce Agenti pod seznam agentů, nebo ho vypustit.
+
+## U-80 Nepřirozená německá věta v žádosti agenta
+Stav: odeslaný
+Kde: pruh žádosti v hlavním okně a systémové upozornění (zadosti-agenta S1), Linux i Windows, němčina (snímky jako U-79)
+Problém: „Agent Claude bittet um Anlegen von Projekt Langer Projektname…“ je gramaticky špatně a název projektu splývá s větou; uživatel u bezpečnostního rozhodnutí váhá, o co se žádá.
+Návrh: „Agent Claude möchte das Projekt „…“ anlegen.“, název v uvozovkách.
+
+## U-81 „keine einzigen Originale“ v detailu projektu
+Stav: odeslaný
+Kde: detail projektu, upozornění o nechráněných souborech, Linux, němčina (`/workspace/.drop/ui/20261220-104641-941.png`)
+Problém: „Legen Sie Kopien ins Projekt, keine einzigen Originale“ zní nepřirozeně a smysl (nedávat jediné kopie) se ztrácí.
+Návrh: „Legen Sie nur Kopien ins Projekt, keine Originale, die es nirgends sonst gibt.“

@@ -1,3 +1,11 @@
+## rc.2 (20. 12. 2026 večer)
+- Hotové vše ze zprávy fe821260f89f včetně U-76 (server v Linuxu bez HW virtualizace startuje 24 s → limit 60 s; první start Chromia po instalaci > 30 s → 120 s). Ve Windows VM po čerstvé instalaci `--test` vše OK. dist 0.1.0 19:10–19:23. Čeká se na commit rc.2 od vedoucího vydání.
+## Stav při přerušení (20. 12. 2026)
+- 20. 12. odpoledne: `CHANGELOG.yaml` obnoven (přeložené záznamy se ztratily, znovu přeloženy AI) + záznam „Odinstalace ve Windows bez kroku navíc“; tlačítko Dokončit v odinstalátoru z vlastního textu `uninstaller-finish` (MUI_BUTTONTEXT_FINISH chybělo v portugalštině, build padal). `dist/` 0.1.0 přestavěné 16:58. Ve Windows VM neověřené: odinstalátor skončí na poslední stránce s Dokončit.
+- Hotové: všechny doručené generace potvrzené (poslední spec-17cb4790, spec-69ef8d5d); `template.yaml` v56 (v54 jen značka, v55 appky se netýká, v56 „Co je nového“ v jazyce rozhraní převzato: `src/changelog.rs`, `i18n::current()`, `about_window`, `check_i18n.py`, `tests/test_check_i18n.py`); `CHANGELOG.yaml` má všech 105 záznamů v 8 jazycích (AI překlad, lidsky nezkontrolovaný) a nový záznam „„Co je nového“ ve vašem jazyce“; testy kritérií 15 a 17 (`ui.md`) ověřují i „Co je nového“; `make check` prošel 20. 12. dopoledne. `dist/` přestavěné 20. 12. 10:24 (0.1.0, Linux + Windows) se změnou changelogu; testy přidané potom chování nemění.
+- Rozpracované: nic.
+- Další krok: čekat na další generaci nebo zprávu. Otevřené body níže (lidská kontrola překladů včetně changelogu, Windows ověření jazyků instalátoru a okna, Mac) potřebují člověka nebo VM. Zpráva 29d863812f52/d49045d88ee9 vedoucímu vydání (request_commit nemám) čekala na schválení.
+
 ## Osm jazyků (spec-b4c12c19, spec-efd31d5d; 19. 12. 2026)
 - Hotové: `locales/` a `doc/boxmybot/<jazyk>/` v 8 jazycích (překlad AI, lidsky nezkontrolovaný), `i18n` s `en` jako náhradním, volba jazyka v Nastavení jako rozbalovací seznam, web `/<jazyk>/` s přesměrováním, testy.
 - Šablona v52/v53 převzatá (instalace v 8 jazycích, `locales/<jazyk>/install.ftl`). Ve Windows neověřené: instalátor a `install.ps1` v angličtině a jednom dalším jazyce (distribution krit. 17).

@@ -86,3 +86,4 @@ uninstaller-done-agents = Remova as ligações aos agentes manualmente:
 uninstaller-done-claude = Claude: Settings, Desktop app, Extensions, { $app }, Uninstall.
 uninstaller-done-codex = Codex: no ficheiro { $file }, apague a secção [mcp_servers.boxmybot].
 uninstaller-done-guide = Os passos também estão no guia para transferir.
+uninstaller-finish = Concluir

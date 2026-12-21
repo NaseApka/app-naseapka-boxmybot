@@ -87,3 +87,4 @@ womit Sie bei dem rechnen müssen, was funktioniert.
   und bietet an, ihn mit dem neuen Ordner zu verbinden. Wer ablehnt, erhält aus dem umbenannten
   Ordner ein neues Projekt mit leerem Home.
 - Dateien in `~/tmp` verschwinden beim Ausschalten von Linux, auch vollständige Befehlsausgaben.
+

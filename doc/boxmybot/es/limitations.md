@@ -87,3 +87,4 @@ lo que debes tener en cuenta en lo que sí funciona.
   y ofrece vincularla a la nueva carpeta. Si rechazas, la carpeta renombrada
   se convierte en un proyecto nuevo con la carpeta personal vacía.
 - Los archivos de `~/tmp` desaparecen al apagarse Linux, incluidas las salidas completas de los comandos.
+
