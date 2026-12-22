@@ -7,13 +7,11 @@ Trvalé pokyny člověka jsou v pokyny.md – číst před každým testem (hlav
 - Odeslaných nálezů není žádný.
 
 ## Rozpracované
-- Ve findings.md zůstávají nálezy ve stavu „ověřeno“ (U-47 až U-81) bez výslovného potvrzení člověkem ke smazání.
 - Neprovedeno v rc.2 (na pokyn člověka už se netestuje): Windows instalace S5 zbytek, S7, záznamy S2, šablony S1, S2, S5, aktualizace/odebrání šablony, hlavní okno S5–S7, jazyky S2, žádosti agenta, web S5; Linux žádost se šablonou, Ablehnen, záznamy S2.
 - Ve virtuálu Windows běží appka uživatele cml (po měření restartovaná, pruh „unerwartet beendet“ způsobil test). Windows uživatele cml jsou německy.
 
 ## Další krok
 - Až přijde další kandidát: jen ověřit opravy případných odeslaných nálezů (teď žádné) a výsledek ohlásit app-release-lead. Linux spouštět s čistým jádrem (viz Pozor).
-- Požádat člověka o potvrzení smazání „ověřeno“ nálezů U-47 až U-81.
 
 ## Neprověřeno
 - Selhání instalačního příkazu (`install.ps1`, `install.sh`): skripty nejsou v sestaveních a stahují z vydání, které ještě není. Nepodařená tichá aktualizace z appky. Převzetí záznamu na Linuxu ověřené jen s ručně vytvořeným souborem.
