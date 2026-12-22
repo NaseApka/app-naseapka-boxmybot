@@ -1,8 +1,11 @@
-# Stav (20. 12. 2026)
+# Stav (21. 12. 2026)
 
 ## Hotové
 - Obsah v osmi jazycích (cs, en, de, fr, es, pl, it, pt): `assets/<jazyk>/site.yaml`, jazykové README (kořenové README je anglicky), schémata izolace `assets/media/isolation-layers-<os>.<jazyk>.svg`, banner 1200 × 400.
-- Všechny doručené generace jsou zpracované a potvrzené (naposledy spec-69ef8d5d, šablona v56).
+- Všechny doručené generace jsou zpracované a potvrzené (naposledy spec-7334cd67 a architecture-7a13c70b; obsah ani README nevyžadovaly změnu).
+
+## Rozpracované
+- Nic.
 
 ## Neověřené
 - Chování Smart App Control a názvy v nastavení macOS v README jsou z obecné znalosti, na počítači nevyzkoušené.

@@ -672,7 +672,10 @@ impl ProjectDetail {
         card(ui, &mut |ui| {
             self.changes_card(ui, &read, &name, &mut actions)
         });
-        card(ui, &mut |ui| self.secrets_card(ui, &read, &mut actions));
+        let secret_failures = backend.secret_failures();
+        card(ui, &mut |ui| {
+            self.secrets_card(ui, &read, &secret_failures, &mut actions);
+        });
         card(ui, &mut |ui| {
             self.backup_card(ui, &read, &name, &mut actions)
         });
@@ -1503,7 +1506,13 @@ impl ProjectDetail {
 
     /// Names with Nahradit and Smazat, and a form; values are never shown
     /// (`projects/R9`, `projects/R11`).
-    fn secrets_card(&mut self, ui: &mut egui::Ui, read: &Read, actions: &mut Vec<Action>) {
+    fn secrets_card(
+        &mut self,
+        ui: &mut egui::Ui,
+        read: &Read,
+        failures: &[crate::project_secrets::SecretFailed],
+        actions: &mut Vec<Action>,
+    ) {
         ui.heading(tr("detail-secrets"));
         ui.colored_label(ui.visuals().warn_fg_color, tr("detail-secrets-warning"));
         let names = match &read.secret_names {
@@ -1514,7 +1523,25 @@ impl ProjectDetail {
             }
         };
         ui.label(tr("detail-secrets-hint"));
-        if names.is_empty() {
+        // The core could not save or delete it: no endless Ukládám…, the
+        // reason and the code at the form (U-82).
+        if let Some((name, _)) = &self.secret_pending
+            && let Some(failed) = failures
+                .iter()
+                .find(|f| f.folder == self.folder && &f.name == name)
+        {
+            self.secret_error = Some(tr_args(
+                "secret-save-failed",
+                &[
+                    ("name", failed.name.as_str().into()),
+                    ("reason", failed.error.as_str().into()),
+                    ("code", "app/change_secret".into()),
+                ],
+            ));
+            self.secret_pending = None;
+        }
+        let saving = matches!(&self.secret_pending, Some((name, true)) if !names.contains(name));
+        if names.is_empty() && !saving {
             ui.label(tr("detail-secrets-empty"));
         }
         // What was just sent to the core shows at once (U-10).
@@ -1925,13 +1952,17 @@ mod tests {
     }
 
     fn draw(detail: &mut ProjectDetail, mode: UiMode) -> String {
-        let ctx = egui::Context::default();
         let backend = Fake(detail.folder.clone());
+        draw_with(detail, mode, &backend)
+    }
+
+    fn draw_with(detail: &mut ProjectDetail, mode: UiMode, backend: &dyn Backend) -> String {
+        let ctx = egui::Context::default();
         let mut texts = String::new();
         for _ in 0..2 {
             texts.clear();
             let output = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| detail.show(ui, &backend, mode));
+                egui::CentralPanel::default().show(ctx, |ui| detail.show(ui, backend, mode));
             });
             for clipped in output.shapes {
                 collect(&clipped.shape, &mut texts);
@@ -2162,6 +2193,54 @@ mod tests {
             texts.contains(&crate::project_secrets::unavailable()[..40]),
             "{texts}"
         );
+    }
+
+    /// The core could not save the secret (U-82).
+    struct FailedSecret(Fake, String);
+
+    impl Backend for FailedSecret {
+        fn update_status(&self) -> UpdateStatus {
+            self.0.update_status()
+        }
+        fn install_update(&self) {}
+        fn settings_changed(&self, _: &Settings) {}
+        fn closing(&self, _: &mut Settings) -> bool {
+            false
+        }
+        fn running(&self) -> Running {
+            Running::Yes
+        }
+        fn published(&self) -> Vec<PublishedAddress> {
+            Vec::new()
+        }
+        fn secret_failures(&self) -> Vec<crate::project_secrets::SecretFailed> {
+            vec![crate::project_secrets::SecretFailed {
+                folder: self.0.0.clone(),
+                name: "MY_TOKEN".into(),
+                error: self.1.clone(),
+            }]
+        }
+    }
+
+    #[test]
+    fn failed_saving_of_a_secret_stops_waiting_and_tells_why_with_the_code() {
+        let (_dir, mut detail) = detail();
+        let vault = std::sync::Arc::new(crate::vault::Memory::default());
+        detail.secrets = Some(ProjectSecrets::new(vault));
+        detail.secret_pending = Some(("MY_TOKEN".into(), true));
+        // While the core saves, no "no secrets yet" under Ukládám….
+        let waiting = draw(&mut detail, UiMode::Beginner);
+        assert!(waiting.contains(&tr("secret-saving")), "{waiting}");
+        assert!(!waiting.contains(&tr("detail-secrets-empty")), "{waiting}");
+        let reason = "The keyring is locked.";
+        let backend = FailedSecret(Fake(detail.folder.clone()), reason.into());
+        let texts = draw_with(&mut detail, UiMode::Beginner, &backend);
+        assert!(!texts.contains(&tr("secret-saving")), "{texts}");
+        assert!(detail.secret_pending.is_none());
+        let shown = texts.replace('\n', " ");
+        assert!(shown.contains(reason), "{texts}");
+        assert!(shown.contains("app/change_secret"), "{texts}");
+        assert!(shown.contains("MY_TOKEN"), "{texts}");
     }
 
     #[test]

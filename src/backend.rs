@@ -118,6 +118,10 @@ pub trait Backend {
     fn remote_tests(&self) -> Vec<crate::remote_service::TestResult> {
         Vec::new()
     }
+    /// Changes of secrets the core could not make (U-82).
+    fn secret_failures(&self) -> Vec<crate::project_secrets::SecretFailed> {
+        Vec::new()
+    }
     fn change_secret(
         &self,
         _folder: std::path::PathBuf,
@@ -235,6 +239,7 @@ mod link {
         problems: Vec<crate::health::Problem>,
         #[cfg(feature = "mcp")]
         remote_tests: Vec<crate::remote_service::TestResult>,
+        secret_failures: Vec<crate::project_secrets::SecretFailed>,
         #[cfg(feature = "mcp")]
         activity: crate::activity::Snapshot,
         confirm: Option<crate::ipc::Confirm>,
@@ -269,6 +274,7 @@ mod link {
                 problems: Vec::new(),
                 #[cfg(feature = "mcp")]
                 remote_tests: Vec::new(),
+                secret_failures: Vec::new(),
                 #[cfg(feature = "mcp")]
                 activity: Default::default(),
                 confirm: None,
@@ -290,6 +296,9 @@ mod link {
                         Ok(Some(Message::LinuxBlocked(blocked))) => shared.linux_blocked = blocked,
                         Ok(Some(Message::Missing(list))) => shared.missing = list,
                         Ok(Some(Message::Diagnostics(report))) => shared.diagnostics = report,
+                        Ok(Some(Message::SecretFailed(failed))) => {
+                            shared.secret_failures.push(failed);
+                        }
                         #[cfg(feature = "mcp")]
                         Ok(Some(Message::Problems(problems))) => shared.problems = problems,
                         Ok(Some(Message::Confirm(confirm))) => shared.confirm = Some(confirm),
@@ -452,7 +461,16 @@ mod link {
             folder: std::path::PathBuf,
             change: crate::project_secrets::SecretChange,
         ) {
+            self.shared
+                .lock()
+                .unwrap()
+                .secret_failures
+                .retain(|f| f.folder != folder || f.name != change.name());
             self.send(&Message::ChangeSecret { folder, change });
+        }
+
+        fn secret_failures(&self) -> Vec<crate::project_secrets::SecretFailed> {
+            self.shared.lock().unwrap().secret_failures.clone()
         }
 
         fn work_stopped(&self) -> bool {

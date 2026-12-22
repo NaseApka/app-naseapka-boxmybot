@@ -52,6 +52,8 @@ pub enum Event {
     Activity(crate::activity::Snapshot),
     #[cfg(feature = "mcp")]
     RemoteTested(crate::remote_service::TestResult),
+    /// A change of a secret failed (U-82).
+    SecretFailed(crate::project_secrets::SecretFailed),
     /// Parts of the app that failed (`logging/R5`).
     #[cfg(feature = "mcp")]
     Problems(Vec<Problem>),
@@ -284,6 +286,10 @@ impl Core {
                 }
                 effects
             }
+            Event::SecretFailed(failed) => match self.window {
+                Window::Open(conn) => vec![Effect::Send(conn, Message::SecretFailed(failed))],
+                _ => vec![],
+            },
             #[cfg(feature = "mcp")]
             Event::RemoteTested(result) => match self.window {
                 Window::Open(conn) => vec![Effect::Send(conn, Message::RemoteTested(result))],
@@ -1274,13 +1280,31 @@ pub mod system {
                         // The credential store may take a while.
                         std::thread::spawn(move || {
                             let result = crate::project_secrets::ProjectSecrets::open()
-                                .ok_or_else(crate::project_secrets::unavailable)
+                                .ok_or_else(|| {
+                                    ("keyring_unavailable", crate::project_secrets::unavailable())
+                                })
                                 .and_then(|s| {
                                     crate::project_secrets::apply(&s, &state, &folder, &change)
-                                        .map_err(|e| e.to_string())
+                                        .map_err(|e| (e.cause(), e.to_string()))
                                 });
-                            if let Err(e) = result {
-                                handle.notify_error(Component::App, "app/change_secret", &e);
+                            if let Err((cause, e)) = result {
+                                // One record, with the cause (U-82).
+                                crate::logbook::warning(
+                                    Component::App,
+                                    "error_shown",
+                                    "app/change_secret",
+                                )
+                                .cause(cause)
+                                .log();
+                                // Also at the secret in the window (U-82).
+                                handle.send(Signal::Core(Event::SecretFailed(
+                                    crate::project_secrets::SecretFailed {
+                                        name: change.name().to_owned(),
+                                        folder,
+                                        error: e.clone(),
+                                    },
+                                )));
+                                handle.notify(&e);
                             }
                         });
                     }

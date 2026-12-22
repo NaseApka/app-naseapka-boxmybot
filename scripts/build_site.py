@@ -105,7 +105,10 @@ CSS = """\
 /* Long commands wrap and the copy button with its name is always seen. */
 pre > code { white-space: pre-wrap; overflow-wrap: anywhere; }
 pre > .buttons { position: static; visibility: visible; opacity: 1; display: block; padding: 6px 10px; }
-pre > .buttons .clip-button { width: auto; height: auto; padding: 4px 10px; font-size: 1.4rem; }
+pre > .buttons .clip-button { width: auto; height: auto; padding: 4px 10px; font-size: 1.4rem;
+  color: var(--fg); background: var(--bg); border: 1px solid var(--fg); border-radius: 4px; }
+/* Same contrast as the page text in every theme, also the dark ones (U-91). */
+pre > .buttons .clip-button:hover, pre > .buttons .clip-button:focus { color: var(--bg); background: var(--fg); }
 pre > .buttons .clip-button::before { display: none; }
 pre > .buttons .clip-button::after { content: "{copy}"; }
 /* Language switcher. */

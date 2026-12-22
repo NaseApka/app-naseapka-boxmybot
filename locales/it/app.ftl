@@ -560,6 +560,7 @@ quit-title = Uscire da BoxMyBot?
 quit-text = In background girano comandi dell'agente (per esempio un server web). Uscendo da BoxMyBot si fermeranno e gli indirizzi pubblicati smetteranno di funzionare.
 quit-confirm = Esci
 secret-saving = Salvataggio…
+secret-save-failed = Non è stato possibile salvare o eliminare il segreto { $name }. { $reason } Codice di errore: { $code }
 secret-deleting = Eliminazione…
 secret-delete-title = Eliminare il segreto?
 secret-delete-text = Eliminare il segreto { $name }? Il valore non si potrà recuperare, l'app non lo ha da nessun'altra parte.

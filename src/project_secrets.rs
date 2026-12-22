@@ -20,6 +20,22 @@ impl fmt::Debug for Hidden {
     }
 }
 
+/// A secret the core could not save or delete, for the window (U-82).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SecretFailed {
+    pub folder: std::path::PathBuf,
+    pub name: String,
+    pub error: String,
+}
+
+impl SecretChange {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Set { name, .. } | Self::Delete { name } => name,
+        }
+    }
+}
+
 /// What the user changed in the detail of a project.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -48,11 +64,13 @@ pub fn apply(
             secrets::check_value(&value.0).map_err(Error::Invalid)?;
             let id = crate::store::change_state(state, |s| {
                 Ok(s.project_mut(folder)?.project_id.clone())
-            })?;
+            })
+            .map_err(|e| Error::State(e.to_string()))?;
             secrets.set(&id, name, &value.0)
         }
         SecretChange::Delete { name } => {
-            let found = crate::store::State::load(state)?;
+            let found =
+                crate::store::State::load(state).map_err(|e| Error::State(e.to_string()))?;
             match found.project(folder) {
                 Some(p) => Ok(secrets.delete(&p.project_id, name)?),
                 None => Ok(()),
@@ -65,13 +83,26 @@ pub fn apply(
 pub enum Error {
     Invalid(SecretError),
     Store(String),
+    /// The project is not in the state of the app.
+    State(String),
+}
+
+impl Error {
+    /// Code of the cause in the records, where `detail` is never kept (U-82).
+    pub fn cause(&self) -> &'static str {
+        match self {
+            Self::Invalid(_) => "invalid_value",
+            Self::Store(_) => "keyring_write",
+            Self::State(_) => "project_state",
+        }
+    }
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Invalid(e) => e.fmt(f),
-            Self::Store(e) => f.write_str(e),
+            Self::Store(e) | Self::State(e) => f.write_str(e),
         }
     }
 }
@@ -307,6 +338,56 @@ mod tests {
                 .unwrap()
                 .project(&dir.path().join("api"))
                 .is_none()
+        );
+    }
+
+    /// A store that refuses every write.
+    struct Refusing;
+
+    impl crate::vault::Vault for Refusing {
+        fn get(&self, _: &str) -> Result<Option<Vec<u8>>, String> {
+            Ok(None)
+        }
+        fn set(&self, _: &str, _: &[u8]) -> Result<(), String> {
+            Err("the keyring refused".into())
+        }
+        fn delete(&self, _: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn clear(&self) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn failures_tell_their_cause_for_the_records() {
+        // U-82: the records keep only a code of the cause, never the text.
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state.yaml");
+        let folder = dir.path().join("web");
+        let set = SecretChange::Set {
+            name: "MY_TOKEN".into(),
+            value: Hidden("abcd".into()),
+        };
+        let refusing = ProjectSecrets::new(Arc::new(Refusing));
+        let e = apply(&refusing, &state, &folder, &set).unwrap_err();
+        assert_eq!(
+            (e.cause(), e.to_string().as_str()),
+            ("keyring_write", "the keyring refused")
+        );
+        std::fs::write(&state, "not: [valid").unwrap();
+        let (_, s) = store();
+        assert_eq!(
+            apply(&s, &state, &folder, &set).unwrap_err().cause(),
+            "project_state"
+        );
+        let short = SecretChange::Set {
+            name: "MY_TOKEN".into(),
+            value: Hidden("abc".into()),
+        };
+        assert_eq!(
+            apply(&s, &state, &folder, &short).unwrap_err().cause(),
+            "invalid_value"
         );
     }
 

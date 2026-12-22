@@ -51,6 +51,14 @@ class SiteTest(unittest.TestCase):
             self.assertIn(build_site.site_texts(language)["copy_button"], script)
             self.assertNotIn("Copy to clipboard", script)
 
+    def test_copy_button_has_the_text_contrast_in_every_theme(self):
+        """U-91: the button uses the colours of the page text, also in dark themes."""
+        for language in build_site.LANGUAGES:
+            css = next((self.site / language).glob("site-*.css")).read_text("utf-8")
+            rule = re.search(r"pre > \.buttons \.clip-button \{([^}]*)\}", css).group(1)
+            for declaration in ("color: var(--fg)", "background: var(--bg)", "border: 1px solid var(--fg)"):
+                self.assertIn(declaration, rule, language)
+
     def test_every_document_has_a_page_with_links_out(self):
         """Criterion 2 and 6: every page in every language, the same version."""
         for language in build_site.LANGUAGES:

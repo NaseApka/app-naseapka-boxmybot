@@ -1,5 +1,43 @@
 - type: oprava
   title:
+    en: "Failed saving of a secret is shown"
+    cs: "Nepovedené uložení tajemství je vidět"
+    de: "Fehlgeschlagenes Speichern eines Geheimnisses wird angezeigt"
+    fr: "L’échec de l’enregistrement d’un secret est affiché"
+    es: "Se muestra cuando no se puede guardar un secreto"
+    pl: "Nieudane zapisanie sekretu jest widoczne"
+    it: "Il mancato salvataggio di un segreto viene mostrato"
+    pt: "A falha ao guardar um segredo é mostrada"
+  text:
+    en: "When a secret can't be saved, for example because the system keyring is locked, the project detail no longer keeps showing Saving… but tells you why, what to do and the error code."
+    cs: "Když se tajemství nepodaří uložit, třeba kvůli zamčené klíčence systému, detail projektu už nezůstane u Ukládám…, ale řekne proč, co dělat a kód chyby."
+    de: "Wenn sich ein Geheimnis nicht speichern lässt, etwa weil der Schlüsselbund des Systems gesperrt ist, bleibt das Projektdetail nicht mehr bei „Wird gespeichert…“, sondern nennt den Grund, was zu tun ist, und den Fehlercode."
+    fr: "Quand un secret ne peut pas être enregistré, par exemple parce que le trousseau du système est verrouillé, le détail du projet n’affiche plus indéfiniment « Enregistrement… » mais indique la raison, que faire et le code d’erreur."
+    es: "Cuando no se puede guardar un secreto, por ejemplo porque el llavero del sistema está bloqueado, el detalle del proyecto ya no se queda en «Guardando…», sino que explica el motivo, qué hacer y el código de error."
+    pl: "Gdy sekretu nie da się zapisać, np. z powodu zablokowanego pęku kluczy systemu, szczegóły projektu nie zatrzymują się już na „Zapisywanie…”, lecz podają przyczynę, co zrobić i kod błędu."
+    it: "Quando un segreto non si può salvare, per esempio perché il portachiavi di sistema è bloccato, il dettaglio del progetto non resta più su «Salvataggio…», ma dice il motivo, cosa fare e il codice di errore."
+    pt: "Quando não é possível guardar um segredo, por exemplo porque o porta-chaves do sistema está bloqueado, o detalhe do projeto já não fica em «A guardar…», mas diz o motivo, o que fazer e o código de erro."
+- type: oprava
+  title:
+    en: "Visible Copy button on the website"
+    cs: "Viditelné tlačítko Zkopírovat na webu"
+    de: "Gut sichtbare Schaltfläche „Kopieren“ auf der Website"
+    fr: "Bouton « Copier » bien visible sur le site"
+    es: "Botón «Copiar» visible en la web"
+    pl: "Widoczny przycisk „Kopiuj” na stronie"
+    it: "Pulsante «Copia» ben visibile sul sito"
+    pt: "Botão «Copiar» visível no site"
+  text:
+    en: "The button above the install command on boxmybot.com is clearly readable in dark themes too."
+    cs: "Tlačítko nad instalačním příkazem na boxmybot.com je dobře čitelné i v tmavém vzhledu."
+    de: "Die Schaltfläche über dem Installationsbefehl auf boxmybot.com ist auch im dunklen Design gut lesbar."
+    fr: "Le bouton au-dessus de la commande d’installation sur boxmybot.com est bien lisible aussi avec un thème sombre."
+    es: "El botón sobre el comando de instalación en boxmybot.com se lee bien también con un tema oscuro."
+    pl: "Przycisk nad poleceniem instalacji na boxmybot.com jest dobrze czytelny także w ciemnym motywie."
+    it: "Il pulsante sopra il comando di installazione su boxmybot.com è ben leggibile anche con un tema scuro."
+    pt: "O botão por cima do comando de instalação em boxmybot.com lê-se bem também com um tema escuro."
+- type: oprava
+  title:
     en: "Web server check on slower computers"
     cs: "Kontrola webového serveru na pomalejších počítačích"
     de: "Prüfung des Webservers auf langsameren Computern"

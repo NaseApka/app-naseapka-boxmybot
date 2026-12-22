@@ -84,6 +84,8 @@ pub enum Message {
     /// The user added, removed or used a template.
     #[cfg(feature = "mcp")]
     Template(crate::templates_ui::TemplateAction),
+    /// A change of a secret failed (U-82).
+    SecretFailed(crate::project_secrets::SecretFailed),
     /// Result of Vyzkoušet připojení.
     #[cfg(feature = "mcp")]
     RemoteTested(crate::remote_service::TestResult),

@@ -80,3 +80,11 @@ Popis: Pochází z README (sekce „Co je v plánu?“), Jarek 18. 12. 2026 pře
 ## B-21 Práce na dálku
 Stav: nápad
 Popis: Pochází z README (sekce „Co je v plánu?“), Jarek 18. 12. 2026 přesunul mimo aktuální rozsah. Webový chatbot připojený k BoxMyBotu na uživatelově počítači. Poznámka: odporuje dnešní záruce, že se k appce nejde připojit z internetu. Před převzetím do požadavků je nutné výslovně rozhodnout, jak se s ní srovná.
+
+## B-23 Doba trvání jednotlivých kroků diagnostiky
+Stav: nápad
+Popis: Zadavatel 21. 12. 2026. Diagnostika celého řetězce (req/ui.md R5, tlačítko v okně i `--test`) má u každého kroku vedle výsledku ukázat i to, jak dlouho trval. Délky kroků se mají zobrazit na obrazovce a zároveň zapsat do logu, aby je uživatel mohl poslat podpoře jako doklad (např. „tady Linux nabíhá 10 minut, je to nepoužitelné“).
+
+## B-24 Volba uživatelského účtu před instalací, ne po ní
+Stav: nápad
+Popis: Zadavatel 21. 12. 2026. Dnes úvodní obrazovka po instalaci (req/ui.md R11) nabízí pokračovat v tomto účtu, nebo založit samostatný účet a appku nainstalovat znovu v něm. Zadavateli to nedává smysl: nainstalovat appku v jednom účtu a na konci zjistit, že má být jinde. Volba má padnout dřív, zvenku: při školení / návodu k instalaci se člověk rozhodne, jestli appku chce pod svým účtem, nebo pod samostatným, a podle toho se nainstaluje rovnou v tom správném. Úvodní obrazovka po instalaci zůstane jen kvůli souhlasu s licencí; volba účtu z ní zmizí úplně.

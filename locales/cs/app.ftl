@@ -560,6 +560,7 @@ quit-title = Ukončit BoxMyBot?
 quit-text = Na pozadí běží příkazy agenta (například webový server). Ukončením BoxMyBot skončí a zpřístupněné adresy přestanou fungovat.
 quit-confirm = Ukončit
 secret-saving = Ukládám…
+secret-save-failed = Tajemství { $name } se nepodařilo uložit ani smazat. { $reason } Kód chyby: { $code }
 secret-deleting = Mažu…
 secret-delete-title = Smazat tajemství?
 secret-delete-text = Smazat tajemství { $name }? Hodnotu nepůjde obnovit, appka ji nikde jinde nemá.

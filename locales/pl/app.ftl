@@ -562,6 +562,7 @@ quit-title = Zakończyć BoxMyBot?
 quit-text = W tle działają polecenia agenta (na przykład serwer WWW). Zakończenie BoxMyBot je zatrzyma, a udostępnione adresy przestaną działać.
 quit-confirm = Zakończ
 secret-saving = Zapisywanie…
+secret-save-failed = Nie udało się zapisać ani usunąć sekretu { $name }. { $reason } Kod błędu: { $code }
 secret-deleting = Usuwanie…
 secret-delete-title = Usunąć sekret?
 secret-delete-text = Usunąć sekret { $name }? Wartości nie będzie można przywrócić, aplikacja nie ma jej nigdzie indziej.

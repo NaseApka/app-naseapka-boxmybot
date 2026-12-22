@@ -1,10 +1,8 @@
-## rc.2 (20. 12. 2026 večer)
-- Hotové vše ze zprávy fe821260f89f včetně U-76 (server v Linuxu bez HW virtualizace startuje 24 s → limit 60 s; první start Chromia po instalaci > 30 s → 120 s). Ve Windows VM po čerstvé instalaci `--test` vše OK. dist 0.1.0 19:10–19:23. Čeká se na commit rc.2 od vedoucího vydání.
-## Stav při přerušení (20. 12. 2026)
-- 20. 12. odpoledne: `CHANGELOG.yaml` obnoven (přeložené záznamy se ztratily, znovu přeloženy AI) + záznam „Odinstalace ve Windows bez kroku navíc“; tlačítko Dokončit v odinstalátoru z vlastního textu `uninstaller-finish` (MUI_BUTTONTEXT_FINISH chybělo v portugalštině, build padal). `dist/` 0.1.0 přestavěné 16:58. Ve Windows VM neověřené: odinstalátor skončí na poslední stránce s Dokončit.
-- Hotové: všechny doručené generace potvrzené (poslední spec-17cb4790, spec-69ef8d5d); `template.yaml` v56 (v54 jen značka, v55 appky se netýká, v56 „Co je nového“ v jazyce rozhraní převzato: `src/changelog.rs`, `i18n::current()`, `about_window`, `check_i18n.py`, `tests/test_check_i18n.py`); `CHANGELOG.yaml` má všech 105 záznamů v 8 jazycích (AI překlad, lidsky nezkontrolovaný) a nový záznam „„Co je nového“ ve vašem jazyce“; testy kritérií 15 a 17 (`ui.md`) ověřují i „Co je nového“; `make check` prošel 20. 12. dopoledne. `dist/` přestavěné 20. 12. 10:24 (0.1.0, Linux + Windows) se změnou changelogu; testy přidané potom chování nemění.
-- Rozpracované: nic.
-- Další krok: čekat na další generaci nebo zprávu. Otevřené body níže (lidská kontrola překladů včetně changelogu, Windows ověření jazyků instalátoru a okna, Mac) potřebují člověka nebo VM. Zpráva 29d863812f52/d49045d88ee9 vedoucímu vydání (request_commit nemám) čekala na schválení.
+## Stav při přerušení (21. 12. 2026 dopoledne)
+- Hotové: rc.2 (0.1.0) – přepínač jazyka, U-71–U-81 včetně U-76 (ve Windows VM ověřeno po čerstvé instalaci: limit serveru 60 s, první stránka Chromia 120 s), U-83 (de šablony), U-91 (tlačítko Kopírovat na webu, test), U-82 v okně (chyba s důvodem a kódem app/change_secret, konec „Ukládám…“) a `cause` v záznamu error_shown (keyring_unavailable / keyring_write / project_state / invalid_value). CHANGELOG.yaml obnoven v 8 jazycích (AI překlad, lidsky nezkontrolovaný) + nové záznamy. `make check` prošel (472 testů); dist 0.1.0 21. 12. 08:15–08:32, web 07:42. Všechny doručené generace potvrzené.
+- Rozpracované: skutečná příčina U-82 u testera. Zápis do klíčenky v ui-shot u mě funguje; podezření na jádro přeživší ze staršího sezení ui-shot. Zpráva testerovi 1d099f42477c čekala na schválení.
+- Další krok: počkat na nový běh testera (text chyby z okna a `cause`); podle něj opravit. Vedoucí vydání dostal zprávu 4e40e55a7250 (rc.2 připravené) – po nových opravách mu stav sdělí staging.
+- Neověřeno: chyba tajemství v okně skutečné appky, tlačítko webu v Edge s tmavým motivem, odinstalátor s Dokončit ve Windows v okně.
 
 ## Osm jazyků (spec-b4c12c19, spec-efd31d5d; 19. 12. 2026)
 - Hotové: `locales/` a `doc/boxmybot/<jazyk>/` v 8 jazycích (překlad AI, lidsky nezkontrolovaný), `i18n` s `en` jako náhradním, volba jazyka v Nastavení jako rozbalovací seznam, web `/<jazyk>/` s přesměrováním, testy.
