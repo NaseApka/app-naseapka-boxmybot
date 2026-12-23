@@ -1,6 +1,6 @@
 # BoxMyBot
 
-Version de l'appli : 0.1.0
+Version de l'appli : 0.1.1
 
 BoxMyBot donne à un agent d'intelligence artificielle, par exemple Claude ou
 ChatGPT/Codex, accès à un seul dossier de votre ordinateur. Les commandes de

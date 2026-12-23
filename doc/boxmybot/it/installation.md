@@ -60,7 +60,7 @@ irm https://github.com/NaseApka/app-naseapka-boxmybot/releases/latest/download/i
 5. Dopo l'installazione l'app si apre da sola. La prossima volta la trovi nel menu Start come
    **BoxMyBot**.
 
-La stessa installazione la fa anche il file `boxmybot-0.1.0-x86_64-windows-setup.exe`
+La stessa installazione la fa anche il file `boxmybot-0.1.1-x86_64-windows-setup.exe`
 della release dell'app.
 
 <a id="first-start"></a>
