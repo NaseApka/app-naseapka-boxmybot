@@ -1,6 +1,6 @@
 [package]
 name = "boxmybot"
-version = "0.3.3"
+version = "0.3.4"
 edition = "2024"
 rust-version = "1.100"
 description = "boxmybot — desktop app by NašeApka"
@@ -26,7 +26,7 @@ publish = "manual"
 # Files every release must have besides the packages, space separated, made by
 # package/release-files.sh into dist/release-files/ (SPEC.md §Automatická aktualizace), e.g.
 # "sources-{version}.tar".
-required_files = "sources-alpine-{version}.tar sources-msys2-{version}.tar sources-chromium-{version}.tar"
+required_files = "sources-debian-{version}.tar sources-alpine-{version}.tar sources-msys2-{version}.tar"
 
 # Install scripts and the Windows installer (SPEC.md §Instalační skripty).
 # Requirements on the computer; empty = not checked, an unmet one asks.

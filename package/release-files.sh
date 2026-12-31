@@ -1,6 +1,6 @@
 #!/bin/sh
 # release-files.sh <output dir> <version>: extra files of a release (template
-# SPEC.md §Další soubory vydání). Makes sources-{alpine,msys2,chromium}-<version>.tar with the source
+# SPEC.md §Další soubory vydání). Makes sources-{debian,alpine,msys2}-<version>.tar with the source
 # of every shipped program under a licence that obliges to provide it (spec
 # features/app/distribution.md §Zdrojové kódy GPL). Fails when any item of
 # the list cannot be fetched, so the release does not come out.
