@@ -1,6 +1,6 @@
 # BoxMyBot
 
-Versione dell'app: 0.3.2
+Versione dell'app: 0.3.3
 
 BoxMyBot lascia a un agente di intelligenza artificiale, per esempio Claude o ChatGPT/Codex,
 l'accesso a una sola cartella del tuo computer. I comandi dell'agente girano separati in un piccolo Linux.

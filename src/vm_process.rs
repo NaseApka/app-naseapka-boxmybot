@@ -473,7 +473,9 @@ fn reopen_command(system: &Path, no_flush: bool) -> String {
 }
 
 /// Sends `commands` over QMP after the handshake; the first error answer
-/// fails. Events between answers are skipped.
+/// fails. Events between answers are skipped. QEMU on macOS is driven
+/// without QMP.
+#[cfg(not(target_os = "macos"))]
 fn qmp_exchange<S: std::io::Read + std::io::Write>(
     stream: S,
     commands: &[String],
@@ -1909,17 +1911,20 @@ mod tests {
     }
 
     /// A QMP peer: answers come from `input`, what was sent goes to `sent`.
+    #[cfg(not(target_os = "macos"))]
     struct FakeQmp {
         input: std::io::Cursor<Vec<u8>>,
         sent: Vec<u8>,
     }
 
+    #[cfg(not(target_os = "macos"))]
     impl std::io::Read for FakeQmp {
         fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
             self.input.read(buf)
         }
     }
 
+    #[cfg(not(target_os = "macos"))]
     impl std::io::Write for FakeQmp {
         fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
             self.sent.write(buf)
@@ -1929,6 +1934,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(target_os = "macos"))]
     fn fake(answers: &str) -> FakeQmp {
         FakeQmp {
             input: std::io::Cursor::new(answers.as_bytes().to_vec()),
@@ -1936,6 +1942,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn qmp_handshakes_skips_events_and_fails_on_an_error() {
         let greeting = "{\"QMP\": {\"version\": {}}}\n";
