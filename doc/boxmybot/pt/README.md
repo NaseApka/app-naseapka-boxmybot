@@ -1,6 +1,6 @@
 # BoxMyBot
 
-Versão da app: 0.1.1
+Versão da app: 0.3.0
 
 O BoxMyBot deixa um agente de inteligência artificial, por exemplo o Claude ou o
 ChatGPT/Codex, aceder só a uma pasta do seu computador. Os comandos do agente
@@ -19,7 +19,6 @@ planeado, mas ainda não pode ser usado, está marcado com **Ainda não funciona
 - [Visão geral das funções](features.md)
 - [O que a app faz e não faz](capabilities.md)
 - [Instalação e desinstalação](installation.md)
-- [Conta separada do computador](separate-account.md)
 - [Ligação ao Claude e ao Codex](connecting-agents.md)
 - [Modelos de projeto](project-templates.md)
 - [Cópia das definições e das palavras-passe](settings-backup.md)

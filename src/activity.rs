@@ -10,9 +10,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::agents::display_name;
 
-/// An agent works on a project while its last request is this recent.
-pub const WORKING_SECONDS: u64 = 5 * 60;
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LinuxState {
@@ -43,6 +40,10 @@ pub struct AgentOnProject {
     pub last_request_at: u64,
     /// Its connection is open and the user has not removed its access.
     pub connected: bool,
+    /// A call of it on the project runs right now, a command in the
+    /// foreground included (ui.md §Stav práce na projektu).
+    #[serde(default)]
+    pub running: bool,
 }
 
 /// One project in the window.
@@ -60,6 +61,13 @@ pub struct Snapshot {
     /// Open connections of connectors (`ui/R6`).
     pub connected_agents: usize,
     pub linux: LinuxState,
+    /// How Linux runs or last ran: `whpx`, `kvm`, `apple`, `tcg`
+    /// (`sandbox/R15`); `None` before its first start.
+    #[serde(default)]
+    pub acceleration: Option<String>,
+    /// Projects whose commands cannot start (`repair/R3`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub broken_projects: Vec<PathBuf>,
 }
 
 impl Snapshot {
@@ -105,6 +113,30 @@ struct Seen {
     /// has removed the access since.
     requests: BTreeMap<PathBuf, BTreeMap<String, (u64, bool)>>,
     connections: Vec<(Weak<Session>, String)>,
+    /// Calls running now by the hash of their token.
+    calls: BTreeMap<String, usize>,
+    /// The project and agent of a token, from its last valid use.
+    tokens: BTreeMap<String, (PathBuf, String)>,
+}
+
+/// A running call of an agent; it stops counting when dropped.
+pub struct Call {
+    activity: Activity,
+    token: String,
+}
+
+impl Drop for Call {
+    fn drop(&mut self) {
+        let mut seen = self.activity.lock();
+        if let Some(count) = seen.calls.get_mut(&self.token) {
+            *count -= 1;
+            if *count == 0 {
+                seen.calls.remove(&self.token);
+            }
+        }
+        drop(seen);
+        crate::pulse::changed();
+    }
 }
 
 /// Requests of agents by project, and their connections.
@@ -137,13 +169,30 @@ impl Activity {
         crate::pulse::changed();
     }
 
+    /// A call with this token starts; it runs until the result is dropped.
+    pub fn begin(&self, token: &str) -> Call {
+        let token = crate::project_access::token_hash(token);
+        *self.lock().calls.entry(token.clone()).or_default() += 1;
+        crate::pulse::changed();
+        Call {
+            activity: self.clone(),
+            token,
+        }
+    }
+
     /// A request with a valid access to the project.
-    pub fn record(&self, folder: &Path, client: &str, now: u64) {
-        self.lock()
-            .requests
+    pub fn record(&self, folder: &Path, client: &str, token: &str, now: u64) {
+        let agent = display_name(client).to_owned();
+        let mut seen = self.lock();
+        seen.requests
             .entry(folder.to_owned())
             .or_default()
-            .insert(display_name(client).to_owned(), (now, false));
+            .insert(agent.clone(), (now, false));
+        seen.tokens.insert(
+            crate::project_access::token_hash(token),
+            (folder.to_owned(), agent),
+        );
+        drop(seen);
         crate::pulse::changed();
     }
 
@@ -169,18 +218,26 @@ impl Activity {
                 .iter()
                 .any(|(c, a)| a == agent && c.strong_count() > 0)
         };
-        let agents = |all: &BTreeMap<String, (u64, bool)>| {
+        let running = |folder: &PathBuf, agent: &String| {
+            seen.calls.keys().any(|token| {
+                seen.tokens
+                    .get(token)
+                    .is_some_and(|(f, a)| f == folder && a == agent)
+            })
+        };
+        let agents = |folder: &PathBuf, all: &BTreeMap<String, (u64, bool)>| {
             all.iter()
                 .map(|(agent, (at, revoked))| AgentOnProject {
                     agent: agent.clone(),
                     last_request_at: *at,
                     connected: !revoked && open(agent),
+                    running: running(folder, agent),
                 })
                 .collect()
         };
         seen.requests
             .iter()
-            .map(|(folder, all)| (folder.clone(), agents(all)))
+            .map(|(folder, all)| (folder.clone(), agents(folder, all)))
             .collect()
     }
 }
@@ -223,25 +280,17 @@ pub fn snapshot(
         })
         .collect();
     Snapshot {
+        acceleration: None,
+        broken_projects: crate::project_health::broken(),
         projects,
         connected_agents,
         linux,
     }
 }
 
-/// "Pracuje Claude", or "naposledy před …".
-pub fn is_working(agent: &AgentOnProject, now: u64) -> bool {
-    agent.connected && now.saturating_sub(agent.last_request_at) < WORKING_SECONDS
-}
-
-/// When the first agent stops counting as working without another event.
-pub fn next_change(snapshot: &Snapshot, now: u64) -> Option<std::time::Duration> {
-    let agents = snapshot.projects.iter().flat_map(|p| &p.agents);
-    agents
-        .filter(|a| is_working(a, now))
-        .map(|a| (a.last_request_at + WORKING_SECONDS).saturating_sub(now))
-        .min()
-        .map(|seconds| std::time::Duration::from_secs(seconds.max(1)))
+/// "Pracuje Claude" only while its call runs, or "naposledy před …".
+pub fn is_working(agent: &AgentOnProject) -> bool {
+    agent.connected && agent.running
 }
 
 /// The state of Linux in the window; `stopped` by Zastavit práci (`ui/R14`).
@@ -266,7 +315,7 @@ pub fn lines(snapshot: &Snapshot, folder: &Path, now: u64, stopped: bool) -> Vec
     }
     for agent in agents {
         let client = agent.agent.clone();
-        out.push(if !stopped && is_working(agent, now) {
+        out.push(if !stopped && is_working(agent) {
             tr_args("activity-working", &[("client", client.into())])
         } else {
             tr_args(
@@ -308,8 +357,9 @@ mod tests {
     fn snapshot_has_agents_linux_and_commands() {
         let a = Activity::default();
         let web = PathBuf::from("/r/web");
-        a.record(&web, "claude-ai", 1000);
-        a.record(&web, "codex", 1100);
+        a.record(&web, "claude-ai", "t1", 1000);
+        a.record(&web, "codex", "t2", 1100);
+        let _call = a.begin("t1");
         let claude = Connection::default();
         a.connected(&claude, "claude-ai", "1");
         let api = PathBuf::from("/r/api");
@@ -349,10 +399,9 @@ mod tests {
         assert!(!said.contains("Pracuje"), "{said}");
         assert!(said.contains(&linux_text(LinuxState::Stopped, true)));
         assert!(!said.contains(&LinuxState::Stopped.text()));
-        let left = next_change(&s, 1000 + WORKING_SECONDS - 7).unwrap();
-        assert_eq!(left.as_secs(), 7);
-        assert!(is_working(&w.agents[0], 1000 + WORKING_SECONDS - 1));
-        assert!(!is_working(&w.agents[0], 1000 + WORKING_SECONDS));
+        assert!(is_working(&w.agents[0]));
+        // Codex has no open connection and no running call.
+        assert!(!is_working(&w.agents[1]));
     }
 
     #[test]
@@ -369,19 +418,43 @@ mod tests {
             shown.pop(); // Linux
             shown
         };
-        a.record(&web, "claude-ai", 1000);
-        a.record(&web, "local-agent-mode-boxmybot", 1005);
+        a.record(&web, "claude-ai", "t1", 1000);
+        a.record(&web, "local-agent-mode-boxmybot", "t2", 1005);
+        let call = a.begin("t1");
         let working = crate::i18n::tr_args("activity-working", &[("client", "Claude".into())]);
         assert_eq!(shown(&a), [working.as_str()]);
         // U-39: removed access, then a new one.
         a.revoked(&web, "Claude");
         assert!(shown(&a).len() == 1 && shown(&a)[0] != working);
-        a.record(&web, "claude-ai", 1006);
+        a.record(&web, "claude-ai", "t1", 1006);
         assert_eq!(shown(&a), [working.as_str()]);
         // U-39: all its connections ended.
         drop(chat);
         assert_eq!(shown(&a), [working.as_str()]);
         drop(code);
         assert!(shown(&a).len() == 1 && shown(&a)[0] != working);
+        drop(call);
+    }
+
+    #[test]
+    fn agent_works_only_while_its_call_runs() {
+        let a = Activity::default();
+        let web = PathBuf::from("/r/web");
+        let conn = Connection::default();
+        a.connected(&conn, "claude-ai", "1");
+        a.record(&web, "claude-ai", "t", 1000);
+        let working = |a: &Activity| is_working(&a.agents()[&web][0]);
+        // Right after a finished call: naposledy před … (U-100).
+        assert!(!working(&a));
+        let call = a.begin("t");
+        let second = a.begin("t");
+        assert!(working(&a));
+        drop(call);
+        assert!(working(&a));
+        drop(second);
+        assert!(!working(&a));
+        // A call with an unknown token counts for nobody.
+        let _other = a.begin("x");
+        assert!(!working(&a));
     }
 }

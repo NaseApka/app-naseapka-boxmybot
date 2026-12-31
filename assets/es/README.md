@@ -131,7 +131,7 @@ la siguiente puede detener el ataque. Por eso BoxMyBot sigue estos principios:
   su propio usuario.
 - **Lo que no está permitido, está prohibido.** El agente solo accede a los proyectos que le
   permitas, y los comandos solo a las direcciones de internet permitidas. Sin preguntar solo
-  están disponibles los paquetes de Python y de Alpine Linux.
+  están disponibles los paquetes de Python y de Debian.
 - **Dar solo los permisos imprescindibles.** La aplicación no necesita derechos de administrador.
   Puedes retirarle al agente el acceso a un proyecto en cualquier momento, y si pasan 7 días sin usarlo, caduca solo.
 - **Mantener las contraseñas aparte.** Están en el llavero del sistema; en el Mac, en un archivo
@@ -143,19 +143,19 @@ la siguiente puede detener el ataque. Por eso BoxMyBot sigue estos principios:
 
 ### Windows
 
-![Capas de aislamiento en Windows: un equipo con mi cuenta, que contiene la aplicación de escritorio ChatGPT / Claude y mis datos. ChatGPT / Claude está conectado a BoxMyBot mediante MCP. Dentro de BoxMyBot, una máquina virtual (QEMU) con Linux (Alpine) se ejecuta en el aislamiento de Windows (AppContainer). Linux ofrece Python, un shell, Git, ImageMagick, curl, jq y herramientas estándar de Linux; el usuario del proyecto tiene allí una carpeta del proyecto y ejecuta comandos que trabajan con ella. La carpeta del proyecto llega a los datos del proyecto dentro de mis datos a través del cortafuegos de BoxMyBot, y los comandos llegan a internet a través del cortafuegos. Junto a la máquina virtual, BoxMyBot ofrece un navegador (Chromium), Git (GitHub) y copia a servidores (SFTP, FTPS).](../media/isolation-layers-windows.es.svg)
+![Capas de aislamiento en Windows: un equipo con mi cuenta, que contiene la aplicación de escritorio ChatGPT / Claude y mis datos. ChatGPT / Claude está conectado a BoxMyBot mediante MCP. Dentro de BoxMyBot, una máquina virtual (QEMU) con Linux (Debian) se ejecuta en el aislamiento de Windows (AppContainer). Linux ofrece Python, un shell, Git, ImageMagick, curl, jq y herramientas estándar de Linux; el usuario del proyecto tiene allí una carpeta del proyecto y ejecuta comandos que trabajan con ella. La carpeta del proyecto llega a los datos del proyecto dentro de mis datos a través del cortafuegos de BoxMyBot, y los comandos llegan a internet a través del cortafuegos. A petición, Linux ofrece un complemento de navegador (Chromium). Junto a la máquina virtual, BoxMyBot ofrece Git (GitHub) y copia a servidores (SFTP, FTPS).](../media/isolation-layers-windows.es.svg)
 
 <a id="architecture-macos"></a>
 
 ### Mac
 
-![Capas de aislamiento en Mac: un equipo con mi cuenta, que contiene la aplicación de escritorio ChatGPT / Claude y mis datos. ChatGPT / Claude está conectado a BoxMyBot mediante MCP. Dentro de BoxMyBot se ejecuta una máquina virtual (Virtualization.framework) con Linux (Alpine). Linux ofrece Python, un shell, Git, ImageMagick, curl, jq y herramientas estándar de Linux; el usuario del proyecto tiene allí una carpeta del proyecto y ejecuta comandos que trabajan con ella. La carpeta del proyecto llega a los datos del proyecto dentro de mis datos a través del cortafuegos de BoxMyBot, y los comandos llegan a internet a través del cortafuegos. Junto a la máquina virtual, BoxMyBot ofrece un navegador (Chromium), Git (GitHub) y copia a servidores (SFTP, FTPS).](../media/isolation-layers-macos.es.svg)
+![Capas de aislamiento en Mac: un equipo con mi cuenta, que contiene la aplicación de escritorio ChatGPT / Claude y mis datos. ChatGPT / Claude está conectado a BoxMyBot mediante MCP. Dentro de BoxMyBot se ejecuta una máquina virtual (Virtualization.framework) con Linux (Debian). Linux ofrece Python, un shell, Git, ImageMagick, curl, jq y herramientas estándar de Linux; el usuario del proyecto tiene allí una carpeta del proyecto y ejecuta comandos que trabajan con ella. La carpeta del proyecto llega a los datos del proyecto dentro de mis datos a través del cortafuegos de BoxMyBot, y los comandos llegan a internet a través del cortafuegos. A petición, Linux ofrece un complemento de navegador (Chromium). Junto a la máquina virtual, BoxMyBot ofrece Git (GitHub) y copia a servidores (SFTP, FTPS).](../media/isolation-layers-macos.es.svg)
 
 <a id="architecture-linux"></a>
 
 ### Linux
 
-![Capas de aislamiento en Linux: un equipo con mi cuenta, que contiene la aplicación de escritorio ChatGPT / Claude y mis datos. ChatGPT / Claude está conectado a BoxMyBot mediante MCP. Dentro de BoxMyBot, una máquina virtual (QEMU, KVM) con Linux (Alpine) se ejecuta en el aislamiento de Linux (Landlock, seccomp). Linux ofrece Python, un shell, Git, ImageMagick, curl, jq y herramientas estándar de Linux; el usuario del proyecto tiene allí una carpeta del proyecto y ejecuta comandos que trabajan con ella. La carpeta del proyecto llega a los datos del proyecto dentro de mis datos a través del cortafuegos de BoxMyBot, y los comandos llegan a internet a través del cortafuegos. Junto a la máquina virtual, BoxMyBot ofrece un navegador (Chromium), Git (GitHub) y copia a servidores (SFTP, FTPS).](../media/isolation-layers-linux.es.svg)
+![Capas de aislamiento en Linux: un equipo con mi cuenta, que contiene la aplicación de escritorio ChatGPT / Claude y mis datos. ChatGPT / Claude está conectado a BoxMyBot mediante MCP. Dentro de BoxMyBot, una máquina virtual (QEMU, KVM) con Linux (Debian) se ejecuta en el aislamiento de Linux (Landlock, seccomp). Linux ofrece Python, un shell, Git, ImageMagick, curl, jq y herramientas estándar de Linux; el usuario del proyecto tiene allí una carpeta del proyecto y ejecuta comandos que trabajan con ella. La carpeta del proyecto llega a los datos del proyecto dentro de mis datos a través del cortafuegos de BoxMyBot, y los comandos llegan a internet a través del cortafuegos. A petición, Linux ofrece un complemento de navegador (Chromium). Junto a la máquina virtual, BoxMyBot ofrece Git (GitHub) y copia a servidores (SFTP, FTPS).](../media/isolation-layers-linux.es.svg)
 
 <a id="install"></a>
 
@@ -283,6 +283,10 @@ Toda la aplicación está escrita con ayuda de la IA. Las personas determinan qu
 ### Build
 
 ```sh
+make dev          # dist/boxmybot-<versión>-x86_64-linux/, build rápido
+make windows-dev  # dist/boxmybot-<versión>-x86_64-windows/, build rápido
+
+# Para una versión, en GitHub en release.yml (no en local):
 make linux     # dist/boxmybot-<versión>-x86_64-linux.tar.xz
 make windows   # dist/boxmybot-<versión>-x86_64-windows.zip
                # y el instalador …-windows-setup.exe

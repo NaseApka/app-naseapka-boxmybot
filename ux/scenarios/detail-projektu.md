@@ -15,12 +15,12 @@ Pokrývá: ui/R3, ui/R12, network/R5, network/R18, constraints/R4
 
 Očekávám: bez protokolu a portu; u domény krátká věta o riziku odeslání dat; sada jedním kliknutím s náhledem adres; výchozí seznam jen pro čtení.
 
-## S3 Povolené adresy v pokročilém režimu
+## S3 Povolené adresy – podrobnosti
 Pokrývá: ui/R3, ui/R12, network/R10, network/R15
-1. V Nastavení přepnu pokročilý režim.
+1. Rozbalím Podrobnosti v Povolených adresách.
 2. Přidám adresu s protokolem SSH a jiným TCP.
 
-Očekávám: protokol předvyplní port; u SSH/TCP věta o riziku; seznam zablokovaných spojení se zaškrtávátky; přepnutí zpět nic nezmění.
+Očekávám: protokol předvyplní port; u SSH/TCP věta o riziku; seznam zablokovaných spojení se zaškrtávátky; sbalení nic nezmění.
 
 ## S4 Tajemství
 Pokrývá: projects/R9, projects/R10, projects/R11, sandbox/commands (maskování)

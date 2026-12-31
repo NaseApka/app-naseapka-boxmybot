@@ -292,6 +292,24 @@ async fn agent_runs_a_command() {
         tool("read_file", input).await.1["content"][0]["text"],
         "ahoj\n"
     );
+    // Uzavřít projekt (`projects/R19`, kritérium 1): the background command
+    // ends, the answer names it and the same token works again.
+    let input = json!({"token": token, "command": "sleep 300"});
+    tool("start_background_command", input).await;
+    assert_eq!(linux.current().unwrap().running_commands().len(), 1);
+    let (closed, _) = tool("close_project", json!({"token": token})).await;
+    assert_eq!(closed["status"], "closed", "{closed}");
+    assert_eq!(closed["ended_commands"][0], "sleep 300", "{closed}");
+    assert!(closed["git"].is_object(), "{closed}");
+    let call = linux.current().unwrap();
+    assert!(call.running_commands().is_empty());
+    assert!(
+        call.logged_in().is_empty(),
+        "the project is still connected"
+    );
+    let ps = json!({"token": token, "command": "ps -o comm= -u $(id -u) | grep -c sleep || true"});
+    let (_, result) = tool("run_command", ps).await;
+    assert_eq!(result["content"][1]["text"], "stdout:\n0\n", "{result}");
     // Zastavit práci ends a command in the foreground too (`ui/R14`).
     let work = linux.work().clone();
     let presses = tokio::spawn(async move {
@@ -424,7 +442,7 @@ async fn servers_are_published_on_this_computer() {
 }
 
 /// The way to the internet through the gate (spec features/network/domains.md
-/// §Akceptační kritéria 1, 5, 6, 11). Needs access to dl-cdn.alpinelinux.org.
+/// §Akceptační kritéria 1, 5, 6, 11). Needs access to deb.debian.org.
 #[tokio::test(flavor = "multi_thread")]
 async fn projects_reach_only_allowed_addresses() {
     use boxmybot::domains::Reason;
@@ -467,7 +485,7 @@ async fn projects_reach_only_allowed_addresses() {
     let (out, err, code, _) = run(
         &call,
         &web,
-        "curl -sS -o /dev/null -w '%{http_code}' https://dl-cdn.alpinelinux.org/alpine/",
+        "curl -sS -o /dev/null -w '%{http_code}' https://deb.debian.org/debian/",
         60,
     )
     .await;
@@ -601,14 +619,15 @@ async fn git_of_projects_is_set_by_the_app() {
         &call,
         &project,
         "cd ~/project && git config user.name && git config user.email \
-         && git ls-remote --get-url origin && git config core.fileMode",
+         && git ls-remote --get-url origin && git config core.fileMode \
+         && git config core.symlinks && git config core.checkStat",
         60,
     )
     .await;
     assert_eq!(code, Some(0), "{err}");
     assert_eq!(
         out,
-        "Jan O'Neil\n7+jan@users.noreply.github.com\nhttp://git.boxmybot.internal/backup.git\nfalse\n"
+        "Jan O'Neil\n7+jan@users.noreply.github.com\nhttp://git.boxmybot.internal/backup.git\nfalse\nfalse\nminimal\n"
     );
     let (_, _, code, _) = run(
         &call,
@@ -618,16 +637,34 @@ async fn git_of_projects_is_set_by_the_app() {
     )
     .await;
     assert_ne!(code, Some(0), "read-only for the agent");
+    // A repository cloned elsewhere keeps 644 and its own core.fileMode
+    // (U-96): git still sees no change.
+    let config = folder.join(".git/config");
+    let text = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(&config, text.replace("filemode = false", "filemode = true")).unwrap();
+    let (out, err, code, _) = run(
+        &call,
+        &project,
+        "cd ~/project && echo a > plain && git add plain && git update-index --chmod=-x plain \
+         && git commit -qm plain && git status --porcelain --untracked-files=no",
+        60,
+    )
+    .await;
+    assert_eq!(code, Some(0), "{err}");
+    assert_eq!(out, "", "modes of files are no change");
     let (out, _, _, _) = run(
         &call,
         &project,
-        "cd ~/tmp && git init -q other && cd other && git config user.email",
+        "cd ~/tmp && git init -q other && cd other && git config user.email \
+         && git config --file /etc/boxmybot/users/p-git.gitconfig \
+            includeIf.gitdir:/home/p-git/project/.path \
+         && { git config core.checkStat || echo none; }",
         30,
     )
     .await;
     assert_eq!(
-        out, "7+jan@users.noreply.github.com\n",
-        "repositories in the home"
+        out, "7+jan@users.noreply.github.com\n/etc/boxmybot/project.gitconfig\nnone\n",
+        "repositories in the home keep inode checks"
     );
     // Turned off: no redirect, the author stays; the next command sees it.
     setup.lock().unwrap().repository = None;
@@ -695,7 +732,10 @@ async fn image_tools_swap_clock_and_memory() {
             .exists()
     );
     let (out, _, _, _) = run(&call, &project, "cat /proc/swaps", 30).await;
-    assert!(out.contains("/dev/dm-"), "encrypted swap: {out}");
+    assert!(
+        out.contains("/dev/dm-") || out.contains("/dev/mapper/swap"),
+        "encrypted swap: {out}"
+    );
     let (out, _, _, _) = run(&call, &project, "date +%s", 30).await;
     let host = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -732,19 +772,41 @@ async fn image_tools_swap_clock_and_memory() {
     );
 }
 
-/// The built-in browser sees a server of the project in Linux and nothing
-/// of other projects (spec features/browser/page.md, criteria 1 and 5).
+const PAGE: &str = r#"<!doctype html><html><head><title>Start</title><meta name="viewport" content="width=device-width">
+<style>@media (max-width: 500px) { body { background: rgb(255, 0, 0); } }</style></head>
+<body><div id="app"></div>
+<img src="https://blocked.example/x.png">
+<script>
+document.getElementById('app').textContent = 'made by script';
+document.title = (matchMedia('(max-width: 500px)').matches ? 'narrow' : 'wide') + innerWidth;
+console.error('something is wrong');
+undefinedFunction();
+</script></body></html>"#;
+
+/// The add-on `browser` in Linux: installed with apt through the gate,
+/// Chromium under bmb-browser with its sandbox sees the server of the
+/// project only, nothing of other projects, files of the project or ports;
+/// removed again it gives the space back (spec features/browser/page.md
+/// criteria 1–5, 8; features/app/addons.md criteria 4, 5;
+/// features/sandbox/linux.md §Systémové balíčky). Needs the internet and
+/// `BOXMYBOT_ADDONS`.
 #[tokio::test(flavor = "multi_thread")]
-async fn built_in_browser_sees_the_server_of_the_project() {
-    let (Some(image), Some(_)) = (image(), std::env::var_os("BOXMYBOT_CHROMIUM")) else {
+async fn browser_addon_installs_works_isolated_and_goes() {
+    use boxmybot::gate::{Gate, World};
+    let (Some(image), Some(_)) = (image(), std::env::var_os("BOXMYBOT_ADDONS")) else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
+    let gate = Arc::new(Gate::new(
+        dir.path().join("projects.yaml"),
+        dir.path().join("state.yaml"),
+        World::real(),
+    ));
     let linux = Linux::new(Config {
         image,
         data: dir.path().join("data"),
-        memory_mb: Box::new(|| Ok(512)),
-        gate: None,
+        memory_mb: Box::new(|| Ok(1024)),
+        gate: Some(gate.clone()),
     });
     let call = ready(&linux).await;
     let project = |name: &str| {
@@ -757,11 +819,25 @@ async fn built_in_browser_sees_the_server_of_the_project() {
         }
     };
     let (web, other) = (project("web"), project("other"));
-    std::fs::write(
-        web.folder.join("index.html"),
-        "<title>x</title><script>document.title = 'from script'</script>",
-    )
-    .unwrap();
+    let started = Instant::now();
+    std::fs::write(web.folder.join("index.html"), PAGE).unwrap();
+    std::fs::write(web.folder.join("secret.txt"), "private").unwrap();
+    // A package of the agent stays after the add-on goes.
+    call.install_package("jq").await.unwrap();
+    let before = vm_disks(&dir.path().join("data"));
+    let addon = boxmybot::addons::find("browser").unwrap();
+    let (packages, size) = call
+        .install_addon(addon, &Default::default())
+        .await
+        .unwrap();
+    assert!(
+        packages.iter().any(|p| p.name == "chromium"),
+        "{packages:?}"
+    );
+    assert!(size > 100 << 20, "{size}");
+    assert!(call.addon_present(addon).await.unwrap());
+    call.check_addon(addon).await.unwrap();
+
     let serve = Command {
         text: "python3 -m http.server 8000 --bind 127.0.0.1 --directory ~/project".into(),
         secrets: Vec::new(),
@@ -770,19 +846,123 @@ async fn built_in_browser_sees_the_server_of_the_project() {
     while !call.listening(&web, 8000).await.unwrap() {
         tokio::time::sleep(Duration::from_millis(300)).await;
     }
-    let viewport = boxmybot::browser::Viewport::of(None, None, None).unwrap();
-    let (report, shot) =
-        boxmybot::browser::visit_project(&linux, &web, None, 8000, "/", viewport, Some(false))
-            .await
-            .unwrap();
-    assert_eq!(report.title, "from script", "{report:?}");
-    assert!(shot.unwrap().png.len() > 100);
-    // The same port in another project has no server.
-    let (report, _) =
-        boxmybot::browser::visit_project(&linux, &other, None, 8000, "/", viewport, None)
-            .await
-            .unwrap();
-    assert_ne!(report.title, "from script", "{report:?}");
+    let desktop = boxmybot::browser::Viewport::of(None, None, None).unwrap();
+    let mobile = boxmybot::browser::Viewport::of(Some("mobile"), None, None).unwrap();
+    use boxmybot::browser::visit_project as visit;
+    // 1, 2: content made by a script; the error of the script is reported.
+    let (report, shot) = visit(&call, &web, 8000, "/", desktop, Some(false))
+        .await
+        .unwrap();
+    assert_eq!(report.title, "wide1280", "{report:?}");
+    assert!(shot.unwrap().png.len() > 1000);
+    let text = serde_json::to_string(&report).unwrap();
+    assert!(text.contains("undefinedFunction"), "{text}");
+    // Only what the page asked for is blocked, nothing of Chromium itself.
+    let blocked: Vec<_> = gate
+        .blocked_since(&web.folder, started)
+        .into_iter()
+        .map(|b| b.domain)
+        .filter(|d| d != "blocked.example")
+        .collect();
+    assert!(blocked.is_empty(), "{blocked:?}");
+    // 4: the narrow rule on mobile only.
+    let (report, _) = visit(&call, &web, 8000, "/", mobile, None).await.unwrap();
+    assert_eq!(report.title, "narrow390", "{report:?}");
+    // 5: another project has no server on the port.
+    let (report, _) = visit(&call, &other, 8000, "/", desktop, None)
+        .await
+        .unwrap();
+    assert_ne!(report.title, "wide1280", "{report:?}");
+    // 3: nothing of Chromium stays.
+    let (out, _, _, _) = run(
+        &call,
+        &web,
+        "pgrep -u bmb-browser | wc -l; ls /run/browser 2>/dev/null | wc -l",
+        30,
+    )
+    .await;
+    assert_eq!(
+        out.split_whitespace().collect::<Vec<_>>(),
+        ["0", "0"],
+        "{out}"
+    );
+
+    call.uninstall_addon(addon.packages).await.unwrap();
+    assert!(!call.addon_present(addon).await.unwrap());
+    let (out, _, code, _) = run(&call, &web, "command -v jq", 30).await;
+    assert_eq!(code, Some(0), "jq stays: {out}");
+    linux.stop(Duration::from_secs(20)).await;
+    let after = vm_disks(&dir.path().join("data"));
+    assert!(after <= before + (200 << 20), "{before} -> {after}");
+}
+
+/// addons.md AK 14 (U-164): packages of the add-on left in the system part
+/// by an interrupted purge are the add-on's at the next installation, with
+/// their size, and the next uninstallation removes them; a package the
+/// agent asked for stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_installation_after_an_interrupted_purge_records_the_packages_there() {
+    let (Some(image), Some(_)) = (image(), std::env::var_os("BOXMYBOT_ADDONS")) else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let gate = Arc::new(boxmybot::gate::Gate::new(
+        dir.path().join("projects.yaml"),
+        dir.path().join("state.yaml"),
+        boxmybot::gate::World::real(),
+    ));
+    let linux = Linux::new(Config {
+        image,
+        data: dir.path().join("data"),
+        memory_mb: Box::new(|| Ok(1024)),
+        gate: Some(gate),
+    });
+    let call = ready(&linux).await;
+    let folder = dir.path().join("web");
+    std::fs::create_dir_all(&folder).unwrap();
+    let web = Project {
+        folder: folder.clone(),
+        user: "p-web".into(),
+        fs: Arc::new(ProjectFs::open(&folder).unwrap()),
+    };
+    let addon = boxmybot::addons::find("browser").unwrap();
+    let (first, first_size) = call
+        .install_addon(addon, &Default::default())
+        .await
+        .unwrap();
+    // A package of the add-on the agent asked for too.
+    let asked_name = first
+        .iter()
+        .map(|p| p.name.clone())
+        .find(|n| n != "chromium")
+        .unwrap();
+    call.install_package(&asked_name).await.unwrap();
+    // The purge was interrupted before it removed anything and the record
+    // is gone: the packages are still there.
+    let asked = [asked_name.clone()].into();
+    let (again, size) = call.install_addon(addon, &asked).await.unwrap();
+    assert!(again.iter().any(|p| p.name == "chromium"), "{again:?}");
+    assert!(!again.iter().any(|p| p.name == asked_name), "{again:?}");
+    assert!(
+        size > 100 << 20 && size <= first_size,
+        "{size} {first_size}"
+    );
+    let names: Vec<&str> = again.iter().map(|p| p.name.as_str()).collect();
+    call.uninstall_addon(&names).await.unwrap();
+    assert!(!call.addon_present(addon).await.unwrap());
+    // Still there: installing it again adds nothing.
+    let out = call.install_package(&asked_name).await.unwrap();
+    assert!(!out.contains("ADDED"), "{asked_name} stays: {out}");
+    drop(web);
+    linux.stop(Duration::from_secs(20)).await;
+}
+
+/// Space the disks of Linux take on the computer.
+fn vm_disks(data: &std::path::Path) -> u64 {
+    ["data.qcow2", "system.qcow2"]
+        .iter()
+        .map(|n| boxmybot::vm_process::disk_usage(&data.join(n)))
+        .sum()
 }
 
 /// Nothing stays of the test project of the diagnostics, its home in Linux
@@ -817,9 +997,15 @@ async fn diagnostics_leave_no_project_and_no_home() {
     for step in [Step::Files, Step::Command] {
         assert!(real.step(step).await.is_ok(), "{step:?}");
     }
-    // Without Chromium this step fails after its server has started.
     let web = real.step(Step::WebServer).await;
-    assert!(web.is_ok() || std::env::var_os("BOXMYBOT_CHROMIUM").is_none());
+    // Without the add-on Prohlížeč the screenshot is skipped (diagnostics.md).
+    assert!(
+        web.as_ref().is_ok()
+            || web
+                .as_ref()
+                .is_err_and(|f| f.detail == boxmybot::diagnostics::BROWSER_NOT_INSTALLED),
+        "{web:?}"
+    );
     assert!(real.folder.exists());
     assert_eq!(call.project_users().await.unwrap().len(), 1);
     real.clean_up().await;
@@ -1114,5 +1300,701 @@ async fn changes_on_the_computer_are_noticed_in_linux() {
     assert_eq!(own.matches("0x8 a.js").count(), 1, "{own}");
     assert_eq!(std::fs::read(folder.join("src/a.js")).unwrap(), b"333\n");
     drop(call);
+    linux.stop(Duration::from_secs(20)).await;
+}
+
+/// The folder on a data port (spec runtime.md §Datový port složky projektu,
+/// §Co ověřit 12): it keeps its port, a write cut by the end of the session
+/// stays in its own project, another project never gets the port and a
+/// moved folder gets another one.
+#[tokio::test(flavor = "multi_thread")]
+async fn project_folders_use_data_ports() {
+    let Some(image) = image() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let linux = Linux::new(Config {
+        image,
+        data: dir.path().join("data"),
+        memory_mb: Box::new(|| Ok(512)),
+        gate: None,
+    });
+    let call = ready(&linux).await;
+    let project = |name: &str, folder: &str| {
+        let folder = dir.path().join(folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        Project {
+            fs: Arc::new(ProjectFs::open(&folder).unwrap()),
+            user: name.to_owned(),
+            folder,
+        }
+    };
+    let (web, api) = (project("web", "web"), project("api", "api"));
+    let text = "head -c 3000000 /dev/urandom > big && sha256sum big | cut -d' ' -f1";
+    let (out, _, code, _) = run(&call, &web, text, 120).await;
+    assert_eq!(code, Some(0));
+    let port = call
+        .data_port(&web.folder)
+        .expect("the folder is on a data port");
+    let big = std::fs::read(web.folder.join("big")).unwrap();
+    assert_eq!(big.len(), 3_000_000);
+    let local = std::process::Command::new("sha256sum")
+        .arg(web.folder.join("big"))
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&local.stdout).starts_with(out.trim()));
+
+    // Ended during a write: whatever arrived is in web only.
+    let writing = command("while :; do echo x >> slow.txt; sleep 0.01; done");
+    call.start(&web, writing).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    call.end_project(&web.folder).await.unwrap();
+    assert_eq!(call.data_port(&web.folder), None);
+    let (_, _, code, _) = run(&call, &api, "ls ~/project", 60).await;
+    assert_eq!(code, Some(0));
+    assert_ne!(call.data_port(&api.folder), Some(port), "the port is web's");
+    assert!(!api.folder.join("slow.txt").exists());
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    let written = std::fs::read_to_string(web.folder.join("slow.txt")).unwrap();
+    assert!(written.lines().all(|l| l == "x"), "{written:?}");
+
+    // Again: the same port, the files are there.
+    let (out, _, _, _) = run(&call, &web, "wc -c < big", 60).await;
+    assert_eq!(out.trim(), "3000000");
+    assert_eq!(call.data_port(&web.folder), Some(port));
+
+    // The agent ended the connection of the folder (U-97): the project
+    // closes with its background commands, and the next command connects
+    // the folder again and runs (commands.md kritérium 5).
+    call.start(&web, command("sleep 300")).await.unwrap();
+    assert_eq!(call.list(&web).len(), 1);
+    run(&call, &web, "pkill -9 -u \"$USER\" sshfs; sleep 1", 60).await;
+    let (out, err, code, _) = run(&call, &web, "wc -c < big", 60).await;
+    assert_eq!(code, Some(0), "{err}");
+    assert_eq!(out.trim(), "3000000");
+    assert!(call.list(&web).is_empty(), "the background command ended");
+    run(&call, &web, "pkill -9 -u \"$USER\" sshfs; sleep 1", 60).await;
+    let id = call.start(&web, command("touch background")).await.unwrap();
+    let _ = id;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(web.folder.join("background").exists());
+
+    // The same project in another folder: another port.
+    call.end_project(&web.folder).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let moved = project("web", "web-moved");
+    run(&call, &moved, "touch here", 60).await;
+    let new = call.data_port(&moved.folder).expect("a data port");
+    assert_ne!(new, port);
+    assert!(moved.folder.join("here").exists());
+    drop(call);
+    linux.stop(Duration::from_secs(20)).await;
+}
+
+const FORM: &str = r#"<!doctype html><html><head><title>Form</title></head><body>
+<form action="/done.html" method="get"><label>Name <input name="name"></label>
+<select name="size"><option value="s">Small</option><option value="l">Large</option></select>
+<button type="submit">Send</button></form>
+<a href="/file.bin" download>Get file</a>
+<script>document.cookie = "signed=yes; max-age=3600";</script>
+</body></html>"#;
+
+const DONE: &str = r#"<!doctype html><html><head><title>x</title></head><body>
+<script>document.title = "got " + location.search + " " + document.cookie;</script></body></html>"#;
+
+/// Profiles of the browser, the browser of the agent and the window of the
+/// user (spec features/browser/control.md criteria 1, 3, 4, 7, 8, 10 in
+/// parts): the form is filled and sent, the sign-in stays in the profile
+/// across browsers and is not readable by commands of projects, the export
+/// is the same for the same content and has no caches, and the window
+/// serves noVNC only in the network of the project. Needs the internet and
+/// `BOXMYBOT_ADDONS`.
+#[tokio::test(flavor = "multi_thread")]
+async fn browser_profiles_agent_and_window() {
+    use boxmybot::browser_profiles::{self as bp, AgentMode};
+    let (Some(image), Some(_)) = (image(), std::env::var_os("BOXMYBOT_ADDONS")) else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let gate = Arc::new(boxmybot::gate::Gate::new(
+        dir.path().join("projects.yaml"),
+        dir.path().join("state.yaml"),
+        boxmybot::gate::World::real(),
+    ));
+    let linux = Linux::new(Config {
+        image,
+        data: dir.path().join("data"),
+        memory_mb: Box::new(|| Ok(1024)),
+        gate: Some(gate),
+    });
+    let call = ready(&linux).await;
+    let folder = dir.path().join("shop");
+    std::fs::create_dir_all(&folder).unwrap();
+    let web = Project {
+        folder: folder.clone(),
+        user: "p-shop".to_owned(),
+        fs: Arc::new(ProjectFs::open(&folder).unwrap()),
+    };
+    std::fs::write(folder.join("form.html"), FORM).unwrap();
+    std::fs::write(folder.join("done.html"), DONE).unwrap();
+    std::fs::write(folder.join("file.bin"), vec![7u8; 4096]).unwrap();
+    let addon = boxmybot::addons::find("browser").unwrap();
+    call.install_addon(addon, &Default::default())
+        .await
+        .unwrap();
+    call.check_addon(addon).await.unwrap();
+    let serve = Command {
+        text: "python3 -m http.server 8000 --bind 127.0.0.1 --directory ~/project".into(),
+        secrets: Vec::new(),
+    };
+    call.start(&web, serve).await.unwrap();
+    while !call.listening(&web, 8000).await.unwrap() {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    let mut list = Vec::new();
+    let profile = bp::create(
+        &mut list,
+        "Osobní",
+        AgentMode::FullControl,
+        "0a1b2c".into(),
+        1,
+    )
+    .unwrap();
+
+    // 4: the agent fills and sends the form of the server of the project.
+    let session = boxmybot::browser_session::agent_with(&call, &web, || Some(profile.clone()))
+        .await
+        .unwrap();
+    let live = session.live.clone();
+    let downloads = format!("/run/browser/downloads-{}", profile.linux_user);
+    let (page, downloaded) = tokio::task::spawn_blocking(move || {
+        let mut live = live.lock().unwrap();
+        live.open("http://localhost:8000/form.html").unwrap();
+        let (_, text) = live.snapshot().unwrap();
+        let find = |what: &str| {
+            text.lines()
+                .find(|l| l.contains(what))
+                .and_then(|l| l.rsplit_once("[e"))
+                .map(|(_, r)| format!("e{}", r.trim_end_matches(']')))
+                .unwrap_or_else(|| panic!("{what} in {text}"))
+        };
+        let (field, list, link) = (find("textbox"), find("combobox"), find("Get file"));
+        live.select(&list, "Large").unwrap();
+        let file = live.download(&link, &downloads).unwrap();
+        // The page has not changed: the refs still hold.
+        let report = live.fill(&field, "Jana", true).unwrap();
+        // After the navigation the refs are stale.
+        assert_eq!(
+            live.click(&field).unwrap_err(),
+            boxmybot::browser::STALE_REF
+        );
+        (report, file)
+    })
+    .await
+    .unwrap();
+    assert!(
+        page.title.contains("name=Jana") && page.title.contains("size=l"),
+        "{page:?}"
+    );
+    assert!(page.title.contains("signed=yes"), "{page:?}");
+    let (path, size) = call
+        .fetch_download(
+            &web,
+            &profile.linux_user,
+            &downloaded.guid,
+            &downloaded.name,
+        )
+        .await
+        .unwrap();
+    assert_eq!((path.as_str(), size), ("~/tmp/downloads/file.bin", 4096));
+    assert!(boxmybot::browser_session::close_agent(&folder).await);
+
+    // 7: commands of the project read nothing of the profile.
+    let dir_of = format!("/home/.bmb-profiles/{}", profile.profile_id);
+    let (out, _, code, _) = run(
+        &call,
+        &web,
+        &format!("ls {dir_of} 2>&1; cat {dir_of}/Default/Cookies 2>&1"),
+        30,
+    )
+    .await;
+    assert_ne!(code, Some(0), "{out}");
+    assert!(out.contains("Permission denied"), "{out}");
+
+    // 1: the sign-in (cookie) stays for the next browser with the profile.
+    let session = boxmybot::browser_session::agent_with(&call, &web, || Some(profile.clone()))
+        .await
+        .unwrap();
+    let live = session.live.clone();
+    let again = tokio::task::spawn_blocking(move || {
+        live.lock()
+            .unwrap()
+            .open("http://localhost:8000/done.html")
+            .unwrap()
+    })
+    .await
+    .unwrap();
+    assert!(again.title.contains("signed=yes"), "{again:?}");
+    assert!(boxmybot::browser_session::close_agent(&folder).await);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+
+    // 8: the same content gives the same archive, without caches.
+    let first = call.export_profile(&profile).await.unwrap();
+    let second = call.export_profile(&profile).await.unwrap();
+    assert_eq!(
+        boxmybot::browser_profile_ops::sha256(&first),
+        boxmybot::browser_profile_ops::sha256(&second)
+    );
+    let names = tar_names(&first);
+    assert!(
+        names.iter().any(|n| n.ends_with("Default/Cookies")),
+        "{names:?}"
+    );
+    assert!(
+        !names
+            .iter()
+            .any(|n| n.contains("/Cache/") || n.contains("Code Cache")),
+        "{names:?}"
+    );
+    // A restored profile gets the same data under its own user.
+    let mut restored = profile.clone();
+    restored.profile_id = "0a1b2d".into();
+    restored.linux_user = "bmbp-2".into();
+    restored.linux_uid = bp::FIRST_UID + 2;
+    call.import_profile(&restored, &first).await.unwrap();
+    let copy = call.export_profile(&restored).await.unwrap();
+    assert_eq!(tar_names(&copy), names);
+
+    // The window: noVNC answers in the network of the project only. Its
+    // Chromium signs in on a page (browser/R8, U-106).
+    std::fs::write(folder.join("window.html"), WINDOW_SIGN_IN).unwrap();
+    let mut switches = boxmybot::browser::window_switches();
+    switches.push("http://localhost:8000/window.html".into());
+    let spawned = call
+        .spawn_browser(&web, Some(&profile), true, &switches)
+        .await
+        .unwrap();
+    spawned.input.send(b"secret12\n40100\n".to_vec()).unwrap();
+    let started = Instant::now();
+    let mut seen = Vec::new();
+    while !seen.windows(5).any(|w| w == b"ready") {
+        if let Ok(chunk) = spawned.stdout.recv_timeout(Duration::from_secs(1)) {
+            seen.extend(chunk);
+        }
+        assert!(started.elapsed() < Duration::from_secs(60), "{seen:?}");
+    }
+    let mut answer = String::new();
+    for _ in 0..40 {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let Ok(mut tunnel) = call.tunnel(&web, 40100).await else {
+            continue;
+        };
+        let _ = tunnel
+            .write_all(b"GET /vnc.html HTTP/1.0\r\nHost: x\r\n\r\n")
+            .await;
+        let mut bytes = Vec::new();
+        let _ = tunnel.read_to_end(&mut bytes).await;
+        answer = String::from_utf8_lossy(&bytes).into_owned();
+        if answer.starts_with("HTTP/1.") && answer.contains(" 200 ") {
+            break;
+        }
+    }
+    assert!(answer.contains(" 200 "), "{answer}");
+    // The page of the window has loaded and set its cookie.
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    drop(spawned);
+    // 10 (the end): nothing of the browser of the profile stays once
+    // Chromium has written the profile (it gets up to 10 s for it).
+    let mut out = String::new();
+    for _ in 0..15 {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        out = run(
+            &call,
+            &web,
+            &format!("pgrep -u {} | wc -l", profile.linux_user),
+            30,
+        )
+        .await
+        .0;
+        if out.trim() == "0" {
+            break;
+        }
+    }
+    assert_eq!(out.trim(), "0", "{out}");
+
+    // browser/R8: the agent sees the sign-in made in the window (U-106).
+    let session = boxmybot::browser_session::agent_with(&call, &web, || Some(profile.clone()))
+        .await
+        .unwrap();
+    let live = session.live.clone();
+    let seen = tokio::task::spawn_blocking(move || {
+        live.lock()
+            .unwrap()
+            .open("http://localhost:8000/done.html")
+            .unwrap()
+    })
+    .await
+    .unwrap();
+    assert!(seen.title.contains("window=yes"), "{seen:?}");
+    assert!(boxmybot::browser_session::close_agent(&folder).await);
+
+    // U-107: right after the agent, the window starts with its Chromium.
+    let spawned = call
+        .spawn_browser(
+            &web,
+            Some(&profile),
+            true,
+            &boxmybot::browser::window_switches(),
+        )
+        .await
+        .unwrap();
+    spawned.input.send(b"secret12\n40100\n".to_vec()).unwrap();
+    let mut running = String::new();
+    for _ in 0..30 {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        running = run(
+            &call,
+            &web,
+            &format!(
+                "pgrep -u {} -f /usr/lib/chromium/chromium | wc -l",
+                profile.linux_user
+            ),
+            30,
+        )
+        .await
+        .0;
+        if running.trim() != "0" {
+            break;
+        }
+    }
+    assert_ne!(running.trim(), "0", "Chromium of the window runs");
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let still = run(
+        &call,
+        &web,
+        &format!(
+            "pgrep -u {} -f /usr/lib/chromium/chromium | wc -l",
+            profile.linux_user
+        ),
+        30,
+    )
+    .await
+    .0;
+    assert_ne!(still.trim(), "0", "the end of the agent's browser left it");
+    drop(spawned);
+    linux.stop(Duration::from_secs(20)).await;
+}
+
+const WINDOW_SIGN_IN: &str = r#"<!doctype html><html><head><title>w</title></head><body>
+<script>document.cookie = "window=yes; max-age=86400";</script></body></html>"#;
+
+/// Names in a tar archive (GNU format, no long names expected here beyond
+/// the header field of 100 bytes and the GNU `L` records).
+fn tar_names(tar: &[u8]) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut at = 0;
+    let mut long: Option<String> = None;
+    while at + 512 <= tar.len() {
+        let header = &tar[at..at + 512];
+        if header.iter().all(|b| *b == 0) {
+            break;
+        }
+        let field = |from: usize, len: usize| {
+            let raw = &header[from..from + len];
+            let end = raw.iter().position(|b| *b == 0).unwrap_or(len);
+            String::from_utf8_lossy(&raw[..end]).into_owned()
+        };
+        let size = usize::from_str_radix(field(124, 12).trim(), 8).unwrap_or(0);
+        let kind = header[156];
+        let body = &tar[at + 512..(at + 512 + size).min(tar.len())];
+        if kind == b'L' {
+            let end = body.iter().position(|b| *b == 0).unwrap_or(body.len());
+            long = Some(String::from_utf8_lossy(&body[..end]).into_owned());
+        } else {
+            names.push(long.take().unwrap_or_else(|| field(0, 100)));
+        }
+        at += 512 + size.div_ceil(512) * 512;
+    }
+    names
+}
+
+/// Waits until the add-on shows `want`.
+async fn shown(
+    service: &boxmybot::addon_service::AddonService,
+    want: boxmybot::addons::Shown,
+    limit: u64,
+) -> boxmybot::addons::Info {
+    let started = Instant::now();
+    loop {
+        let info = service.info();
+        if info
+            .views
+            .iter()
+            .any(|v| v.id == "browser" && v.shown == want)
+        {
+            return info;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(limit),
+            "{want:?}: {:?}",
+            info.views
+        );
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+}
+
+/// After a start of Linux: the add-on is not there and dpkg is in order.
+async fn left_clean(linux: &Linux, project: &Project) {
+    let call = ready(linux).await;
+    let addon = boxmybot::addons::find("browser").unwrap();
+    assert!(!call.addon_present(addon).await.unwrap());
+    let (out, err, code, _) = run(&call, project, "dpkg --audit", 60).await;
+    assert_eq!(code, Some(0), "{out}{err}");
+    assert!(out.trim().is_empty(), "dpkg --audit: {out}");
+}
+
+/// spec features/app/addons.md §Akceptační kritéria 8.
+#[tokio::test(flavor = "multi_thread")]
+async fn interrupted_addon_installation_stays_not_installed() {
+    use boxmybot::addon_service::{AddonService, linux_ending};
+    use boxmybot::addons::{Decision, Interruption, RequestState, Shown, stop_line};
+    let (Some(image), Some(_)) = (image(), std::env::var_os("BOXMYBOT_ADDONS")) else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state.yaml");
+    let gate = Arc::new(boxmybot::gate::Gate::new(
+        dir.path().join("projects.yaml"),
+        dir.path().join("gate.yaml"),
+        boxmybot::gate::World::real(),
+    ));
+    let linux = Linux::new(Config {
+        image,
+        data: dir.path().join("data"),
+        memory_mb: Box::new(|| Ok(1024)),
+        gate: Some(gate),
+    });
+    let folder = dir.path().join("web");
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = Project {
+        folder: folder.clone(),
+        user: "p-web".into(),
+        fs: Arc::new(ProjectFs::open(&folder).unwrap()),
+    };
+    let handle = tokio::runtime::Handle::current();
+    let mut service = AddonService::new(linux.clone(), state.clone(), handle.clone());
+    // As in the core: the clean-up after each start, with the service of
+    // the moment (installations wait for it, U-159).
+    let current = Arc::new(std::sync::Mutex::new(service.clone()));
+    {
+        let (l, s, c, h) = (
+            linux.clone(),
+            state.clone(),
+            current.clone(),
+            handle.clone(),
+        );
+        linux.set_ready_listener(move || {
+            let (l, s) = (l.clone(), s.clone());
+            let a = c.lock().unwrap().clone();
+            h.spawn(async move { boxmybot::repair::after_linux_start(&l, &s, &a).await });
+        });
+    }
+    let data = dir.path().join("data");
+    let causes = [
+        Interruption::TurnedOff,
+        Interruption::StoppedWork,
+        Interruption::Crashed,
+        Interruption::AppEnded,
+    ];
+    for cause in causes {
+        if cause == Interruption::Crashed {
+            // U-159: a restart told earlier and taken by nobody does not
+            // make the crash a restart.
+            linux_ending(Interruption::Restarted, true);
+        }
+        ready(&linux).await;
+        // The first one comes from a request of the agent.
+        let asked = (cause == Interruption::TurnedOff).then(|| {
+            let s = service.clone();
+            tokio::spawn(async move { s.need("browser", "web", "Agent", "web").await })
+        });
+        if asked.is_some() {
+            let started = Instant::now();
+            let request = loop {
+                if let Some(r) = service.info().requests.first().cloned() {
+                    break r;
+                }
+                assert!(started.elapsed() < Duration::from_secs(20));
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            };
+            service.decide(Decision {
+                id: request.id,
+                install: true,
+            });
+        } else {
+            service.install("browser");
+        }
+        let info = shown(&service, Shown::Installing, 20).await;
+        assert!(
+            stop_line(&info.views)
+                .is_some_and(|l| l.contains("nenainstalovan") || l.contains("not installed")),
+            "{:?}",
+            stop_line(&info.views)
+        );
+        // apt-get is at work.
+        tokio::time::sleep(Duration::from_secs(8)).await;
+        match cause {
+            Interruption::Crashed => {
+                let pattern = data.to_string_lossy().into_owned();
+                std::process::Command::new("pkill")
+                    .args(["-9", "-f", &pattern])
+                    .status()
+                    .unwrap();
+            }
+            Interruption::AppEnded => {
+                // The ended process leaves its marker; this one goes on
+                // in the test and removes it, so it is put back.
+                let marker = state.with_extension("addon-installing");
+                let left = std::fs::read(&marker).expect("marker of the installation");
+                linux_ending(cause, false);
+                linux.stop(Duration::from_secs(20)).await;
+                shown(&service, Shown::Interrupted(cause), 60).await;
+                std::fs::write(&marker, left).unwrap();
+                // The app comes again.
+                service = AddonService::new(linux.clone(), state.clone(), handle.clone());
+                *current.lock().unwrap() = service.clone();
+            }
+            Interruption::StoppedWork => {
+                linux_ending(cause, false);
+                service.stop_work();
+                linux.stop(Duration::from_secs(20)).await;
+            }
+            _ => {
+                linux_ending(cause, false);
+                linux.stop(Duration::from_secs(20)).await;
+            }
+        }
+        let info = shown(&service, Shown::Interrupted(cause), 60).await;
+        assert!(!cause.text().is_empty());
+        if let Some(asked) = asked {
+            assert_eq!(
+                info.requests.first().map(|r| r.state),
+                Some(RequestState::Interrupted(cause)),
+                "{:?}",
+                info.requests
+            );
+            let _ = asked.await;
+            // A waiting call gets addon_preparing and does not start Linux.
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            let need = service.need("browser", "web", "Agent", "web").await;
+            assert!(
+                matches!(need, boxmybot::addon_service::Need::Preparing(_)),
+                "{need:?}"
+            );
+            assert!(!linux.is_on(), "the call started Linux");
+            assert_eq!(service.info().requests.len(), 1);
+        }
+        left_clean(&linux, &project).await;
+    }
+
+    // A restart for a confirmed change: the installation goes on.
+    ready(&linux).await;
+    service.install("browser");
+    shown(&service, Shown::Installing, 20).await;
+    tokio::time::sleep(Duration::from_secs(8)).await;
+    linux_ending(Interruption::Restarted, true);
+    linux.stop(Duration::from_secs(20)).await;
+    shown(&service, Shown::Installed, 900).await;
+    let call = ready(&linux).await;
+    let addon = boxmybot::addons::find("browser").unwrap();
+    assert!(call.addon_present(addon).await.unwrap());
+    linux.stop(Duration::from_secs(20)).await;
+}
+
+/// spec features/app/addons.md §Akceptační kritéria 9: during the
+/// installation of an add-on only the system part writes without flushing;
+/// afterwards it flushes again and `system_disk_unsafe_since` is gone.
+/// Needs `BOXMYBOT_ADDONS`.
+#[tokio::test(flavor = "multi_thread")]
+async fn addon_installation_writes_the_system_part_without_flushing() {
+    use boxmybot::addon_service::AddonService;
+    use boxmybot::addons::Shown;
+    let (Some(image), Some(_)) = (image(), std::env::var_os("BOXMYBOT_ADDONS")) else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state.yaml");
+    let unsafe_since = || {
+        boxmybot::store::State::load(&state)
+            .unwrap()
+            .system_disk_unsafe_since
+    };
+    let gate = Arc::new(boxmybot::gate::Gate::new(
+        dir.path().join("projects.yaml"),
+        dir.path().join("gate.yaml"),
+        boxmybot::gate::World::real(),
+    ));
+    let linux = Linux::new(Config {
+        image,
+        data: dir.path().join("data"),
+        memory_mb: Box::new(|| Ok(1024)),
+        gate: Some(gate),
+    });
+    let service = AddonService::new(
+        linux.clone(),
+        state.clone(),
+        tokio::runtime::Handle::current(),
+    );
+    let call = ready(&linux).await;
+    assert_eq!(
+        call.nodes_without_flush().await.unwrap(),
+        Vec::<String>::new()
+    );
+    service.install("browser");
+    shown(&service, Shown::Installing, 20).await;
+    // Switched before apt-get starts.
+    let started = Instant::now();
+    let during = loop {
+        let nodes = call.nodes_without_flush().await.unwrap();
+        if !nodes.is_empty() {
+            break nodes;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "never switched"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    let mut during = during;
+    during.sort();
+    assert_eq!(
+        during,
+        ["system", "system-file"],
+        "data.qcow2 is never switched"
+    );
+    assert!(unsafe_since().is_some());
+    shown(&service, Shown::Installed, 900).await;
+    assert_eq!(
+        call.nodes_without_flush().await.unwrap(),
+        Vec::<String>::new()
+    );
+    assert_eq!(unsafe_since(), None);
+
+    // Interrupted: the record stays for the check at the next start and the
+    // new emulator flushes.
+    service.uninstall("browser");
+    shown(&service, Shown::NotInstalled, 600).await;
+    service.install("browser");
+    shown(&service, Shown::Installing, 20).await;
+    tokio::time::sleep(Duration::from_secs(8)).await;
+    linux.stop(Duration::from_secs(20)).await;
+    assert!(unsafe_since().is_some());
+    drop(call);
+    let call = ready(&linux).await;
+    assert_eq!(
+        call.nodes_without_flush().await.unwrap(),
+        Vec::<String>::new()
+    );
     linux.stop(Duration::from_secs(20)).await;
 }

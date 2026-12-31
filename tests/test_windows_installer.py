@@ -47,6 +47,14 @@ class AbortNoteTest(unittest.TestCase):
         section = re.search(r'^Section "Install"\n(.*?)^SectionEnd', self.text, re.S | re.M).group(1)
         self.assertNotRegex(section, r"(?m)^\s*Abort\b")
 
+    def test_kept_app_cancels_without_a_failure_record(self):
+        body = function_body(self.text, "Cancelled")
+        self.assertIn("$(installer_kept_previous)", body)
+        self.assertNotIn("RecordFailure", body)
+        self.assertLess(body.index("StrCpy $Cleaned 1"), body.index("Abort"))
+        self.assertIn("--quit --confirm", self.text)
+        self.assertIn("$(uninstaller_cancelled)", self.text)
+
     def test_on_inst_failed_is_only_a_safety_net(self):
         self.assertEqual(function_body(self.text, ".onInstFailed").strip(), "Call FailCleanup")
 

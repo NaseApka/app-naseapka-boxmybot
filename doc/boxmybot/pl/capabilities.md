@@ -15,16 +15,18 @@
 - Przyciskiem **Wstrzymaj pracę** w oknie lub w menu ikony natychmiast kończysz
   wszystko, co robią agenci, i wyłączasz Linuxa. Agenci nic potem nie uruchomią,
   dopóki nie naciśniesz **Kontynuuj**.
-- Uruchamia polecenia agenta w oddzielnym Linuxie. Jest w nim Python, uv (zarządzanie
+- Uruchamia polecenia agenta w oddzielnym Linuxie (Debian). Jest w nim Python, uv (zarządzanie
   środowiskami Pythona), git, curl, ripgrep, jq, xmlstarlet, ImageMagick (konwersja,
   zmniejszanie i obracanie obrazów, w tym HEIC, JPEG, PNG i WebP), exiftool i zwykłe
-  narzędzia linuksowe.
+  narzędzia linuksowe. Kolejny program z Debiana agent może doinstalować.
 - Na żądanie uruchamia polecenie w tle, na przykład serwer WWW, i pozwala czytać
   jego wyjście oraz je zatrzymać.
 - Tworzy w projekcie git, aby można było zapisywać wersje. Zmiany i wersje pokazują
   też szczegóły projektu.
-- Otwiera stronę serwera projektu we wbudowanej przeglądarce bez okna, robi
-  zrzut dla komputera lub telefonu i wykrywa błędy na stronie.
+- Otwiera stronę serwera projektu w przeglądarce bez okna, robi zrzut dla
+  komputera lub telefonu i wykrywa błędy na stronie. Przeglądarka (Chromium)
+  nie jest częścią instalacji: to dodatek **Przeglądarka**, który aplikacja
+  zainstaluje, gdy agent pierwszy raz go potrzebuje, a Ty na to zezwolisz.
 - Tworzy kopie projektów w prywatnych repozytoriach na Twoim GitHubie, pobiera je na
   innym komputerze i tworzy też kopię ustawień aplikacji.
 - Gdy folder projektu zniknie (po zmianie nazwy, przeniesieniu lub usunięciu),
@@ -47,15 +49,11 @@
 - W szczegółach projektu po potwierdzeniu odnawia środowisko (usuwa katalog domowy
   w Linuxie) lub usuwa projekt: folder trafia do kosza, dane projektu w aplikacji
   są usuwane.
-- Szablony projektów: dodajesz plik zip (z licencją tylko po akceptacji) i tworzysz
-  z niego projekt w oknie lub na prośbę agenta. Projekt dostaje pliki, git
-  i prompt startowy dla agenta; ustawienia z szablonu obowiązują dopiero po
-  Twoim potwierdzeniu.
+- Szablony projektów: dodajesz plik zip i tworzysz z niego projekt w oknie lub na prośbę agenta. Projekt dostaje zawartość zipu i git; szablon o tej samej nazwie zastępuje dotychczasowy.
 - Agent zapisuje rozpoczętą pracę jako zmiany, przyjmuje je, wraca do wcześniejszego
   stanu i na Twoje polecenie wydaje wersje, wszystko tylko na tym komputerze.
-- Przy pierwszym uruchomieniu pyta, czy używać jej na tym koncie komputera, czy
-  na osobnym koncie (lepsze oddzielenie danych od agenta); przed wyborem
-  żaden agent się nie połączy.
+- Przy pierwszym uruchomieniu pokazuje powitanie i informację o licencji;
+  dopóki nie naciśniesz **Kontynuuj**, żaden agent się nie połączy.
 - Przyciskiem „Sprawdź, czy wszystko działa” (lub `--test` z wiersza poleceń)
   sprawdza Linuxa, pliki, polecenia, serwer WWW, internet, dozwolone
   i niedozwolone adresy, zwykłą przeglądarkę i połączenie agenta. Przy błędzie mówi,
@@ -72,9 +70,11 @@
 - **Polecenia działają osobno.** Linux nie ma karty sieciowej, a z plików komputera
   widzi tylko te, które poda mu aplikacja: foldery dozwolonych projektów, w których
   agent właśnie pracuje.
-  Jeśli nie da się zapewnić oddzielenia, Linux się nie uruchomi.
+  Jeśli nie da się zapewnić oddzielenia, Linux się nie uruchomi. Dodatek
+  Przeglądarka też działa tylko w Linuxie, w sieci projektu i jako osobny
+  użytkownik, nigdy bezpośrednio na komputerze.
 - **Polecenia docierają tylko do dozwolonych adresów.** Bez pytania tylko do pakietów
-  dla Pythona i Alpine Linux. Każdy kolejny adres zatwierdzasz Ty, i to dla jednego
+  dla Pythona i dla Debiana. Każdy kolejny adres zatwierdzasz Ty, i to dla jednego
   projektu: domenę, protokół (na przykład `https` lub `ssh`) i port. Agent może
   o niego poprosić; zezwolić może tylko człowiek w oknie aplikacji. Do sieci lokalnej
   i do tego komputera polecenia się nie dostaną, chyba że adres w sieci lokalnej

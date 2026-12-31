@@ -71,6 +71,7 @@ uninstaller-size-small = menos de 1 kB
 uninstaller-size-kb = { $whole } kB
 uninstaller-size-mb = { $whole },{ $tenths } MB
 uninstaller-size-gb = { $whole },{ $tenths } GB
+uninstaller-cancelled = Desinstalação cancelada, o { $app } continua em execução.
 uninstaller-not-started = não iniciado
 uninstaller-exit-code = código { $number }
 uninstaller-cleanup-failed = A limpeza antes da desinstalação falhou: { $reason }

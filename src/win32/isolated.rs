@@ -15,7 +15,8 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::Security::Authorization::ConvertStringSidToSidW;
 use windows::Win32::Security::{
-    GetTokenInformation, PSID, SECURITY_CAPABILITIES, TOKEN_QUERY, TokenIsAppContainer,
+    GetTokenInformation, PSID, SECURITY_CAPABILITIES, SID_AND_ATTRIBUTES, TOKEN_QUERY,
+    TokenIsAppContainer,
 };
 use windows::Win32::System::JobObjects::{
     CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
@@ -33,6 +34,11 @@ use windows::core::{HSTRING, PCWSTR, PWSTR};
 
 type Result<T> = std::result::Result<T, String>;
 
+/// SID of the capability `hypervisorPlatform` (DeriveCapabilitySidsFromName).
+const HYPERVISOR_PLATFORM: &str = "S-1-15-3-1024-1350733694-1533467442-3402045280-1710179238-1008639688-2282869650-3611451526-669908847";
+/// `SE_GROUP_ENABLED`.
+const SE_GROUP_ENABLED_ATTRIBUTE: u32 = 4;
+
 /// Says which step failed; the error of Windows includes its code.
 fn step<T>(name: &str, result: windows::core::Result<T>) -> Result<T> {
     result.map_err(|e| format!("{name}: {e}"))
@@ -46,6 +52,9 @@ pub struct Program<'a> {
     pub command: &'a str,
     pub folder: &'a Path,
     pub variables: &'a [(OsString, OsString)],
+    /// Access to Windows Hypervisor Platform, only for the emulator with
+    /// WHPX (spec features/sandbox/linux.md §Rychlá virtualizace ve Windows).
+    pub hypervisor: bool,
 }
 
 /// A running program. Dropping it ends the program: it closes the job.
@@ -73,11 +82,30 @@ impl Isolated {
         let job = job()?;
         let jobs = [raw(&job)];
         let container = Sid::parse(program.container)?;
+        // The capability `hypervisorPlatform` is the only grant WHPX needs
+        // to open its device; without it WHvCreatePartition answers
+        // E_ACCESSDENIED. No other capability is ever added.
+        let hypervisor = if program.hypervisor {
+            Some(Sid::parse(HYPERVISOR_PLATFORM)?)
+        } else {
+            None
+        };
+        let mut capabilities: Vec<SID_AND_ATTRIBUTES> = hypervisor
+            .iter()
+            .map(|sid| SID_AND_ATTRIBUTES {
+                Sid: sid.0,
+                Attributes: SE_GROUP_ENABLED_ATTRIBUTE,
+            })
+            .collect();
         // Windows refuses an empty list that is not null.
         let security = SECURITY_CAPABILITIES {
             AppContainerSid: container.0,
-            Capabilities: std::ptr::null_mut(),
-            CapabilityCount: 0,
+            Capabilities: if capabilities.is_empty() {
+                std::ptr::null_mut()
+            } else {
+                capabilities.as_mut_ptr()
+            },
+            CapabilityCount: capabilities.len() as u32,
             Reserved: 0,
         };
         let security = [security];

@@ -43,7 +43,7 @@ Hotový generátor statických stránek, např. mdBook, v pevné verzi s ověře
 
 - Každý nadpis druhé a třetí úrovně v `doc/boxmybot/<jazyk>/` i v každém jazyce README repozitáře má před sebou vlastní kotvu `<a id="…"></a>`: anglicky, malými písmeny a s pomlčkami, jedinečná v souboru. Funguje stejně na GitHubu i na webu a nezávisí na textu nadpisu. Instalace má kotvy `install`, `install-windows`, `install-macos`, `install-linux`. Táž stránka nebo README má ve všech jazycích stejnou sadu kotev ve stejném pořadí.
 - Na webu je u každého nadpisu viditelný odkaz na něj.
-- Jednou vydaná adresa stránky a kotva se nemění a nemaže. Seznam je v `doc/site-anchors.txt` (adresy bez jazyka; každá platí pro všech osm `/<jazyk>/` a dřívější adresy bez jazyka i jako přesměrování); test selže, když některá ze seznamu chybí, novou do něj přidá tatáž změna.
+- Jednou vydaná adresa stránky a kotva se nemění a nemaže. Seznam je v `doc/site-anchors.txt` (adresy bez jazyka; každá platí pro všech osm `/<jazyk>/` a dřívější adresy bez jazyka i jako přesměrování); test selže, když některá ze seznamu chybí, novou do něj přidá tatáž změna. Zrušená stránka ze seznamu nezmizí: její adresa a kotvy přesměrují na úvod stránky `installation` v témže jazyce.
 
 README repozitáře (vlastní ho editor obsahu appky) je v osmi jazycích (`documentation/R14`): `README.md` v kořeni je anglicky (jazyk, který dostane i návštěvník webu s nepodporovaným jazykem), ostatní jazyky v `assets/<jazyk>/README.md` (šablona v53 §Obsah a README appky). Každý má obsah podle `distribution.md` §Návod ke stažení, hned pod nadpisem řádek s odkazy na ostatní jazyky (kořenový na `assets/<jazyk>/README.md`, jazykové na kořenový a na sebe navzájem), dál odkazy na své hlavní části a odkaz na web v témže jazyce (`https://boxmybot.com/<jazyk>/`). Všech osm má stejné části, stejné příkazy a stejnou verzi. Adresa webu patří i do `homepage` v `assets/github.yaml`.
 
@@ -51,8 +51,8 @@ README repozitáře (vlastní ho editor obsahu appky) je v osmi jazycích (`docu
 
 Workflow `pages.yml` v repozitáři appky:
 
-1. spustí ho zveřejnění vydání (`release: published`, tedy až když člověk zveřejní koncept) a jde spustit i ručně;
-2. vezme vždy tag **nejnovějšího** zveřejněného vydání, ne stav `main`, takže web nepopisuje nevydanou verzi;
+1. spustí ho zveřejnění vydání (`release: published`, tedy až když člověk zveřejní koncept) a jde spustit i ručně; na zveřejnění předběžného vydání (kandidáta `v<verze>-rc.<n>`, šablona v57 §Kandidát na vydání) nereaguje;
+2. vezme vždy tag **nejnovějšího** zveřejněného vydání, které není předběžné, ne stav `main`, takže web nepopisuje nevydanou verzi ani kandidáta;
 3. sestaví a zkontroluje web a nasadí ho akcemi GitHubu pro Pages. Při chybě zůstane předchozí web a workflow skončí chybou.
 
 Jednou předem nastaví člověk (postup v `doc/development.md`): v Settings → Pages zdroj GitHub Actions, vlastní doménu `boxmybot.com` a vynucené HTTPS; ověření domény v účtu na GitHubu; DNS záznamy domény a `www`; v prostředí `github-pages` povolené nasazení z `main` i z tagů `v*` (výchozí nastavení tagy nepouští).

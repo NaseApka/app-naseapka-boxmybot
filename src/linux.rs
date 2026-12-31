@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::OnceCell;
 
+use crate::data_port::DataPorts;
 use crate::folder_watch::{self, Known, Watching};
 use crate::health::{self, Problem};
 use crate::logbook::{self, Component};
@@ -27,6 +28,8 @@ const STOP: Duration = Duration::from_secs(20);
 const WATCH: Duration = Duration::from_millis(500);
 /// Port 1 belongs to the core (runtime.md §Spojení jádra s Linuxem).
 const CONTROL_PORT: u8 = 1;
+/// The port of the namespace `system` of apt; projects never get it.
+const SYSTEM_PORT: u8 = LAST_PORT;
 /// Preparing a project takes about a second.
 const PROJECT_LIMIT: Duration = Duration::from_secs(60);
 /// The output of an ended command arrives within this time.
@@ -39,6 +42,22 @@ pub const STREAM_LIMIT: usize = 10_000_000;
 /// After the program ends, its children may still hold the output open.
 const LAST_WORDS: Duration = Duration::from_millis(300);
 const FINISHED_KEPT: usize = 20;
+
+/// A session that does not release the folder in this time takes its data
+/// port out of use (runtime.md §Datový port složky projektu, bod 4).
+const RELEASE_LIMIT: Duration = Duration::from_secs(5);
+/// Pairing on a data port; the script waits as long.
+const PAIRING_LIMIT: Duration = Duration::from_secs(5);
+/// Data the pairing may skip on the port: a remainder of an ended session.
+const PAIRING_SKIP: usize = 1 << 20;
+
+static FILES_OVER_SSH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The test option `--files-transport ssh`: project folders never use a data
+/// port (spec runtime.md §Datový port složky projektu, Měření).
+pub fn set_files_over_ssh(over_ssh: bool) {
+    FILES_OVER_SSH.store(over_ssh, Ordering::Relaxed);
+}
 
 const ENDED: &str = "Linux ended unexpectedly; call the tool again, it starts Linux";
 
@@ -77,15 +96,48 @@ struct Shared {
     calls: AtomicUsize,
     /// Told the result of every start (the window shows a blocked one).
     on_start: std::sync::OnceLock<StartListener>,
+    /// How the last Linux ran (`sandbox/R15`), only in memory.
+    acceleration: Mutex<Option<vm_process::Acceleration>>,
+    /// Started on the runtime after every successful start (add-ons).
+    on_ready: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
     /// Users the app has projects for, and what to do after removing one.
     users: std::sync::OnceLock<Users>,
-    /// Packages the agent installed (`sandbox/R5`), installed again after
-    /// every start: a new image of Linux does not have them.
-    packages: std::sync::OnceLock<Packages>,
+    /// The image `system.qcow2` was made for and what to do when it is
+    /// replaced (`sandbox/R16`).
+    system: std::sync::OnceLock<SystemImage>,
+    system_check: std::sync::OnceLock<SystemCheck>,
     /// Git of a project: author and the backup (`github/R7`, `github/R8`).
     git: std::sync::OnceLock<GitSource>,
     work: crate::running_work::Work,
+    /// When the home of each Linux user was last worked in, in memory
+    /// (`sandbox/R13`).
+    home_used: Mutex<std::collections::BTreeMap<String, u64>>,
 }
+
+type SystemMade = Box<dyn Fn(&vm_process::SystemDisk) -> Result<(), String> + Send + Sync>;
+
+struct SystemImage {
+    known: Box<dyn Fn() -> Option<String> + Send + Sync>,
+    made: SystemMade,
+    /// Told `true` before the disk is made again and `false` once it is
+    /// (`pending_operations`, `repair/R1`).
+    swapping: Box<dyn Fn(bool) + Send + Sync>,
+}
+
+/// The check of the system part before a start (`repair/R2`): `due` says
+/// whether to run it, `checked` gets its result and tells whether the disk
+/// is to be made again.
+struct SystemCheck {
+    due: Box<dyn Fn() -> bool + Send + Sync>,
+    checked: Box<dyn Fn(&crate::repair::DiskCheck) -> bool + Send + Sync>,
+    /// Linux found its system part damaged while starting; `true` when it
+    /// is to be made again and the start tried once more (U-157).
+    damaged: Box<dyn Fn(&str) -> bool + Send + Sync>,
+}
+
+/// What the start script reports when the file system of the system part
+/// cannot be checked or mounted (package/vm/initramfs-init).
+const SYSTEM_DISK_FAILED: &str = "BOXMYBOT-FAIL system disk";
 
 type GitSource = Box<dyn Fn(&Path) -> GitSetup + Send + Sync>;
 
@@ -113,18 +165,14 @@ impl GitSetup {
     }
 }
 
-type Packages = Box<dyn Fn() -> Result<std::collections::BTreeSet<String>, String> + Send + Sync>;
-
 struct Users {
     known: Box<dyn Fn() -> Result<std::collections::BTreeSet<String>, String> + Send + Sync>,
     pending: Box<dyn Fn() -> Result<std::collections::BTreeSet<String>, String> + Send + Sync>,
     removed: Box<dyn Fn(&str) + Send + Sync>,
 }
 
-/// How often sizes of homes are found out (`sandbox/R13`).
-const MEASURE: Duration = Duration::from_secs(5 * 60);
-
-pub use crate::linux_sizes::Sizes;
+/// How often the clock of a used Linux is set again.
+const CLOCK: Duration = Duration::from_secs(5 * 60);
 
 /// `du -sxk` lines: kilobytes and the home.
 fn parse_du(listing: &str) -> std::collections::BTreeMap<String, u64> {
@@ -136,40 +184,6 @@ fn parse_du(listing: &str) -> std::collections::BTreeMap<String, u64> {
             Some((user.to_owned(), kb.trim().parse::<u64>().ok()? * 1024))
         })
         .collect()
-}
-
-async fn measure(shared: &Arc<Shared>, running: &Arc<Running>) {
-    let homes = match running.control("du -sxk /home/*/ 2>/dev/null; true").await {
-        Ok(listing) => parse_du(&listing),
-        Err(e) => {
-            crate::logbook::warning(
-                crate::logbook::Component::Linux,
-                "sizes_not_measured",
-                "linux/measure",
-            )
-            .detail(&e)
-            .log();
-            return;
-        }
-    };
-    let data = &shared.config.data;
-    let sizes = Sizes {
-        at: crate::project_access::now(),
-        homes,
-        disk: vm_process::disk_usage(&data.join(vm_process::DATA_DISK)),
-    };
-    let saved = serde_json::to_vec(&sizes)
-        .map_err(|e| e.to_string())
-        .and_then(|text| std::fs::write(Sizes::path(data), text).map_err(|e| e.to_string()));
-    if let Err(e) = saved {
-        crate::logbook::warning(
-            crate::logbook::Component::Linux,
-            "sizes_not_saved",
-            "linux/sizes_write",
-        )
-        .detail(&e)
-        .log();
-    }
 }
 
 /// A tool of the image for the agent, from `tools.yaml` written by the build
@@ -209,7 +223,7 @@ pub fn tools_sentence(tools: &[Tool]) -> Option<String> {
         .map(|t| format!("{} ({})", t.command, t.description.trim_end_matches('.')))
         .collect();
     Some(format!(
-        "Linux has these tools: {}. Ask for another Alpine package with install_package.",
+        "Linux has these tools: {}. Ask for another Debian package with install_package.",
         list.join("; ")
     ))
 }
@@ -255,15 +269,48 @@ impl Linux {
         let _ = self.0.on_start.set(Box::new(listener));
     }
 
-    /// Packages to install after each start (`sandbox/R5`). Set once.
-    pub fn set_packages(
+    /// How the running or the last Linux runs; `None` before the first start.
+    pub fn acceleration(&self) -> Option<vm_process::Acceleration> {
+        *lock(&self.0.acceleration)
+    }
+
+    /// Called after every successful start, outside of any lock; it may use
+    /// Linux. Set once.
+    pub fn set_ready_listener(&self, listener: impl Fn() + Send + Sync + 'static) {
+        let _ = self.0.on_ready.set(Box::new(listener));
+    }
+
+    /// Where the id of the image of `system.qcow2` is kept (`system_image_id`
+    /// in state.yaml): `known` reads it, `made` is told the disk of every
+    /// start, replaced or not, before Linux runs. Set once.
+    pub fn set_system_image(
         &self,
-        installed: impl Fn() -> Result<std::collections::BTreeSet<String>, String>
-        + Send
-        + Sync
-        + 'static,
+        known: impl Fn() -> Option<String> + Send + Sync + 'static,
+        made: impl Fn(&vm_process::SystemDisk) -> Result<(), String> + Send + Sync + 'static,
+        swapping: impl Fn(bool) + Send + Sync + 'static,
     ) {
-        let _ = self.0.packages.set(Box::new(installed));
+        let _ = self.0.system.set(SystemImage {
+            known: Box::new(known),
+            made: Box::new(made),
+            swapping: Box::new(swapping),
+        });
+    }
+
+    /// Checks `system.qcow2` before a start when `due` says so; `checked`
+    /// returns `true` when the disk is to be made again (`repair/R2`).
+    /// `damaged` is told a start that failed on the system part and returns
+    /// `true` when the part is made again and the start repeated. Set once.
+    pub fn set_system_check(
+        &self,
+        due: impl Fn() -> bool + Send + Sync + 'static,
+        checked: impl Fn(&crate::repair::DiskCheck) -> bool + Send + Sync + 'static,
+        damaged: impl Fn(&str) -> bool + Send + Sync + 'static,
+    ) {
+        let _ = self.0.system_check.set(SystemCheck {
+            due: Box::new(due),
+            checked: Box::new(checked),
+            damaged: Box::new(damaged),
+        });
     }
 
     /// Lets Linux remove users and homes of projects the app does not know
@@ -329,9 +376,13 @@ impl Linux {
             last_use: Mutex::new(Instant::now()),
             calls: AtomicUsize::new(0),
             on_start: std::sync::OnceLock::new(),
+            on_ready: std::sync::OnceLock::new(),
+            acceleration: Mutex::new(None),
             users: std::sync::OnceLock::new(),
-            packages: std::sync::OnceLock::new(),
+            system: std::sync::OnceLock::new(),
+            system_check: std::sync::OnceLock::new(),
             git: std::sync::OnceLock::new(),
+            home_used: Mutex::new(std::collections::BTreeMap::new()),
         }))
     }
 
@@ -382,6 +433,35 @@ impl Linux {
             }
             _ => None,
         }
+    }
+
+    /// An operation in the home of `user` or a command ran (`sandbox/R13`).
+    pub fn note_home_use(&self, user: &str) {
+        lock(&self.0.home_used).insert(user.to_owned(), crate::project_access::now());
+    }
+
+    /// When the home of `user` was last used since the core started.
+    pub fn home_used_at(&self, user: &str) -> Option<u64> {
+        lock(&self.0.home_used).get(user).copied()
+    }
+
+    /// Bytes of the home of `user` by `du`, only in a running Linux: it is
+    /// neither started nor kept on for this (`sandbox/R13`).
+    pub async fn measure_home(&self, user: &str) -> Result<Option<u64>, String> {
+        if !user
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            return Err(format!("invalid Linux user {user:?}"));
+        }
+        let Some(call) = self.current() else {
+            return Ok(None);
+        };
+        let listing = call
+            .running
+            .control(&format!("du -sxk /home/{user}/ 2>/dev/null; true"))
+            .await?;
+        Ok(parse_du(&listing).get(user).copied())
     }
 
     /// Its image is missing, so every start fails.
@@ -441,10 +521,59 @@ impl Linux {
     }
 }
 
+/// A start that failed after the emulator ran but before Linux answered
+/// (U-157): the emulator ended or the control connection did not come.
+fn ended_before_answer(code: &str) -> bool {
+    matches!(
+        code,
+        "linux/boot_kernel_failed" | "linux/control_connection_failed"
+    )
+}
+
 async fn start(shared: Arc<Shared>) {
     logbook::event(Component::Linux, "start_began").log();
     let began = Instant::now();
-    let result = boot(&shared.config).await;
+    if let Some(check) = shared.system_check.get()
+        && (check.due)()
+    {
+        let (image, data) = (shared.config.image.clone(), shared.config.data.clone());
+        let checked = tokio::task::spawn_blocking(move || vm_process::check_system(&image, &data))
+            .await
+            .ok()
+            .flatten();
+        if let Some(checked) = checked {
+            (check.checked)(&checked);
+        }
+    }
+    let mut result = boot(&shared.config, shared.system.get()).await;
+    let mut remade = false;
+    if let Err((_, reason)) = &result
+        && reason.contains(SYSTEM_DISK_FAILED)
+        && let Some(check) = shared.system_check.get()
+        && (check.damaged)(reason)
+    {
+        // The known image id is gone, so this start makes the part again.
+        remade = true;
+        result = boot(&shared.config, shared.system.get()).await;
+    }
+    // Linux ended before it answered: a system part qemu cannot read is
+    // damage too (spec features/app/repair.md §Poškozená systémová část, U-157).
+    if let Err((code, _)) = &result
+        && !remade
+        && ended_before_answer(code)
+        && let Some(check) = shared.system_check.get()
+    {
+        let (image, data) = (shared.config.image.clone(), shared.config.data.clone());
+        let checked = tokio::task::spawn_blocking(move || vm_process::check_system(&image, &data))
+            .await
+            .ok()
+            .flatten();
+        if let Some(crate::repair::DiskCheck::Damaged(reason)) = checked
+            && (check.damaged)(&reason)
+        {
+            result = boot(&shared.config, shared.system.get()).await;
+        }
+    }
     let mut phase = lock(&shared.phase);
     if !matches!(*phase, Phase::Starting(_)) {
         return; // turned off meanwhile
@@ -455,6 +584,11 @@ async fn start(shared: Arc<Shared>) {
             logbook::event(Component::Linux, "started")
                 .took(began.elapsed())
                 .log();
+            let acceleration = running.machine.acceleration();
+            *lock(&shared.acceleration) = Some(acceleration);
+            logbook::event(Component::Linux, "acceleration")
+                .tag("acceleration", acceleration.code())
+                .log();
             health::clear(Problem::LinuxCrashed);
             health::clear(Problem::LinuxNotResponding);
             *lock(&shared.last_use) = Instant::now();
@@ -462,15 +596,24 @@ async fn start(shared: Arc<Shared>) {
             pulse::changed();
             tokio::spawn(ask(shared.clone(), running.clone()));
             tokio::spawn(watch(shared.clone(), running));
+            // A system part made again is told now that it started (U-161).
+            crate::repair::started(true);
             if let Some(listener) = shared.on_start.get() {
                 listener(Ok(()));
             }
+            let ready = shared.clone();
+            tokio::spawn(async move {
+                if let Some(listener) = ready.on_ready.get() {
+                    listener();
+                }
+            });
         }
         Err((code, reason)) => {
             logbook::failure(Component::Linux, "start_failed", code)
                 .took(began.elapsed())
                 .detail(&reason)
                 .log();
+            crate::repair::started(false);
             if let Some(listener) = shared.on_start.get() {
                 listener(Err(&reason));
             }
@@ -520,50 +663,11 @@ async fn reconcile(shared: &Arc<Shared>, running: &Arc<Running>) {
     }
 }
 
-/// Installs packages of the agent again; one that fails is tried at the
-/// next start (spec linux.md §Systémové balíčky).
-async fn reinstall(shared: &Arc<Shared>, running: &Arc<Running>) {
-    let Some(installed) = shared.packages.get() else {
-        return;
-    };
-    let names = match installed() {
-        Ok(names) => names,
-        Err(e) => {
-            return crate::logbook::warning(
-                crate::logbook::Component::Linux,
-                "packages_not_installed_again",
-                "linux/packages_list",
-            )
-            .detail(&e)
-            .log();
-        }
-    };
-    for name in names {
-        if check_package(&name).is_err() {
-            continue;
-        }
-        if let Err(e) = running
-            .control(&format!("apk add --no-cache -- {name}"))
-            .await
-        {
-            crate::logbook::warning(
-                crate::logbook::Component::Linux,
-                "packages_not_installed_again",
-                "linux/package_install",
-            )
-            .detail(format!("{name}: {e}"))
-            .log();
-        }
-    }
-}
-
 /// Turns an idle Linux off and notices one that has ended.
 async fn watch(shared: Arc<Shared>, running: Arc<Running>) {
     let mut ends = vm_process::OUTPUT_ENDS.subscribe();
     reconcile(&shared, &running).await;
-    let mut measured = Instant::now();
-    measure(&shared, &running).await;
-    reinstall(&shared, &running).await;
+    let mut clocked = Instant::now();
     set_clock(&running).await;
     loop {
         let clock = std::time::SystemTime::now();
@@ -586,14 +690,10 @@ async fn watch(shared: Arc<Shared>, running: Arc<Running>) {
             // Nothing in the homes changes without a use (`platform/R16`).
             let used = running.has_background()
                 || shared.calls.load(Ordering::Relaxed) > 0
-                || *lock(&shared.last_use) > measured;
-            let time = measured.elapsed() >= MEASURE && used;
-            if slept || time {
+                || *lock(&shared.last_use) > clocked;
+            if slept || (clocked.elapsed() >= CLOCK && used) {
+                clocked = Instant::now();
                 set_clock(&running).await;
-            }
-            if time {
-                measured = Instant::now();
-                measure(&shared, &running).await;
             }
         }
         let current =
@@ -743,12 +843,6 @@ async fn compact(config: &Config) {
             logbook::event(Component::Linux, "disk_compacted")
                 .number("saved_mb", saved >> 20)
                 .log();
-            if let Some(mut sizes) = Sizes::load(&config.data) {
-                sizes.disk = vm_process::disk_usage(&config.data.join(vm_process::DATA_DISK));
-                if let Ok(text) = serde_json::to_vec(&sizes) {
-                    let _ = std::fs::write(Sizes::path(&config.data), text);
-                }
-            }
         }
         Ok(Ok(None)) => {}
         Ok(Err(e)) => crate::logbook::warning(
@@ -768,15 +862,64 @@ async fn compact(config: &Config) {
     }
 }
 
-/// A failure has the code of its step for the records.
-async fn boot(config: &Config) -> Result<Running, (&'static str, String)> {
+/// A failure has the code of its step for the records. A start with WHPX
+/// that fails before Linux is up is tried once more in TCG (spec linux.md
+/// §Rychlá virtualizace ve Windows).
+async fn boot(
+    config: &Config,
+    system: Option<&SystemImage>,
+) -> Result<Running, (&'static str, String)> {
+    let tuning = vm_process::Tuning::default();
+    match boot_with(config, system, tuning).await {
+        Err((_, reason)) if tuning.whpx => {
+            crate::logbook::warning(
+                crate::logbook::Component::Linux,
+                "acceleration_fallback",
+                "linux/whpx_start_failed",
+            )
+            .cause("whpx_start_failed")
+            .detail(&reason)
+            .log();
+            let tcg = vm_process::Tuning {
+                whpx: false,
+                ..tuning
+            };
+            boot_with(config, system, tcg).await
+        }
+        other => other,
+    }
+}
+
+async fn boot_with(
+    config: &Config,
+    system: Option<&SystemImage>,
+    tuning: vm_process::Tuning,
+) -> Result<Running, (&'static str, String)> {
     let at = |code: &'static str| move |reason: String| (code, reason);
     let memory = (config.memory_mb)().map_err(at("linux/settings_unreadable"))?;
     std::fs::create_dir_all(&config.data)
         .map_err(|e| format!("{}: {e}", config.data.display()))
         .map_err(at("linux/data_folder_failed"))?;
     let keys = Keys::generate().map_err(at("linux/keys_failed"))?;
-    let machine = Machine::start(&config.image, &config.data, &keys, memory, None)
+    let known = system.and_then(|s| (s.known)());
+    let swapping = vm_process::replaces_system(&config.image, &config.data, known.as_deref());
+    if swapping && let Some(system) = system {
+        (system.swapping)(true);
+    }
+    let disk = vm_process::prepare_system(&config.image, &config.data, known.as_deref())
+        .map_err(at("linux/system_disk_failed"))?;
+    if let Some(disk) = disk {
+        if disk.replaced {
+            crate::logbook::event(crate::logbook::Component::Linux, "system_replaced").log();
+        }
+        if let Some(system) = system {
+            (system.made)(&disk).map_err(at("linux/system_disk_failed"))?;
+        }
+    }
+    if swapping && let Some(system) = system {
+        (system.swapping)(false);
+    }
+    let machine = Machine::start_with(&config.image, &config.data, &keys, memory, None, tuning)
         .await
         .map_err(at("linux/emulator_start_failed"))?;
     let connecting = machine.connect(CONTROL_PORT, &keys, "root", None);
@@ -803,6 +946,10 @@ async fn boot(config: &Config) -> Result<Running, (&'static str, String)> {
         projects: Mutex::default(),
         background: Mutex::default(),
         next_id: AtomicUsize::new(1),
+        apt: tokio::sync::Mutex::new(()),
+        system: OnceCell::new(),
+        data_ports: Arc::new(Mutex::new(DataPorts::new(CONTROL_PORT + 1..SYSTEM_PORT))),
+        memory_mb: memory,
     })
 }
 
@@ -814,6 +961,13 @@ pub struct Running {
     projects: Mutex<HashMap<PathBuf, Arc<Slot>>>,
     background: Mutex<HashMap<String, Arc<Background>>>,
     next_id: AtomicUsize,
+    /// One apt at a time (`install_package`, add-ons).
+    apt: tokio::sync::Mutex<()>,
+    /// The connection whose gate serves the namespace `system`.
+    system: OnceCell<Link>,
+    data_ports: Arc<Mutex<DataPorts>>,
+    /// Memory this run of Linux started with, in MB.
+    memory_mb: u32,
 }
 
 /// A project with its port. The connection is made by the first call, others
@@ -840,6 +994,47 @@ struct Slot {
 struct Connected {
     _end: tokio::sync::oneshot::Sender<()>,
     _watching: Option<Watching>,
+    /// The data port of the session, given back once the folder is released.
+    _data_port: Option<DataSession>,
+}
+
+/// The script `project-mount` waiting for `go`.
+struct Paired {
+    input: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
+    _session: crate::vm_link::Session,
+}
+
+struct DataSession {
+    port: u8,
+    released: Option<tokio::sync::oneshot::Receiver<()>>,
+    ports: Arc<Mutex<DataPorts>>,
+}
+
+impl Drop for DataSession {
+    fn drop(&mut self) {
+        let (port, ports) = (self.port, self.ports.clone());
+        let Some(released) = self.released.take() else {
+            return;
+        };
+        let fallback = ports.clone();
+        let wait = async move {
+            let done = tokio::time::timeout(RELEASE_LIMIT, released).await;
+            let mut ports = lock(&ports);
+            if matches!(done, Ok(Ok(()))) {
+                ports.released(port);
+            } else {
+                ports.retire(port);
+                logbook::warning(Component::Files, "data_port_retired", "sandbox/R18")
+                    .detail(format!("port {port}: the folder was not released in time"))
+                    .log();
+            }
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => drop(runtime.spawn(wait)),
+            // Without a runtime nothing can serve the port any more.
+            Err(_) => lock(&fallback).retire(port),
+        }
+    }
 }
 
 /// Use of Linux by one call; Linux does not turn itself off meanwhile.
@@ -848,6 +1043,15 @@ pub struct Call {
     shared: Arc<Shared>,
     /// Whether it is a use of Linux that postpones turning it off.
     counted: bool,
+}
+
+impl Call {
+    /// This Linux still runs: it was not turned off or started again since
+    /// the call began.
+    pub fn is_current(&self) -> bool {
+        !self.running.machine.ended()
+            && matches!(&*lock(&self.shared.phase), Phase::Running(r) if Arc::ptr_eq(r, &self.running))
+    }
 }
 
 impl Drop for Call {
@@ -892,6 +1096,17 @@ pub struct Captured {
     pub total: u64,
 }
 
+/// What `run` says when ~/project is not connected; then it ran nothing.
+const FOLDER_LOST_MARK: &str = "boxmybot: project_folder_lost";
+
+/// The answer when the folder could not be connected again.
+const FOLDER_LOST: &str = "project_folder_lost: the project folder ~/project could not be connected in Linux again; nothing was run. Call close_project and then the same tool again";
+
+fn folder_lost(done: &Finished) -> bool {
+    done.exit_code == Some(125)
+        && String::from_utf8_lossy(&done.stderr.bytes).trim_end() == FOLDER_LOST_MARK
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Finished {
     pub stdout: Captured,
@@ -934,7 +1149,7 @@ pub struct Listed {
     pub runs_for: Duration,
 }
 
-/// `[a-z0-9][a-z0-9+_.-]*`: an Alpine package, no option or address.
+/// `[a-z0-9][a-z0-9+_.-]*`: a Debian package, no option or address.
 pub fn check_package(name: &str) -> Result<(), String> {
     let mut chars = name.chars();
     let first = chars
@@ -945,7 +1160,7 @@ pub fn check_package(name: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "\"{name}\" is not a name of an Alpine package: only a-z, 0-9 and + _ . -, starting with a letter or digit; no options or addresses"
+            "\"{name}\" is not a name of a Debian package: only a-z, 0-9 and + _ . -, starting with a letter or digit; no options or addresses"
         ))
     }
 }
@@ -955,16 +1170,168 @@ pub fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
+/// What the agent gets when `install_package` fails: a code, advice and
+/// only the last lines of the technical output, without the internal marker.
+pub fn package_failure(output: &str) -> String {
+    use crate::addons::Reason;
+    let reason = Reason::of_apt(output);
+    let advice = match reason {
+        Reason::NoInternet => {
+            "The computer is not connected to the internet. Tell the user; call install_package again once it is online."
+        }
+        Reason::DiskFull => {
+            "There is not enough free space on the disk. Tell the user to free some space, then call install_package again."
+        }
+        _ => {
+            "The Debian repository did not provide the package. Check the name of the package; if it is right, try again later."
+        }
+    };
+    let lines: Vec<&str> = output
+        .lines()
+        .filter(|l| !l.starts_with("BOXMYBOT-APT ") && !l.trim().is_empty())
+        .collect();
+    let tail = lines[lines.len().saturating_sub(5)..].join("\n");
+    format!(
+        "package_install_failed ({}): {advice}\n{tail}",
+        reason.code()
+    )
+}
+
 impl Call {
+    /// The same use of Linux once more; it postpones turning Linux off as
+    /// long as the original would.
+    pub fn clone_handle(&self) -> Self {
+        self.shared.calls.fetch_add(1, Ordering::Relaxed);
+        Call {
+            running: self.running.clone(),
+            shared: self.shared.clone(),
+            counted: self.counted,
+        }
+    }
+
     async fn control(&self, command: &str) -> Result<String, String> {
         self.running.control(command).await
     }
 
-    /// Installs an Alpine package for all projects (`sandbox/R5`); the name
-    /// is checked, never an option or an address.
+    /// Installs a Debian package for all projects into the system part
+    /// (`sandbox/R5`); the name is checked, never an option or an address.
     pub async fn install_package(&self, name: &str) -> Result<String, String> {
         check_package(name)?;
-        self.control(&format!("apk add --no-cache -- {name}")).await
+        self.system_apt("install", &[name])
+            .await
+            .map_err(|e| package_failure(&e))
+    }
+
+    /// `system-apt` in the namespace `system`, whose gate the core runs and
+    /// allows only the default list (spec linux.md §Systémové balíčky). One
+    /// at a time: apt keeps a lock.
+    pub async fn system_apt(&self, command: &str, packages: &[&str]) -> Result<String, String> {
+        let _one = self.running.apt.lock().await;
+        self.running.system_gate(&self.shared.config.gate).await?;
+        let mut line = format!("/usr/lib/boxmybot/system-apt {command}");
+        for package in packages {
+            check_package(package)?;
+            line.push(' ');
+            line.push_str(package);
+        }
+        self.control(&line).await
+    }
+
+    /// Writes of the system part without flushing (`true`) or back to the
+    /// default (spec features/app/addons.md §Instalace).
+    pub async fn set_system_no_flush(&self, no_flush: bool) -> Result<(), String> {
+        let running = self.running.clone();
+        let data = self.shared.config.data.clone();
+        tokio::task::spawn_blocking(move || running.machine.set_system_no_flush(&data, no_flush))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+
+    /// The disk nodes that write without flushing now (for checks).
+    pub async fn nodes_without_flush(&self) -> Result<Vec<String>, String> {
+        let running = self.running.clone();
+        let data = self.shared.config.data.clone();
+        tokio::task::spawn_blocking(move || running.machine.nodes_without_flush(&data))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+
+    /// `sync` in Linux, then the system part back to flushing.
+    pub async fn flush_system(&self) -> Result<(), String> {
+        self.control("sync").await?;
+        self.set_system_no_flush(false).await
+    }
+
+    /// Finishes or undoes an interrupted change of packages: `dpkg
+    /// --configure -a`, `apt-get -f install`, `dpkg --audit` (spec
+    /// features/app/repair.md §Rozpracované operace).
+    pub async fn repair_packages(&self) -> Result<(), String> {
+        self.system_apt("repair", &[]).await.map(|_| ())
+    }
+
+    /// Installs the packages of `addon` and runs its check; one that does
+    /// not pass is removed again (spec features/app/addons.md §Instalace).
+    pub async fn install_addon(
+        &self,
+        addon: &crate::addons::Addon,
+        asked: &std::collections::BTreeSet<String>,
+    ) -> Result<(Vec<crate::addons::Package>, u64), crate::addons::Reason> {
+        use crate::addons::Reason;
+        let output = self
+            .system_apt("install-addon", addon.packages)
+            .await
+            .map_err(|e| {
+                crate::logbook::warning(
+                    crate::logbook::Component::Addons,
+                    "addon_packages_not_installed",
+                    "addons/apt_failed",
+                )
+                .detail(&e)
+                .log();
+                Reason::of_apt(&e)
+            })?;
+        let (packages, size) = crate::addons::added(&output, asked);
+        if let Err(e) = self.control(addon.check).await {
+            crate::logbook::warning(
+                crate::logbook::Component::Linux,
+                "addon_check_failed",
+                "addons/check_failed",
+            )
+            .detail(&e)
+            .log();
+            let _ = self.system_apt("purge", addon.packages).await;
+            return Err(Reason::CheckFailed);
+        }
+        Ok((packages, size))
+    }
+
+    /// Removes the packages of `addon` and what only they needed, then gives
+    /// the space back (spec features/app/addons.md §Doplňky v Nastavení).
+    pub async fn uninstall_addon(&self, packages: &[&str]) -> Result<(), String> {
+        self.system_apt("purge", packages).await?;
+        self.control("fstrim /mnt/system 2>/dev/null; true").await?;
+        Ok(())
+    }
+
+    /// Runs the check of `addon` (diagnostics, `addons/R4`).
+    pub async fn check_addon(&self, addon: &crate::addons::Addon) -> Result<(), String> {
+        self.control(addon.check).await.map(|_| ())
+    }
+
+    /// Whether every package of `addon` is in the system part now; after a
+    /// replaced system part they are not (`sandbox/R16`).
+    pub async fn addon_present(&self, addon: &crate::addons::Addon) -> Result<bool, String> {
+        let mut line = "dpkg-query -W -f '${db:Status-Abbrev}\\n'".to_owned();
+        for package in addon.packages {
+            check_package(package)?;
+            line.push(' ');
+            line.push_str(package);
+        }
+        let listed = self.running.control.run(&line).await?;
+        let text = String::from_utf8_lossy(&listed.stdout);
+        Ok(listed.exit_code == Some(0)
+            && text.lines().count() == addon.packages.len()
+            && text.lines().all(|l| l.starts_with("ii")))
     }
 
     /// The slot of the project, with the port of the one unused for longest
@@ -983,8 +1350,11 @@ impl Call {
                 return Ok(slot.clone());
             }
             let old = projects.remove(&project.folder);
-            let free = (CONTROL_PORT + 1..=LAST_PORT)
-                .find(|port| projects.values().all(|slot| slot.port != *port));
+            let data = lock(&running.data_ports);
+            let free = (CONTROL_PORT + 1..SYSTEM_PORT).find(|port| {
+                !data.reserved(*port) && projects.values().all(|slot| slot.port != *port)
+            });
+            drop(data);
             let (old, port) = match (old, free) {
                 (Some(old), _) => {
                     let port = old.port;
@@ -1059,12 +1429,69 @@ impl Call {
             let (link, forwards) = machine
                 .connect_forwarding(slot.port, &self.running.keys, &slot.user, PROJECT_LIMIT)
                 .await?;
-            let stream = link.stream(MOUNT).await?;
             let (end, ended) = tokio::sync::oneshot::channel();
             let fs = project.fs.clone();
-            let known = Known::new(fs.root()).of_project(self.project_id(project));
+            let project_id = self.project_id(project);
+            let known = Known::new(fs.root()).of_project(project_id.clone());
             let known = Arc::new(known);
-            sftp::serve_until(stream, fs, Arc::default(), Some(ended), known.clone()).await;
+            // Without the gate (tests) the folder stands for the project.
+            let owner = project_id
+                .as_ref()
+                .cloned()
+                .unwrap_or_else(|| project.folder.display().to_string());
+            let data_port = if FILES_OVER_SSH.load(Ordering::Relaxed) {
+                None
+            } else {
+                let ports = lock(&self.running.projects);
+                let used = |port: u8| ports.values().any(|s| s.port == port);
+                let taken = lock(&self.running.data_ports).take(&owner, &project.folder, used);
+                drop(ports);
+                taken
+            };
+            let mut ended = Some(ended);
+            let mut data_session = None;
+            if let Some(port) = data_port {
+                let paired = self.pair(port, slot.port, &slot.user).await;
+                match paired {
+                    Ok(paired) => {
+                        let stream = self.running.machine.port(port)?;
+                        let end = ended.take();
+                        let released = sftp::serve_until(
+                            stream,
+                            fs.clone(),
+                            Arc::default(),
+                            end,
+                            known.clone(),
+                        )
+                        .await;
+                        paired
+                            .input
+                            .send(b"go\n".to_vec())
+                            .map_err(|e| e.to_string())?;
+                        // The script hands the port to sshfs and ends; its
+                        // session may go once it has read `go`.
+                        tokio::spawn(async move {
+                            tokio::time::sleep(PAIRING_LIMIT).await;
+                            drop(paired);
+                        });
+                        data_session = Some(DataSession {
+                            port,
+                            released: Some(released),
+                            ports: self.running.data_ports.clone(),
+                        });
+                    }
+                    Err(e) => {
+                        lock(&self.running.data_ports).retire(port);
+                        logbook::warning(Component::Files, "data_port_not_paired", "sandbox/R18")
+                            .detail(format!("port {port}: {e}"))
+                            .log();
+                    }
+                }
+            }
+            if let Some(ended) = ended {
+                let stream = link.stream(MOUNT).await?;
+                sftp::serve_until(stream, fs, Arc::default(), Some(ended), known.clone()).await;
+            }
             let touched = Arc::downgrade(slot);
             let watching = folder_watch::watch(known, move |command| {
                 let slot = touched.upgrade();
@@ -1091,9 +1518,10 @@ impl Call {
             *lock(&slot.folder) = Some(Connected {
                 _end: end,
                 _watching: watching.ok(),
+                _data_port: data_session,
             });
             if let Some(gate) = &self.shared.config.gate {
-                start_gate(&link, gate.clone(), forwards, project.folder.clone()).await?;
+                start_gate(&link, gate.clone(), forwards, project.folder.clone(), None).await?;
             }
             let started = Instant::now();
             loop {
@@ -1134,14 +1562,28 @@ impl Call {
         reconcile(&self.shared, &self.running).await;
     }
 
+    /// A command as root in Linux, for integration tests only.
+    #[cfg(feature = "test-hooks")]
+    pub async fn as_root_for_tests(&self, command: &str) -> Result<String, String> {
+        self.control(command).await
+    }
+
+    /// Users whose home has a broken `.venv`: its interpreter link points
+    /// nowhere (spec features/app/repair.md §Oprava projektu, `repair/R3`).
+    pub async fn broken_venvs(&self) -> Result<Vec<String>, String> {
+        let listed = self
+            .control(
+                "for d in /home/*/; do p=\"${d}.venv/bin/python\"; \
+                 if [ -L \"$p\" ] && [ ! -e \"$p\" ]; then basename \"$d\"; fi; done; true",
+            )
+            .await?;
+        Ok(parse_users(&listed))
+    }
+
     /// Users of projects in Linux (`projects/R17`).
     pub async fn project_users(&self) -> Result<Vec<String>, String> {
         let listed = self.control("/usr/lib/boxmybot/project-users").await?;
-        Ok(listed
-            .lines()
-            .map(str::to_owned)
-            .filter(|l| !l.is_empty())
-            .collect())
+        Ok(parse_users(&listed))
     }
 
     /// Removes a user the app has no project for, with its home.
@@ -1164,6 +1606,15 @@ impl Call {
             .filter(|(_, slot)| slot.link.get().is_some_and(|l| !l.is_closed()))
             .map(|(folder, _)| folder.clone())
             .collect()
+    }
+
+    /// The data port the folder of the project is connected on now; `None`
+    /// when it goes over SSH or is not connected.
+    pub fn data_port(&self, folder: &Path) -> Option<u8> {
+        let projects = lock(&self.running.projects);
+        let slot = projects.get(folder)?;
+        let connected = lock(&slot.folder);
+        connected.as_ref()?._data_port.as_ref().map(|d| d.port)
     }
 
     /// Background commands still running: folder, command and how long.
@@ -1191,9 +1642,175 @@ impl Call {
         Ok(())
     }
 
+    /// Memory this run of Linux has, in MB.
+    pub fn memory_mb(&self) -> u32 {
+        self.running.memory_mb
+    }
+
     /// Identity of this run of Linux; a new start has another one.
     pub fn run_id(&self) -> usize {
         Arc::as_ptr(&self.running) as usize
+    }
+
+    /// Starts Chromium of the add-on `browser` in the network of the project
+    /// (spec features/browser/page.md §Spuštění a izolace, control.md):
+    /// without a profile under `bmb-browser`, with one under its own user.
+    /// `window`: the window of the user; otherwise its pipe of DevTools is
+    /// stdin and stdout of the result.
+    pub async fn spawn_browser(
+        &self,
+        project: &Project,
+        profile: Option<&crate::browser_profiles::BrowserProfile>,
+        window: bool,
+        switches: &[String],
+    ) -> Result<crate::vm_link::Spawned, String> {
+        // The project and its gate run: its network is the browser's.
+        let slot = self.slot(project).await?;
+        self.link(&slot, project).await?;
+        let (user, id) = match profile {
+            Some(p) => {
+                self.profile_user(p).await?;
+                (quoted(&p.linux_user), quoted(&p.profile_id))
+            }
+            None => ("-".to_owned(), "-".to_owned()),
+        };
+        let mode = if window { "window" } else { "pipe" };
+        let mut command = format!(
+            "/usr/lib/boxmybot/browser-run {} {user} {id} {mode}",
+            quoted(&slot.user)
+        );
+        for switch in switches {
+            command.push(' ');
+            command.push_str(&quoted(switch));
+        }
+        self.running
+            .control
+            .spawn(&command)
+            .await
+            .map_err(|e| self.broken(e))
+    }
+
+    /// The user and the directory of a profile (control.md §Profil
+    /// prohlížeče); again after a new system part with the same number.
+    pub async fn profile_user(
+        &self,
+        profile: &crate::browser_profiles::BrowserProfile,
+    ) -> Result<(), String> {
+        check_profile_id(&profile.profile_id)?;
+        self.control(&format!(
+            "/usr/lib/boxmybot/profile-user {} {} {}",
+            quoted(&profile.linux_user),
+            profile.linux_uid,
+            quoted(&profile.profile_id)
+        ))
+        .await
+        .map(|_| ())
+    }
+
+    /// The data of a profile as tar without caches (control.md §Záloha
+    /// profilu, bod 1).
+    pub async fn export_profile(
+        &self,
+        profile: &crate::browser_profiles::BrowserProfile,
+    ) -> Result<Vec<u8>, String> {
+        check_profile_id(&profile.profile_id)?;
+        let mut command = format!(
+            "/usr/lib/boxmybot/profile-export {}",
+            quoted(&profile.profile_id)
+        );
+        for excluded in crate::browser_profiles::EXCLUDED {
+            command.push(' ');
+            command.push_str(&quoted(excluded));
+        }
+        let output = self
+            .running
+            .control
+            .run(&command)
+            .await
+            .map_err(|e| self.broken(e))?;
+        if output.exit_code != Some(0) {
+            return Err(format!(
+                "the profile was not exported: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        Ok(output.stdout)
+    }
+
+    /// Unpacks a restored profile (control.md §Záloha profilu, Obnova).
+    pub async fn import_profile(
+        &self,
+        profile: &crate::browser_profiles::BrowserProfile,
+        tar: &[u8],
+    ) -> Result<(), String> {
+        self.profile_user(profile).await?;
+        self.running
+            .control
+            .write(
+                &format!(
+                    "/usr/lib/boxmybot/profile-import {} {}",
+                    quoted(&profile.linux_user),
+                    quoted(&profile.profile_id)
+                ),
+                tar,
+            )
+            .await
+            .map_err(|e| self.broken(e))
+    }
+
+    /// Deletes the data and the user of a profile.
+    pub async fn remove_profile(&self, linux_user: &str, profile_id: &str) -> Result<(), String> {
+        check_profile_id(profile_id)?;
+        self.control(&format!(
+            "/usr/lib/boxmybot/profile-remove {} {}",
+            quoted(linux_user),
+            quoted(profile_id)
+        ))
+        .await
+        .map(|_| ())
+    }
+
+    /// Moves a download of the browser into `~/tmp/downloads` of the
+    /// project, written as its user; returns the path and the size.
+    pub async fn fetch_download(
+        &self,
+        project: &Project,
+        browser_user: &str,
+        guid: &str,
+        name: &str,
+    ) -> Result<(String, u64), String> {
+        let slot = self.slot(project).await?;
+        let output = self
+            .running
+            .control
+            .run(&format!(
+                "/usr/lib/boxmybot/browser-fetch {} {} {} {}",
+                quoted(browser_user),
+                quoted(&slot.user),
+                quoted(guid),
+                quoted(name)
+            ))
+            .await
+            .map_err(|e| self.broken(e))?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if let Some(size) = stderr.trim().strip_prefix("no_space ") {
+            return Err(format!(
+                "browser/no_space: the download of {size} bytes does not fit into ~/tmp; delete files there and try again"
+            ));
+        }
+        if output.exit_code != Some(0) {
+            return Err(format!("the download was not moved: {}", stderr.trim()));
+        }
+        let line = String::from_utf8_lossy(&output.stdout);
+        let (path, size) = line
+            .trim()
+            .rsplit_once(' ')
+            .ok_or("browser-fetch said nothing")?;
+        let home = format!("/home/{}/", slot.user);
+        let path = path
+            .strip_prefix(&home)
+            .map_or(path.to_owned(), |p| format!("~/{p}"));
+        Ok((path, size.parse().unwrap_or(0)))
     }
 
     /// A connection to a server listening on `port` in the project.
@@ -1221,6 +1838,96 @@ impl Call {
     }
 
     /// Id of the project for the records.
+    /// Pairs the data port with the script `project-mount` (runtime.md
+    /// §Datový port složky projektu, bod 2). On success the script waits
+    /// for `go` to hand the port to `sshfs` of `user`.
+    async fn pair(&self, port: u8, ssh_port: u8, user: &str) -> Result<Paired, String> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let random = || crate::store::random_u64().map_err(|e| e.to_string());
+        let token =
+            || -> Result<String, String> { Ok(format!("{:016x}{:016x}", random()?, random()?)) };
+        let (first, second) = (token()?, token()?);
+        let command = format!(
+            "/usr/lib/boxmybot/project-mount {port} {ssh_port} {} {first} {second}",
+            quoted(user)
+        );
+        let spawned = self
+            .running
+            .control
+            .spawn(&command)
+            .await
+            .map_err(|e| self.broken(e))?;
+        let crate::vm_link::Spawned {
+            input,
+            stdout,
+            stderr,
+            status,
+            session,
+        } = spawned;
+        let stderr = Mutex::new(stderr);
+        // Locked only between awaits: the receiver is not shared otherwise.
+        let stdout = Mutex::new(stdout);
+        let said = |word: &'static str| {
+            let (stdout, stderr) = (&stdout, &stderr);
+            let status = status.clone();
+            async move {
+                let started = Instant::now();
+                let mut text = Vec::new();
+                loop {
+                    text.extend(lock(stdout).try_iter().flatten());
+                    if String::from_utf8_lossy(&text).lines().any(|l| l == word) {
+                        return Ok(());
+                    }
+                    if lock(&status).is_some() {
+                        let said: Vec<u8> = lock(stderr).try_iter().flatten().collect();
+                        let said = String::from_utf8_lossy(&said);
+                        return Err(format!(
+                            "project-mount ended before {word}: {}",
+                            said.trim()
+                        ));
+                    }
+                    if started.elapsed() > PAIRING_LIMIT {
+                        return Err(format!("project-mount did not say {word}"));
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            }
+        };
+        said("ready").await?;
+        let mut stream = self.running.machine.port(port)?;
+        stream
+            .write_all(format!("\n{first}\n").as_bytes())
+            .await
+            .map_err(|e| e.to_string())?;
+        let wanted = format!("\n{second}\n");
+        let found = tokio::time::timeout(PAIRING_LIMIT, async {
+            let mut seen: Vec<u8> = Vec::new();
+            let mut buffer = [0u8; 4096];
+            while seen.len() < PAIRING_SKIP + wanted.len() {
+                let n = stream.read(&mut buffer).await.map_err(|e| e.to_string())?;
+                if n == 0 {
+                    return Err("the data port closed".to_owned());
+                }
+                seen.extend_from_slice(&buffer[..n]);
+                if let Some(at) = find(&seen, wanted.as_bytes()) {
+                    if at + wanted.len() != seen.len() {
+                        return Err("data after the token on the data port".to_owned());
+                    }
+                    return Ok(());
+                }
+            }
+            Err("no token on the data port".to_owned())
+        })
+        .await
+        .map_err(|_| "no answer on the data port".to_owned())?;
+        found?;
+        said("paired").await?;
+        Ok(Paired {
+            input,
+            _session: session,
+        })
+    }
+
     fn project_id(&self, project: &Project) -> Option<String> {
         let gate = self.shared.config.gate.as_ref()?;
         gate.project_id(&project.folder)
@@ -1234,6 +1941,36 @@ impl Call {
     /// Runs a command to its end, `limit` or `cancelled`; then nothing of it
     /// keeps running.
     pub async fn run(
+        &self,
+        project: &Project,
+        command: &Command,
+        limit: Duration,
+        cancelled: impl Future<Output = ()>,
+    ) -> Result<Finished, String> {
+        let mut cancelled = std::pin::pin!(cancelled);
+        let done = self
+            .run_once(project, command, limit, cancelled.as_mut())
+            .await?;
+        if !folder_lost(&done) {
+            return Ok(done);
+        }
+        // The connection of ~/project ended (sshfs of the user stopped,
+        // U-97); nothing of the command ran. The project is connected anew.
+        logbook::warning(
+            Component::Files,
+            "project_folder_reconnected",
+            "sandbox/R18",
+        )
+        .log();
+        self.end_project(&project.folder).await?;
+        let done = self.run_once(project, command, limit, cancelled).await?;
+        if folder_lost(&done) {
+            return Err(FOLDER_LOST.to_owned());
+        }
+        Ok(done)
+    }
+
+    async fn run_once(
         &self,
         project: &Project,
         command: &Command,
@@ -1386,8 +2123,26 @@ impl Call {
 
     /// Starts a command that runs without the caller; returns its id.
     pub async fn start(&self, project: &Project, command: Command) -> Result<String, String> {
-        let slot = self.slot(project).await?;
-        self.link(&slot, project).await?;
+        let mut slot = self.slot(project).await?;
+        let mut link = self.link(&slot, project).await?;
+        let mounted = link.run("mountpoint -q ~/project").await;
+        if mounted.map_err(|e| self.broken(e))?.exit_code != Some(0) {
+            // As in [`Call::run`] (U-97).
+            logbook::warning(
+                Component::Files,
+                "project_folder_reconnected",
+                "sandbox/R18",
+            )
+            .log();
+            self.end_project(&project.folder).await?;
+            slot = self.slot(project).await?;
+            link = self.link(&slot, project).await?;
+            let again = link.run("mountpoint -q ~/project").await;
+            if again.map_err(|e| self.broken(e))?.exit_code != Some(0) {
+                return Err(FOLDER_LOST.to_owned());
+            }
+        }
+        let _ = link;
         self.sync_git(&slot, project).await?;
         let id = self.id();
         let background = Arc::new(Background {
@@ -1512,6 +2267,35 @@ fn forget_oldest(all: &mut HashMap<String, Arc<Background>>, folder: &Path) {
 }
 
 impl Running {
+    /// The namespace `system` with its gate, once per start of Linux: the
+    /// gate allows only the default list (spec linux.md §Systémové balíčky).
+    async fn system_gate(&self, gate: &Option<Arc<crate::gate::Gate>>) -> Result<(), String> {
+        self.system
+            .get_or_try_init(|| async {
+                self.control(&format!(
+                    "/usr/lib/boxmybot/system-net && (setsid /usr/lib/boxmybot/serve-port {SYSTEM_PORT} root >/dev/null 2>&1 </dev/null &)"
+                ))
+                .await?;
+                let (link, forwards) = self
+                    .machine
+                    .connect_forwarding(SYSTEM_PORT, &self.keys, "root", PROJECT_LIMIT)
+                    .await?;
+                if let Some(gate) = gate {
+                    start_gate(
+                        &link,
+                        gate.clone(),
+                        forwards,
+                        PathBuf::from(crate::gate::SYSTEM),
+                        Some("system"),
+                    )
+                    .await?;
+                }
+                Ok::<_, String>(link)
+            })
+            .await
+            .map(|_| ())
+    }
+
     /// Runs one of the scripts of the image as root.
     async fn control(&self, command: &str) -> Result<String, String> {
         let output = self.control.run(command).await.map_err(|e| {
@@ -1559,6 +2343,7 @@ async fn start_gate(
     gate: Arc<crate::gate::Gate>,
     mut forwards: crate::vm_link::Forwards,
     folder: PathBuf,
+    namespace: Option<&str>,
 ) -> Result<(), String> {
     use tokio::io::AsyncBufReadExt;
     link.forward_remote(crate::gate::TUNNEL_PORT).await?;
@@ -1567,7 +2352,11 @@ async fn start_gate(
             tokio::spawn(gate.clone().handle(folder.clone(), channel.into_stream()));
         }
     });
-    let stream = link.stream("exec /usr/lib/boxmybot/netgate 2>&1").await?;
+    let command = match namespace {
+        Some(namespace) => format!("exec /usr/lib/boxmybot/netgate {namespace} 2>&1"),
+        None => "exec /usr/lib/boxmybot/netgate 2>&1".to_owned(),
+    };
+    let stream = link.stream(&command).await?;
     let mut lines = tokio::io::BufReader::new(stream).lines();
     let ready = tokio::time::timeout(PROJECT_LIMIT, lines.next_line()).await;
     match ready {
@@ -1593,8 +2382,22 @@ async fn start_gate(
     Ok(())
 }
 
+/// Where `needle` starts in `haystack`.
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
 /// Whether a listing of `/proc/net/tcp` (or `tcp6`) has a listening socket
 /// on `port`, on any address.
+/// Ids of profiles are made by the core: hex only.
+pub fn check_profile_id(id: &str) -> Result<(), String> {
+    if !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(())
+    } else {
+        Err(format!("not an id of a profile: {id}"))
+    }
+}
+
 pub fn listens(listing: &str, port: u16) -> bool {
     const LISTEN: &str = "0A";
     listing.lines().any(|line| {
@@ -1661,9 +2464,54 @@ mod size_tests {
     }
 }
 
+/// Names one per line, empty lines left out.
+fn parse_users(listed: &str) -> Vec<String> {
+    listed
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
+
+    /// U-157: a start that ended before Linux answered is checked for a
+    /// damaged system part; other failures are not.
+    #[test]
+    fn only_a_start_ended_before_the_answer_checks_the_system_part() {
+        assert!(super::ended_before_answer("linux/boot_kernel_failed"));
+        assert!(super::ended_before_answer(
+            "linux/control_connection_failed"
+        ));
+        assert!(!super::ended_before_answer("linux/emulator_start_failed"));
+        assert!(!super::ended_before_answer("linux/system_disk_failed"));
+    }
+
+    #[test]
+    fn listed_users_leave_out_empty_lines() {
+        assert_eq!(parse_users("a\n\n b \n"), ["a", "b"]);
+        assert!(parse_users("").is_empty());
+    }
     use super::*;
+
+    #[test]
+    fn a_failed_package_gives_a_code_and_a_short_output() {
+        let mut output = String::from("Linux refused `system-apt install jq`:\n");
+        for i in 0..40 {
+            output.push_str(&format!("Ign:{i} https://deb.debian.org trixie\n"));
+        }
+        output.push_str("BOXMYBOT-APT no_internet\n");
+        let got = package_failure(&output);
+        assert!(
+            got.starts_with("package_install_failed (no_internet): The computer is not connected")
+        );
+        assert!(!got.contains("BOXMYBOT-APT"));
+        assert!(!got.contains("Ign:34 "));
+        assert!(got.contains("Ign:39 "));
+        assert_eq!(got.lines().count(), 6);
+    }
 
     #[test]
     fn listening_sockets_are_found() {

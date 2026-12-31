@@ -44,6 +44,9 @@ chat ask for the project with request_project (list_projects shows the names); t
 it in the BoxMyBot window and you get a token. Remember the token for each project separately \
 and pass it as `token` in every call. On project_access_required ask with request_project again.
 The answer user_stopped means the user stopped all work: do not retry, wait for the user.
+Before close_project (e.g. when the user says we are done for today) save the work in progress; \
+it saves and pushes nothing. The answer project_closing means the project is being closed: \
+wait for the user.
 Paths are relative to the project folder; `~/project/...` means the same. Files under \
 `~/tmp/...` can be read too. Nothing else can be reached by the file tools.
 run_command runs bash in an isolated Linux, in ~/project, as a user of this project. Only \
@@ -51,17 +54,23 @@ run_command runs bash in an isolated Linux, in ~/project, as a user of this proj
 for temporary files (in memory, at most 1 GB, gone when Linux turns off). An answer with \
 home_recreated: true means the home was made again empty: set your environment (~/venv, \
 packages) up again. Linux has Python, uv, git, ripgrep, jq and xmlstarlet. Linux reaches \
-only allowed addresses: by default PyPI and Alpine packages over https. A blocked connection \
+only allowed addresses: by default PyPI and Debian packages over https. A blocked connection \
 ends at once and run_command lists it in blocked_connections; ask the user with \
 request_domain (domain, protocol, port, reason) and retry after it is allowed. Never try to \
 get around the blocking.
 Put a Python environment in ~/venv (uv venv ~/venv), not in the project; its programs come \
 first in PATH.
-Writing many small files to ~/project is slow (tens of ms per file): keep packages and build \
-results in the home.
+Downloaded dependencies (node_modules, Python environments), databases, caches and intermediate \
+results belong in the home on the Linux disk; put only source files and finished results in \
+~/project.
 Servers and other long commands: start_background_command. To show a server to the user, \
 publish it with publish_server and give them the address; it works also for a server that \
 listens only on 127.0.0.1. Never open the user's browser yourself.
+The browser of the project (browser_open and other browser_* tools) uses the browser profile the \
+user attached to the project and its mode: in view only you cannot click or type, and even \
+opening a page may change something on a service. Downloads go to ~/tmp/downloads/. \
+browser/in_use_by_user means the user is using the browser right now; browser/busy: try again \
+in a while.
 The answer linux_starting is not an error: call the same tool again right away and keep \
 retrying for at least 2 minutes.
 Some files are read-only for you, because programs on the computer run commands by them: .claude, \
@@ -72,11 +81,14 @@ git as usual.
 git clone and submodules do not work in ~/project. Clone other repositories into the home \
 (e.g. ~/src) and use them from there, or copy the files you need into the project without \
 their .git; they are not backed up and after a reset of the environment you clone them again.
-A project made from a template has a starting prompt: read it with get_template_prompt before \
-working; list_templates lists templates the user added.
 Secrets of the project are environment variables of commands (names in get_environment); \
 their values are *** in output. Never print them or write them to files.
 Links that lead out of the project are refused and new links cannot be created.
+A project made from a template gets new versions of it only after the user confirms them \
+(check_template_update). Then migrate it version by version: get_template_update lists the \
+files; replace unchanged_by_user files with the new content, merge changed_by_user files so \
+that the user's changes are not lost and ask the user when unsure; then \
+complete_template_version.
 When you create, delete or rename a file with the file tools, restart programs in Linux that \
 watch files and did not notice it; Vite notices it, and a changed content is always noticed.
 Long answers are shortened; `truncated: true` comes with the way to get the rest.";
@@ -132,13 +144,19 @@ struct Shared {
     secrets: Option<ProjectSecrets>,
     /// Data of templates; `None`: the data of the app (tests set it).
     templates_dir: Option<PathBuf>,
+    /// Gets lists and zips of templates from links (`templates/R10`).
+    template_fetch: Arc<dyn crate::template_source::Fetch>,
     /// Requests of agents by project, for the window (`ui/R13`).
     activity: crate::activity::Activity,
+    /// Add-ons (`addons/R2`); set by the core, tests may leave it out.
+    addons: std::sync::OnceLock<crate::addon_service::AddonService>,
 }
 
 /// A call that needs Linux waits this long for its start, then answers
 /// linux_starting (spec features/mcp/interface.md).
 const START_WAIT: Duration = Duration::from_secs(30);
+/// How often a running call checks that its token is still valid.
+const REVOKED_POLL: Duration = Duration::from_millis(300);
 const START_POLL: Duration = Duration::from_millis(250);
 
 /// An agent without `initialize` names itself in every request; it is not
@@ -299,9 +317,31 @@ fn shares(stdout: usize, stderr: usize) -> (usize, usize) {
     }
 }
 
+/// The reason of a failed start of Linux as the agent gets it: the step
+/// that failed, never the output of the emulator with paths of the user;
+/// that one stays in the records (U-158).
+fn start_failure(reason: &str) -> String {
+    const HINT: &str = "the user sees the problem in the BoxMyBot window and can repair it there (Check that everything works); ask the user, then call the tool again";
+    let step = reason
+        .split_once("BOXMYBOT-FAIL ")
+        .map(|(_, step)| step.lines().next().unwrap_or_default().trim());
+    match step {
+        Some(step) if !step.is_empty() && !step.contains(['/', '\\']) => {
+            format!("the start of Linux failed at the step \"{step}\"; {HINT}")
+        }
+        _ if reason.starts_with("Linux ended while starting") || reason.contains("qemu") => {
+            format!("the emulator ended while Linux was starting; {HINT}")
+        }
+        _ => format!(
+            "{}; {HINT}",
+            reason.lines().next().unwrap_or_default().trim()
+        ),
+    }
+}
+
 fn not_ready(why: NotReady) -> Answer {
     match why {
-        NotReady::Failed(reason) => refused(format!("Linux cannot run: {reason}")),
+        NotReady::Failed(reason) => refused(format!("Linux cannot run: {}", start_failure(&reason))),
         NotReady::Starting => Ok(text(
             json!({
                 "status": "linux_starting",
@@ -350,7 +390,7 @@ pub struct RequestProject {
     /// true to create a new project; it fails when the name exists.
     #[serde(default)]
     create: bool,
-    /// Template id for a new project (list_templates).
+    /// Template for a new project: its template_id or name (list_templates).
     template: Option<String>,
     /// Why you need the project, for the user; at most 500 characters.
     #[serde(default)]
@@ -387,7 +427,7 @@ pub struct ListBlockedConnections {
 pub struct InstallPackage {
     /// Token of the project from request_project.
     token: String,
-    /// Name of an Alpine package, such as ffmpeg.
+    /// Name of a Debian package, such as ffmpeg.
     name: String,
 }
 
@@ -395,6 +435,36 @@ pub struct InstallPackage {
 #[schemars(crate = "rmcp::schemars")]
 #[serde(deny_unknown_fields)]
 pub struct GetEnvironment {
+    /// Token of the project from request_project.
+    token: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct ReadTemplateFile {
+    /// Token of the project from request_project.
+    token: String,
+    /// Version of the template: the applied one or a pending one.
+    version: String,
+    /// Path of the file in the template.
+    path: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct CompleteTemplateVersion {
+    /// Token of the project from request_project.
+    token: String,
+    /// The version on turn, migrated.
+    version: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct CloseProject {
     /// Token of the project from request_project.
     token: String,
 }
@@ -425,16 +495,6 @@ fn blocked_json(
 
 const BLOCKED_HINT: &str = "ask the user for a connection with request_domain(project, domain, protocol, port, reason); \
     connections to the local network and to this computer cannot be requested";
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[schemars(crate = "rmcp::schemars")]
-#[serde(deny_unknown_fields)]
-pub struct GetTemplatePrompt {
-    /// Token of a project made from a template.
-    token: Option<String>,
-    /// Or the id of an added template (list_templates).
-    template: Option<String>,
-}
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
@@ -483,9 +543,6 @@ pub struct RemoteSync {
     /// Folder relative to the server's remote_dir.
     #[serde(default)]
     remote_dir: String,
-    /// Also delete files the app uploaded before that are gone locally.
-    #[serde(default)]
-    delete: bool,
     /// Only say what would happen.
     #[serde(default)]
     dry_run: bool,
@@ -523,7 +580,7 @@ pub struct ProposeRemoteServer {
     auth: crate::remote::Auth,
     /// Absolute folder on the server; files outside it are out of reach.
     remote_dir: String,
-    /// read, read_write (default) or read_write_delete.
+    /// read, or read_write (default: upload, overwrite and delete).
     #[serde(default)]
     permission: crate::remote::Access,
 }
@@ -611,6 +668,76 @@ pub struct PublishServer {
     token: String,
     /// Port the server listens on in Linux, on 127.0.0.1 or any address.
     port: u16,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct BrowserOpen {
+    /// Token of the project from request_project.
+    token: String,
+    /// http or https address; localhost:<port> is a server of the project.
+    url: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct BrowserToken {
+    /// Token of the project from request_project.
+    token: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct BrowserScreenshot {
+    /// Token of the project from request_project.
+    token: String,
+    /// The whole length of the page (at most 16000 px), not just the visible part.
+    full_page: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct BrowserRef {
+    /// Token of the project from request_project.
+    token: String,
+    /// A ref like e12 from the last browser_snapshot.
+    #[serde(rename = "ref")]
+    #[schemars(rename = "ref")]
+    reference: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct BrowserFill {
+    /// Token of the project from request_project.
+    token: String,
+    /// A ref like e12 from the last browser_snapshot.
+    #[serde(rename = "ref")]
+    #[schemars(rename = "ref")]
+    reference: String,
+    /// The text to type; the field is cleared first.
+    value: String,
+    /// Press Enter afterwards.
+    submit: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct BrowserSelect {
+    /// Token of the project from request_project.
+    token: String,
+    /// A ref like e12 from the last browser_snapshot.
+    #[serde(rename = "ref")]
+    #[schemars(rename = "ref")]
+    reference: String,
+    /// The value or the visible text of the item.
+    option: String,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -789,7 +916,9 @@ impl Tools {
                 start_wait: START_WAIT,
                 secrets: ProjectSecrets::open(),
                 templates_dir: None,
+                template_fetch: Arc::new(crate::template_source::Https::default()),
                 activity: Default::default(),
+                addons: std::sync::OnceLock::new(),
             }),
             connection: Default::default(),
         }
@@ -826,6 +955,11 @@ impl Tools {
     /// Requests for domains waiting for the user, for the window.
     pub fn domain_requests(&self) -> Arc<DomainRequests> {
         self.shared.requests.clone()
+    }
+
+    /// The add-ons of the core; set once.
+    pub fn set_addons(&self, addons: crate::addon_service::AddonService) {
+        let _ = self.shared.addons.set(addons);
     }
 
     /// Writes the agent down for the window.
@@ -930,17 +1064,44 @@ impl Tools {
         found.map_err(|e| e.to_string())?
     }
 
+    /// Ends once `token` has no valid permission any more (Odebrat in the
+    /// window or the end of its validity); within 1 s (`mcp/R22`).
+    fn token_revoked(&self, token: String) -> impl Future<Output = ()> + use<> {
+        let state = self.shared.state.clone();
+        async move {
+            loop {
+                tokio::time::sleep(REVOKED_POLL).await;
+                let (state, token) = (state.clone(), token.clone());
+                let valid = tokio::task::spawn_blocking(move || {
+                    // A state that cannot be read does not take access away.
+                    store::State::load(&state)
+                        .map_or(true, |s| s.token_valid(&token, crate::agents::now()))
+                })
+                .await
+                .unwrap_or(true);
+                if !valid {
+                    return;
+                }
+            }
+        }
+    }
+
     /// Runs `work` in Linux, or says that it is only starting.
     async fn in_linux<F: Future<Output = Result<CallToolResult, String>>>(
         &self,
         project: String,
         work: impl FnOnce(Call, Project) -> F,
     ) -> Answer {
+        let revoked = self.token_revoked(project.clone());
         // A wrong name is reported even while Linux starts.
         let project = match self.linux_project(project).await {
             Ok(project) => project,
             Err(reason) => return refused(reason),
         };
+        // Nothing new starts while the project closes (`projects/R19`).
+        if crate::closing::is_closing(&project.folder) {
+            return refused(crate::closing::PROJECT_CLOSING);
+        }
         let deadline = Instant::now() + self.shared.start_wait;
         let call = loop {
             match self.shared.linux.ready() {
@@ -952,10 +1113,19 @@ impl Tools {
             }
         };
         let folder = project.folder.clone();
+        let user = project.user.clone();
         let linux_work = self.shared.linux.work();
         let attributed = linux_work.attribute(&folder, logbook::request_id());
-        let result = work(call, project).await;
+        // A call whose token is taken away ends with project_access_required,
+        // also when another agent keeps a permission for the project
+        // (spec features/mcp/project-access.md §Odebrání a vypršení, U-154).
+        let result = tokio::select! {
+            result = work(call, project) => result,
+            () = revoked => Err(project_access::ACCESS_REQUIRED.to_owned()),
+        };
         drop(attributed);
+        // The size of the home is out of date now (`sandbox/R13`).
+        self.shared.linux.note_home_use(&user);
         let made = self
             .shared
             .linux
@@ -1092,6 +1262,7 @@ impl Tools {
         let succeeded: Arc<Mutex<Option<PathBuf>>> = Arc::default();
         let tell = succeeded.clone();
         let shared = self.shared.clone();
+        let revoked = self.token_revoked(input.token.clone());
         let answer = self.in_linux(input.token, async move |call, project| {
             let command = Command {
                 text: input.command,
@@ -1106,6 +1277,7 @@ impl Tools {
                 tokio::select! {
                     () = cancelled => {}
                     () = job.stopped() => {}
+                    () = revoked => {}
                 }
             };
             let done = call.run(&project, &command, limit, ended).await;
@@ -1131,6 +1303,7 @@ impl Tools {
                 Err(_) => record.result(Err("command/not_run")).log(),
             }
             let done = done?;
+            crate::project_health::command_ended(&project.folder, done.exit_code);
             if job.is_stopped() {
                 return Err(project_access::USER_STOPPED.to_owned());
             }
@@ -1440,7 +1613,63 @@ struct Page {
 }
 
 impl Tools {
-    async fn page(&self, token: String, page: Page) -> Answer {
+    /// The add-on `id` the call needs: installed, being prepared or refused
+    /// (spec features/app/addons.md §Žádost agenta).
+    async fn need_addon(&self, id: &str, token: &str, client: &str) -> Option<Answer> {
+        let service = self.shared.addons.get()?.clone();
+        let project = match self.linux_project(token.to_owned()).await {
+            Ok(project) => project,
+            Err(reason) => return Some(refused(reason)),
+        };
+        let name = project
+            .folder
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let (state, folder) = (self.shared.state.clone(), project.folder.clone());
+        let project_id = tokio::task::spawn_blocking(move || {
+            State::load(&state)
+                .ok()
+                .and_then(|s| s.project(&folder).map(|p| p.project_id.clone()))
+        })
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| name.clone());
+        match service.need(id, &project_id, client, &name).await {
+            crate::addon_service::Need::Ready => None,
+            crate::addon_service::Need::Preparing(text) => {
+                Some(Ok(CallToolResult::success(vec![ContentBlock::text(
+                    json!({"status": "addon_preparing", "message": text}).to_string(),
+                )])))
+            }
+            crate::addon_service::Need::Refused(text) => Some(refused(text)),
+        }
+    }
+
+    async fn page(&self, token: String, page: Page, client: String) -> Answer {
+        let answer = self.page_now(token.clone(), page, client.clone()).await;
+        self.unless_installing(answer, &token, &client).await
+    }
+
+    /// A browser call that failed while the add-on Prohlížeč is being
+    /// installed gets `addon_preparing` (spec features/app/addons.md §Pád
+    /// prohlížeče během instalace, U-156).
+    async fn unless_installing(&self, answer: Answer, token: &str, client: &str) -> Answer {
+        let failed = matches!(&answer, Ok(result) if result.is_error == Some(true));
+        if failed
+            && crate::addon_service::installing("browser")
+            && let Some(preparing) = self.need_addon("browser", token, client).await
+        {
+            return preparing;
+        }
+        answer
+    }
+
+    async fn page_now(&self, token: String, page: Page, client: String) -> Answer {
+        if let Some(answer) = self.need_addon("browser", &token, &client).await {
+            return answer;
+        }
         let path = page.path.clone().unwrap_or_else(|| "/".to_owned());
         if !path.starts_with('/') || path.contains(char::is_whitespace) {
             return refused("path must start with / and have no spaces");
@@ -1455,13 +1684,7 @@ impl Tools {
             let gate = shared.linux.gate();
             let started = Instant::now();
             let (report, picture) = crate::browser::visit_project(
-                &shared.linux,
-                &project,
-                gate.clone(),
-                page.port,
-                &path,
-                viewport,
-                page.shot,
+                &call, &project, page.port, &path, viewport, page.shot,
             )
             .await?;
             let blocked: Vec<_> = gate
@@ -1511,6 +1734,176 @@ impl Tools {
     }
 }
 
+/// What a tool of the browser does in the session of the agent.
+enum BrowserAction {
+    Open(String),
+    Snapshot,
+    Screenshot(bool),
+    Status,
+    Back,
+    Click(String),
+    Fill(String, String, bool),
+    Select(String, String),
+    Download(String),
+}
+
+impl BrowserAction {
+    /// Needs full control (`browser/R11`).
+    fn controls(&self) -> bool {
+        matches!(
+            self,
+            BrowserAction::Click(_)
+                | BrowserAction::Fill(..)
+                | BrowserAction::Select(..)
+                | BrowserAction::Download(_)
+        )
+    }
+}
+
+/// The refusal in the mode „pouze prohlížení“ (`browser/R11`).
+pub fn view_only_error(profile: &str) -> String {
+    format!(
+        "browser/view_only: the browser profile {profile} lets the agent only view pages, so nothing was clicked or typed; the user can turn on full control in the BoxMyBot settings at the profile"
+    )
+}
+
+/// Only http and https (spec control.md §Ovládání agentem).
+pub fn check_browser_url(url: &str) -> Result<(), String> {
+    let lower = url.trim().to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        Ok(())
+    } else {
+        Err("browser/bad_url: only http:// and https:// addresses open; localhost:<port> is a server of the project".into())
+    }
+}
+
+fn report_json(report: &crate::browser::Report) -> serde_json::Value {
+    serde_json::to_value(report).unwrap_or_default()
+}
+
+impl Tools {
+    async fn browser(&self, token: String, action: BrowserAction, client: String) -> Answer {
+        let answer = self
+            .browser_now(token.clone(), action, client.clone())
+            .await;
+        self.unless_installing(answer, &token, &client).await
+    }
+
+    async fn browser_now(&self, token: String, action: BrowserAction, client: String) -> Answer {
+        if let Some(answer) = self.need_addon("browser", &token, &client).await {
+            return answer;
+        }
+        if let BrowserAction::Open(url) = &action
+            && let Err(e) = check_browser_url(url)
+        {
+            return refused(e);
+        }
+        let shared = self.shared.clone();
+        self.in_linux(token, async move |call, project| {
+            let session = crate::browser_session::agent(&call, &project).await?;
+            // The mode of the profile the browser runs with, read at every
+            // call: a change holds from the next one; without a profile the
+            // agent has full control (`browser/R11`, U-104).
+            let profile = crate::browser_session::current_mode(session.profile.as_ref());
+            if action.controls()
+                && let Some(p) = profile.as_ref()
+                && p.agent_mode == crate::browser_profiles::AgentMode::ViewOnly
+            {
+                return Err(view_only_error(&p.name));
+            }
+            let browser_user = crate::browser_session::browser_user(session.profile.as_ref());
+            let gate = shared.linux.gate();
+            let started = Instant::now();
+            let live = session.live.clone();
+            let downloads = format!("/run/browser/downloads-{browser_user}");
+            let done = tokio::task::spawn_blocking(move || {
+                let mut live = live.lock().unwrap_or_else(|e| e.into_inner());
+                match action {
+                    // A browser that ended right after the navigation (e.g.
+                    // `net::ERR_ABORTED` before it ran out of memory, U-112)
+                    // is an error, not a page without text.
+                    BrowserAction::Open(url) => live.open(&url).and_then(|r| {
+                        let (_, text) = live.snapshot()?;
+                        Ok(Done::Page(r, Some(text)))
+                    }),
+                    BrowserAction::Snapshot => live.snapshot().map(|(r, t)| Done::Page(r, Some(t))),
+                    BrowserAction::Screenshot(full) => live.screenshot(full).map(Done::Shot),
+                    BrowserAction::Status => live.status().map(|r| Done::Page(r, None)),
+                    BrowserAction::Back => live.back().map(|r| Done::Page(r, None)),
+                    BrowserAction::Click(r) => live.click(&r).map(|r| Done::Page(r, None)),
+                    BrowserAction::Fill(r, v, submit) => {
+                        live.fill(&r, &v, submit).map(|r| Done::Page(r, None))
+                    }
+                    BrowserAction::Select(r, o) => live.select(&r, &o).map(|r| Done::Page(r, None)),
+                    BrowserAction::Download(r) => live.download(&r, &downloads).map(Done::Download),
+                }
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            let mut answer = match done {
+                Done::Page(report, text) => {
+                    let mut a = report_json(&report);
+                    if let Some(text) = text {
+                        let short = crate::output::shorten(&text, OUTPUT_LIMIT);
+                        a["page"] = short.text.into();
+                        if short.truncated {
+                            a["page_truncated"] = true.into();
+                            a["page_total_chars"] = short.total_chars.into();
+                        }
+                    }
+                    a
+                }
+                Done::Shot(picture) => {
+                    let id =
+                        store::random_u64().map_or_else(|_| "0".into(), |n| format!("{n:08x}"));
+                    let path = call
+                        .save_home(
+                            &project,
+                            "tmp/screenshots",
+                            &format!("{id}.png"),
+                            &picture.png,
+                        )
+                        .await?;
+                    let mut a = json!({
+                        "path": path,
+                        "width": picture.width,
+                        "height": picture.height,
+                        "how_to_see": "read_file with this path returns the image",
+                    });
+                    if picture.cut {
+                        a["cut_at_px"] = crate::browser::FULL_LIMIT.into();
+                    }
+                    a
+                }
+                Done::Download(file) => {
+                    let (path, size) = call
+                        .fetch_download(&project, &browser_user, &file.guid, &file.name)
+                        .await?;
+                    json!({"path": path, "size": size})
+                }
+            };
+            let blocked: Vec<_> = gate
+                .map(|g| g.blocked_since(&project.folder, started))
+                .unwrap_or_default()
+                .iter()
+                .map(|b| blocked_json(&b.domain, b.port, b.protocol, b.reason))
+                .collect();
+            if !blocked.is_empty() {
+                answer["blocked_connections"] = blocked.into();
+                answer["blocked_hint"] = BLOCKED_HINT.into();
+            }
+            Ok(text(answer.to_string()))
+        })
+        .await
+    }
+}
+
+enum Done {
+    Page(crate::browser::Report, Option<String>),
+    Shot(crate::browser::Shot),
+    Download(crate::browser::Downloaded),
+}
+
 /// A command killed for lack of memory (`sandbox/R12`).
 const OUT_OF_MEMORY: &str = "Linux ran out of memory and ended the command; tell the user they can give Linux more memory in the BoxMyBot settings (memory for Linux), or use less memory (smaller steps, fewer parallel jobs)";
 
@@ -1539,6 +1932,52 @@ impl Shared {
         })
     }
 
+    /// What the checks and migrations of templates work with.
+    fn template_ctx(&self) -> Result<crate::template_updates::Ctx, String> {
+        Ok(crate::template_updates::Ctx {
+            templates_dir: self.templates()?.dir,
+            state: self.state.clone(),
+            vault: self.secrets.as_ref().map(|s| s.vault().clone()),
+            fetch: self.template_fetch.clone(),
+        })
+    }
+
+    /// The template of the project for `get_environment` (`templates/R13`).
+    fn template_of(&self, folder: &Path) -> serde_json::Value {
+        let Ok(ctx) = self.template_ctx() else {
+            return serde_json::Value::Null;
+        };
+        let link = State::load(&self.state)
+            .ok()
+            .and_then(|s| s.project(folder).and_then(|p| p.template.clone()));
+        let Some(link) = link else {
+            return serde_json::Value::Null;
+        };
+        let status = crate::template_updates::TemplateUpdates::global().status(&ctx, folder);
+        json!({
+            "template_id": link.template_id,
+            "name": ctx.templates().get(&link.template_id).map(|t| t.name),
+            "applied_version": link.applied_version,
+            "status": status.id(),
+        })
+    }
+
+    /// The check runs in the background after a grant (`templates/R11`).
+    fn check_template_later(&self, folder: &Path) {
+        let has = State::load(&self.state)
+            .ok()
+            .is_some_and(|s| s.project(folder).is_some_and(|p| p.template.is_some()));
+        let Ok(ctx) = self.template_ctx() else {
+            return;
+        };
+        if has {
+            let folder = folder.to_owned();
+            std::thread::spawn(move || {
+                crate::template_updates::TemplateUpdates::global().check(&ctx, &folder);
+            });
+        }
+    }
+
     fn remote(&self) -> crate::remote_service::Remote {
         crate::remote_service::Remote {
             projects: self.projects.clone(),
@@ -1565,6 +2004,7 @@ impl Shared {
             _ => Vec::new(),
         };
         Ok(json!({
+            "template": self.template_of(folder),
             "allowed_domains": {
                 "default": crate::domains::DEFAULT_DOMAINS,
                 "exceptions": exceptions,
@@ -1575,12 +2015,6 @@ impl Shared {
             "home_recreated": project.is_some_and(|p| p.home_recreated),
             "installed_packages": state.installed_packages,
             "tools": crate::linux::tools(self.linux.image()),
-            "template": project.and_then(|p| p.template.as_ref()).map(|t| json!({
-                "id": t.template_id,
-                "version": t.template_version,
-                "settings_pending": t.settings_pending.is_some(),
-                "hint": "read get_template_prompt before working",
-            })),
             "backup": match project.and_then(|p| p.backup.as_ref()) {
                 Some(b) => json!({
                     "enabled": b.enabled && state.github_account.is_some(),
@@ -1627,12 +2061,7 @@ impl Shared {
             .map(|name| {
                 let folder = root.join(name);
                 let access = state.is_granted_to(&folder, client);
-                let mut entry = json!({ "name": name, "access": access });
-                if let Some(t) = state.project(&folder).and_then(|p| p.template.as_ref()) {
-                    entry["template"] = t.template_id.clone().into();
-                    entry["hint"] = "made from a template: read get_template_prompt first".into();
-                }
-                entry
+                json!({ "name": name, "access": access })
             })
             .collect();
         Ok(text(json!({ "projects": list }).to_string()))
@@ -1705,6 +2134,9 @@ impl Shared {
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
+        if let project_requests::Answer::Granted(_) = &answer {
+            self.check_template_later(&folder);
+        }
         Ok(text(match answer {
             project_requests::Answer::Granted(token) => json!({
                 "status": "granted",
@@ -1743,7 +2175,7 @@ impl Shared {
             Ok((folder, user, client))
         })?;
         if let (Some(folder), Some(client)) = (&folder, &client) {
-            self.activity.record(folder, client, now);
+            self.activity.record(folder, client, token, now);
         }
         if self.stopped()? {
             return Err(project_access::USER_STOPPED.to_owned());
@@ -1856,7 +2288,7 @@ impl Tools {
     }
 
     #[tool(
-        description = "Installs a system package of Alpine Linux, such as ffmpeg, from the official repository. It is shared by all projects and installed again after an update of Linux. Python packages go to ~/venv with uv instead.",
+        description = "Installs a system package of Debian, such as ffmpeg, from the official Debian repository. It is shared by all projects and stays installed after Linux restarts; after an update of BoxMyBot with a new Linux it is gone and has to be asked for again. Python packages go to ~/venv with uv instead.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -1870,7 +2302,13 @@ impl Tools {
         }
         let state = self.shared.state.clone();
         self.in_linux(input.token, async move |call, _| {
+            let record = crate::repair::begin(
+                &state,
+                crate::repair::OperationKind::InstallPackage,
+                &input.name,
+            )?;
             call.install_package(&input.name).await?;
+            record.end();
             let name = input.name.clone();
             tokio::task::spawn_blocking(move || {
                 store::change_state(&state, |s| {
@@ -1963,6 +2401,34 @@ impl Tools {
     }
 
     #[tool(
+        description = "Closes the project, e.g. when the user says we are done for today: ends its commands (background ones too), the browser and published servers and the connection with Linux, and returns what ended and the unsaved or unpushed changes. Never saves or pushes anything: save the work you want to keep before calling it. Access stays; the next call with the same token uses the project again.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn close_project(&self, Parameters(input): Parameters<CloseProject>) -> Answer {
+        let shared = self.shared.clone();
+        let token = input.token;
+        let found = {
+            let shared = shared.clone();
+            tokio::task::spawn_blocking(move || shared.project(&token).map(|(f, _, _)| f)).await
+        };
+        let folder = match found {
+            Ok(Ok(folder)) => folder,
+            Ok(Err(reason)) => return refused(reason),
+            Err(e) => return Err(ErrorData::internal_error(e.to_string(), None)),
+        };
+        match crate::closing::close(&shared.linux, &shared.published, &shared.state, &folder).await
+        {
+            Ok(closed) => Ok(text(closed.answer().to_string())),
+            Err(reason) => refused(reason),
+        }
+    }
+
+    #[tool(
         description = "Lists connections from Linux of the project that were blocked in the last 24 hours, with the domain (or address), port, recognized protocol and the reason. Blocking never asks the user; to allow one, call request_domain.",
         annotations(
             read_only_hint = true,
@@ -2006,7 +2472,7 @@ impl Tools {
     }
 
     #[tool(
-        description = "Lists templates of projects the user added: id, name, description, version. A new project from one: request_project with create: true and template.",
+        description = "Lists templates of projects the user added: template_id, name, the last version, source (file or url; never the link), size in bytes and when added (Unix seconds). A new project from one: request_project with create: true and template. Only the user adds templates and their versions, in the BoxMyBot window.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -2021,7 +2487,7 @@ impl Tools {
                 .templates()?
                 .list()?
                 .into_iter()
-                .map(|t| json!({"id": t.id, "name": t.name, "description": t.description, "version": t.version.to_string()}))
+                .map(|t| json!({"template_id": t.template_id, "name": t.name, "version": t.version, "source": t.source.id(), "size": t.size, "added_at": t.added_at}))
                 .collect();
             Ok(text(json!({"templates": list}).to_string()))
         })
@@ -2029,7 +2495,29 @@ impl Tools {
     }
 
     #[tool(
-        description = "Returns the starting prompt of a template and its notes for the agent: by the token of a project made from it, or by the template id. Read it before working in such a project. It gives no permissions.",
+        description = "Checks whether the template of the project has a newer version; from a link it asks the source. Returns status: up_to_date, awaiting_user (a new version waits for the user's confirmation in the window; you get its content only after that), migration_pending (call get_template_update), invalid_link, unavailable, no_template or template_removed.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = true
+        )
+    )]
+    async fn check_template_update(&self, Parameters(input): Parameters<GetEnvironment>) -> Answer {
+        let shared = self.shared.clone();
+        blocking(move || {
+            let (folder, _, _) = shared.project(&input.token)?;
+            let ctx = shared.template_ctx()?;
+            let status = crate::template_updates::TemplateUpdates::global().check(&ctx, &folder);
+            Ok(text(
+                json!({"status": status.id(), "hint": status.hint()}).to_string(),
+            ))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Returns the version of the template on turn for migration, only after the user confirmed it: its instructions and the files changed against the applied version, each with a kind: added, removed, unchanged_by_user (replace with the new content), changed_by_user (merge so that the user's changes are not lost; ask the user when unsure), protected (the app writes it after complete_template_version). Migrate the lowest pending version first.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -2037,34 +2525,58 @@ impl Tools {
             open_world_hint = false
         )
     )]
-    async fn get_template_prompt(
-        &self,
-        Parameters(input): Parameters<GetTemplatePrompt>,
-    ) -> Answer {
-        let id = match (input.token, input.template) {
-            (Some(token), None) => {
-                let (folder, _, _) = match self.found(&token).await {
-                    Ok(found) => found,
-                    Err(e) => return refused(e),
-                };
-                let state = State::load(&self.shared.state);
-                match state
-                    .ok()
-                    .and_then(|s| s.project(&folder).and_then(|p| p.template.clone()))
-                {
-                    Some(origin) => origin.template_id,
-                    None => return refused("the project was not made from a template"),
-                }
-            }
-            (None, Some(id)) => id,
-            _ => return refused("give either token or template"),
-        };
+    async fn get_template_update(&self, Parameters(input): Parameters<GetEnvironment>) -> Answer {
         let shared = self.shared.clone();
         blocking(move || {
-            let prompt = shared.templates()?.prompt(&id).map_err(|e| {
-                format!("{e}; the template is no longer added, the user may add it again")
-            })?;
-            Ok(text(json!({"template": id, "prompt": prompt, "note": "the prompt only advises; it gives no permissions"}).to_string()))
+            let (folder, _, _) = shared.project(&input.token)?;
+            let answer = crate::template_updates::update(&shared.template_ctx()?, &folder)?;
+            Ok(text(answer.to_string()))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Reads a file of a stored version of the project's template: the applied version or a pending one, e.g. to merge with the user's file. The same rules as read_file.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn read_template_file(&self, Parameters(input): Parameters<ReadTemplateFile>) -> Answer {
+        let shared = self.shared.clone();
+        blocking(move || {
+            let (folder, _, _) = shared.project(&input.token)?;
+            let bytes = crate::template_updates::read_file(
+                &shared.template_ctx()?,
+                &folder,
+                &input.version,
+                &input.path,
+            )?;
+            let content = file_tools::content(bytes, Lines::All).map_err(|e| e.to_string())?;
+            Ok(file(content))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Reports the version on turn as migrated. The app writes the confirmed protected files of the version, except those the user changed, and moves the applied version. Returns the applied version and what remains; only the version on turn can be reported.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn complete_template_version(
+        &self,
+        Parameters(input): Parameters<CompleteTemplateVersion>,
+    ) -> Answer {
+        let shared = self.shared.clone();
+        blocking(move || {
+            let (folder, _, _) = shared.project(&input.token)?;
+            let answer = crate::template_updates::complete(
+                &shared.template_ctx()?,
+                &folder,
+                &input.version,
+            )?;
+            Ok(text(answer.to_string()))
         })
         .await
     }
@@ -2189,7 +2701,6 @@ impl Tools {
                                 Source::Version(&files),
                                 &input.server,
                                 &input.remote_dir,
-                                input.delete,
                                 input.dry_run,
                             )
                             .await
@@ -2222,7 +2733,6 @@ impl Tools {
                     Source::Folder(&fs, &local),
                     &input.server,
                     &input.remote_dir,
-                    input.delete,
                     input.dry_run,
                 )
                 .await
@@ -2677,6 +3187,210 @@ impl Tools {
     }
 
     #[tool(
+        description = "Opens an http or https address in the browser of the project (with the browser profile the user attached to the project, if any) and returns the address, title and the text of the page with refs like e12 of links and controls. localhost:<port> is a server of the project; other domains only if allowed to the project. Even viewing a page may change something on a service. The browser stays open for the next browser_* calls and ends after 10 minutes without one, or with browser_close.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = true
+        )
+    )]
+    async fn browser_open(
+        &self,
+        Parameters(input): Parameters<BrowserOpen>,
+        context: RequestContext<RoleServer>,
+    ) -> Answer {
+        self.browser(
+            input.token,
+            BrowserAction::Open(input.url),
+            client_name(&context),
+        )
+        .await
+    }
+
+    #[tool(
+        description = "The address, title and text of the current page of the browser of the project, from its accessibility tree: roles, names and values of elements; links and controls get refs like e12 for browser_click, browser_fill, browser_select and browser_download. Refs hold only until the page changes.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn browser_snapshot(
+        &self,
+        Parameters(input): Parameters<BrowserToken>,
+        context: RequestContext<RoleServer>,
+    ) -> Answer {
+        self.browser(input.token, BrowserAction::Snapshot, client_name(&context))
+            .await
+    }
+
+    #[tool(
+        description = "Saves a PNG screenshot of the current page of the browser of the project to ~/tmp/screenshots/ and returns its path and size; look at it with read_file.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn browser_screenshot(
+        &self,
+        Parameters(input): Parameters<BrowserScreenshot>,
+        context: RequestContext<RoleServer>,
+    ) -> Answer {
+        self.browser(
+            input.token,
+            BrowserAction::Screenshot(input.full_page.unwrap_or(false)),
+            client_name(&context),
+        )
+        .await
+    }
+
+    #[tool(
+        description = "The address and title of the current page of the browser of the project and the connections blocked since the last call.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn browser_page_status(
+        &self,
+        Parameters(input): Parameters<BrowserToken>,
+        context: RequestContext<RoleServer>,
+    ) -> Answer {
+        self.browser(input.token, BrowserAction::Status, client_name(&context))
+            .await
+    }
+
+    #[tool(
+        description = "Goes back in the history of the browser of the project.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = true
+        )
+    )]
+    async fn browser_back(
+        &self,
+        Parameters(input): Parameters<BrowserToken>,
+        context: RequestContext<RoleServer>,
+    ) -> Answer {
+        self.browser(input.token, BrowserAction::Back, client_name(&context))
+            .await
+    }
+
+    #[tool(
+        description = "Clicks the middle of the element with the ref from the last browser_snapshot. Needs full control in the browser profile of the project; with the profile in view only mode it returns browser/view_only and clicks nothing.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = true
+        )
+    )]
+    async fn browser_click(
+        &self,
+        Parameters(input): Parameters<BrowserRef>,
+        context: RequestContext<RoleServer>,
+    ) -> Answer {
+        self.browser(
+            input.token,
+            BrowserAction::Click(input.reference),
+            client_name(&context),
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Focuses the field with the ref from the last browser_snapshot, clears it and types the value; submit: true presses Enter afterwards. Needs full control in the browser profile of the project, otherwise browser/view_only.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = true
+        )
+    )]
+    async fn browser_fill(
+        &self,
+        Parameters(input): Parameters<BrowserFill>,
+        context: RequestContext<RoleServer>,
+    ) -> Answer {
+        self.browser(
+            input.token,
+            BrowserAction::Fill(input.reference, input.value, input.submit.unwrap_or(false)),
+            client_name(&context),
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Chooses an item, by its value or visible text, in the list with the ref from the last browser_snapshot. Needs full control in the browser profile of the project, otherwise browser/view_only.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = true
+        )
+    )]
+    async fn browser_select(
+        &self,
+        Parameters(input): Parameters<BrowserSelect>,
+        context: RequestContext<RoleServer>,
+    ) -> Answer {
+        self.browser(
+            input.token,
+            BrowserAction::Select(input.reference, input.option),
+            client_name(&context),
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Clicks the link with the ref from the last browser_snapshot and waits for the download, at most 1 GB and 5 minutes; the file is saved to ~/tmp/downloads/ and its path and size are returned. Needs full control in the browser profile of the project, otherwise browser/view_only.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = true
+        )
+    )]
+    async fn browser_download(
+        &self,
+        Parameters(input): Parameters<BrowserRef>,
+        context: RequestContext<RoleServer>,
+    ) -> Answer {
+        self.browser(
+            input.token,
+            BrowserAction::Download(input.reference),
+            client_name(&context),
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Ends the browser of the project opened by browser_open; nothing of a page without a profile is kept.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn browser_close(&self, Parameters(input): Parameters<BrowserToken>) -> Answer {
+        let project = match self.linux_project(input.token).await {
+            Ok(project) => project,
+            Err(reason) => return refused(reason),
+        };
+        let ended = crate::browser_session::close_agent(&project.folder).await;
+        Ok(text(json!({"closed": ended}).to_string()))
+    }
+
+    #[tool(
         description = "Opens a page of a server of the project in a browser without a window and saves a PNG screenshot to ~/tmp/screenshots/; returns its path and size. Look at it with read_file. The page loads until 500 ms of quiet network, at most 30 s. Only servers of this project and domains allowed to it are reachable.",
         annotations(
             read_only_hint = true,
@@ -2685,7 +3399,11 @@ impl Tools {
             open_world_hint = false
         )
     )]
-    async fn take_screenshot(&self, Parameters(input): Parameters<TakeScreenshot>) -> Answer {
+    async fn take_screenshot(
+        &self,
+        Parameters(input): Parameters<TakeScreenshot>,
+        context: RequestContext<RoleServer>,
+    ) -> Answer {
         let page = Page {
             port: input.port,
             path: input.path,
@@ -2694,7 +3412,7 @@ impl Tools {
             height: input.height,
             shot: Some(input.full_page.unwrap_or(false)),
         };
-        self.page(input.token, page).await
+        self.page(input.token, page, client_name(&context)).await
     }
 
     #[tool(
@@ -2706,7 +3424,11 @@ impl Tools {
             open_world_hint = false
         )
     )]
-    async fn get_page_status(&self, Parameters(input): Parameters<GetPageStatus>) -> Answer {
+    async fn get_page_status(
+        &self,
+        Parameters(input): Parameters<GetPageStatus>,
+        context: RequestContext<RoleServer>,
+    ) -> Answer {
         let page = Page {
             port: input.port,
             path: input.path,
@@ -2715,7 +3437,7 @@ impl Tools {
             height: input.height,
             shot: None,
         };
-        self.page(input.token, page).await
+        self.page(input.token, page, client_name(&context)).await
     }
 
     #[tool(
@@ -2916,9 +3638,17 @@ impl ServerHandler for Tools {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         self.record_from_request(&context).await;
+        if updating() {
+            return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
+                "app_updating: {APP_UPDATING_MESSAGE}"
+            ))])
+            .into());
+        }
         let tool = tool_name(&request.name);
         let token = request.arguments.as_ref().and_then(|a| a.get("token"));
         let token = token.and_then(|t| t.as_str()).map(str::to_owned);
+        // "Pracuje" while the call runs (ui.md §Stav práce na projektu).
+        let _running = token.as_deref().map(|t| self.shared.activity.begin(t));
         let call = ToolCallContext::new(self, request, context);
         logbook::request(async {
             let started = Instant::now();
@@ -2964,9 +3694,91 @@ impl ServerHandler for Tools {
     }
 }
 
+/// Error text of `app_updating` (runtime.md §Ukončení bod 1).
+pub const APP_UPDATING_MESSAGE: &str =
+    "BoxMyBot is being updated or closed. Wait about a minute and call the tool again.";
+
+/// The core is being updated or closed (installer, uninstaller, automatic
+/// update, Ukončit): every new call is refused with `app_updating`; the
+/// reason is not told apart (runtime.md §Ukončení bod 1, `platform/R19`).
+static UPDATING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// From now on calls get `app_updating`.
+pub fn set_updating() {
+    UPDATING.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+fn updating() -> bool {
+    UPDATING.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// The text an agent gets while the app is being updated (SPEC.md §Místní
+/// MCP server): the same as `app_updating` (runtime.md §Ukončení).
+pub fn updating_message() -> Option<String> {
+    Some(APP_UPDATING_MESSAGE.into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// U-158: the agent gets the failed step and a hint, not the output of
+    /// QEMU with paths in the home of the user.
+    #[test]
+    fn a_failed_start_tells_the_agent_the_step_without_emulator_output() {
+        let disk = start_failure("Linux did not start: BOXMYBOT-FAIL system disk");
+        assert!(
+            disk.starts_with("the start of Linux failed at the step \"system disk\""),
+            "{disk}"
+        );
+        let raw = start_failure(
+            "Linux ended while starting: qemu-system-x86_64: -chardev socket,id=port29,server=on,wait=on,path=/home/test/.cache/boxmybot/ports-1/29: info: QEMU waiting for connection on: x",
+        );
+        assert!(!raw.contains("/home/") && !raw.contains("chardev"), "{raw}");
+        assert!(raw.contains("Check that everything works"), "{raw}");
+    }
+
+    #[test]
+    fn view_only_refuses_every_input_and_only_http_opens() {
+        // control.md kritérium 5: v režimu pouze prohlížení nic nevstoupí.
+        for action in [
+            BrowserAction::Click("e1".into()),
+            BrowserAction::Fill("e1".into(), "x".into(), true),
+            BrowserAction::Select("e1".into(), "a".into()),
+            BrowserAction::Download("e1".into()),
+        ] {
+            assert!(action.controls());
+        }
+        for action in [
+            BrowserAction::Open("http://localhost:3000".into()),
+            BrowserAction::Snapshot,
+            BrowserAction::Screenshot(false),
+            BrowserAction::Status,
+            BrowserAction::Back,
+        ] {
+            assert!(!action.controls());
+        }
+        let e = view_only_error("Osobní účet");
+        assert!(
+            e.starts_with("browser/view_only:") && e.contains("Osobní účet"),
+            "{e}"
+        );
+        assert!(check_browser_url("https://example.com").is_ok());
+        assert!(check_browser_url("http://localhost:8000/").is_ok());
+        assert!(check_browser_url("file:///etc/passwd").is_err());
+        assert!(check_browser_url("javascript:alert(1)").is_err());
+    }
+
+    /// runtime.md §Ukončení: the connector says the same as `app_updating`.
+    #[test]
+    fn updating_message_is_the_app_updating_text() {
+        assert_eq!(
+            updating_message().as_deref(),
+            Some(
+                "BoxMyBot is being updated or closed. Wait about a minute and call the tool again."
+            )
+        );
+    }
 
     // The script runs in the Linux of the app (GNU stat), not in macOS.
     #[cfg(target_os = "linux")]
@@ -2997,6 +3809,10 @@ mod tests {
     fn instructions_name_the_tools_of_the_image() {
         let dir = tempfile::tempdir().unwrap();
         assert!(instructions(dir.path()).contains("Linux has Python"));
+        // projects/R20: dependencies and databases live in the home.
+        let general = instructions(dir.path());
+        assert!(general.contains("node_modules"), "{general}");
+        assert!(general.contains("only source files and finished results in ~/project"));
         std::fs::write(
             dir.path().join("tools.yaml"),
             "- command: magick\n  package: imagemagick\n  version: \"7.1\"\n  description: \"Images.\"\n",
@@ -3027,7 +3843,9 @@ mod tests {
             start_wait: shared.start_wait,
             secrets: shared.secrets.clone(),
             templates_dir: shared.templates_dir.clone(),
+            template_fetch: shared.template_fetch.clone(),
             activity: shared.activity.clone(),
+            addons: std::sync::OnceLock::new(),
         }
     }
 
@@ -3052,7 +3870,9 @@ mod tests {
                     start_wait: wait,
                     secrets: shared.secrets.clone(),
                     templates_dir: shared.templates_dir.clone(),
+                    template_fetch: shared.template_fetch.clone(),
                     activity: shared.activity.clone(),
+                    addons: std::sync::OnceLock::new(),
                 }),
             }
         }
@@ -3193,6 +4013,82 @@ mod tests {
         (texts, answer.is_error == Some(true))
     }
 
+    /// Criteria 1 and 6 of features/templates/templates.md: no tool adds a
+    /// template or a version, and no answer carries the link.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn agents_cannot_add_templates_and_never_see_the_link() {
+        use crate::template_updates::tests::{LINK, World};
+        let names: Vec<String> = Tools::tool_router()
+            .list_all()
+            .into_iter()
+            .map(|t| t.name.to_string())
+            .filter(|n| n.contains("template"))
+            .collect();
+        assert_eq!(
+            names
+                .iter()
+                .map(String::as_str)
+                .collect::<std::collections::BTreeSet<_>>(),
+            std::collections::BTreeSet::from([
+                "check_template_update",
+                "complete_template_version",
+                "get_template_update",
+                "list_templates",
+                "read_template_file",
+            ])
+        );
+        let w = World::new(crate::templates::Source::Url, &[("a.txt", "1")]);
+        w.publish(&[
+            ("1.0", &[("a.txt", "1")], None),
+            ("2", &[("a.txt", "2")], None),
+        ]);
+        let root = w.dir.path().join("root");
+        let root: Root = Arc::new(move || Ok(root.clone()));
+        let base = Tools::new(
+            root,
+            w.ctx.state.clone(),
+            Linux::without_image(w.dir.path()),
+        );
+        let mut shared = clone_shared(&base.shared);
+        shared.templates_dir = Some(w.ctx.templates_dir.clone());
+        shared.secrets = Some(ProjectSecrets::new(w.ctx.vault.clone().unwrap()));
+        shared.template_fetch = w.fetch.clone();
+        let tools = Tools {
+            shared: Arc::new(shared),
+            connection: Default::default(),
+        };
+        let token = store::change_state(&w.ctx.state, |s| {
+            s.grant(&w.project, "test", project_access::now())
+        })
+        .unwrap();
+        let mut all = String::new();
+        let (texts, _) = read(tools.list_templates(parse(json!({}))).await);
+        assert!(texts[0].contains("\"source\":\"url\""), "{texts:?}");
+        all.push_str(&texts.join("\n"));
+        let (texts, error) = read(
+            tools
+                .check_template_update(parse(json!({"token": token})))
+                .await,
+        );
+        assert!(!error && texts[0].contains("awaiting_user"), "{texts:?}");
+        all.push_str(&texts.join("\n"));
+        let (texts, _) = read(tools.get_environment(parse(json!({"token": token}))).await);
+        assert!(texts.join("").contains("awaiting_user"), "{texts:?}");
+        all.push_str(&texts.join("\n"));
+        let (texts, error) = read(
+            tools
+                .get_template_update(parse(json!({"token": token})))
+                .await,
+        );
+        assert!(error, "{texts:?}");
+        all.push_str(&texts.join("\n"));
+        assert!(
+            !all.contains("TAJNY") && !all.contains("kurz.example.cz/sablony"),
+            "{all}"
+        );
+        assert!(!LINK.is_empty());
+    }
+
     #[test]
     fn every_tool_is_described_and_says_whether_it_changes_data() {
         for tool in Tools::tool_router().list_all() {
@@ -3241,8 +4137,13 @@ mod tests {
             if !heading.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
                 continue; // not a tool
             }
-            // | `name` | type | required | meaning |
-            let rows = body.lines().filter_map(|row| row.strip_prefix("| `"));
+            // | `name` | type | required | meaning |, only in the table of
+            // parameters (a table of statuses may follow).
+            let rows = body
+                .lines()
+                .skip_while(|row| !row.starts_with("| Parametr"))
+                .take_while(|row| row.starts_with('|'))
+                .filter_map(|row| row.strip_prefix("| `"));
             let mut parameters: Vec<_> = rows
                 .map(|row| {
                     let (name, rest) = row.split_once("` |").unwrap();

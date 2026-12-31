@@ -1,11 +1,12 @@
 # TODO – backlog
 
-Čísla B-1, B-2, B-4 a B-22 už jsou použitá a smazaná, znovu je nepřidělovat. Další volné číslo je B-25.
-
 ## Rozpracované
 
-- Čeká se na zprávu od `app-requirements-editor` o volitelném zrychlení Linuxu na Windows.
+- Balíček B-23, B-33 a B-34 je ve stavu `připraveno` (na začátku BACKLOG.md); člověk ho chce poslat později, zatím ne. Jiné balíčky netvořit (rozhodnutí člověka).
+- Pořadí priorit ostatních položek člověk zatím neurčil.
 
 ## Další krok
 
-- Až přijde zpráva o zrychlení Linuxu, zapsat ji jako B-25 ve stavu `nápad` a ohlásit člověku.
+- Na pokyn „pošli“ odeslat B-23, B-33 a B-34 `app-requirements-editor` (id, název, celý popis) a označit `odesláno`.
+- Podle odpovědi člověka přerovnat backlog.
+- Další volné id je B-37.

@@ -3,6 +3,8 @@
 #![allow(unsafe_code)]
 
 pub mod isolated;
+#[cfg(feature = "vm")]
+pub mod whpx;
 
 /// Writes of `--test` go to the console it was started from; the release
 /// binary has none of its own (spec features/app/diagnostics.md).
@@ -102,31 +104,4 @@ pub fn log_aborts(write: fn(&str)) {
     unsafe {
         signal(SIGABRT, on_abort as extern "C" fn(i32) as usize);
     }
-}
-
-/// Lets a child process inherit `handle` and returns its value for the
-/// command line: the pipe of DevTools of the built-in browser (spec
-/// features/browser/page.md §Izolace, `--remote-debugging-io-pipes`).
-#[cfg(feature = "mcp")]
-pub fn inheritable(handle: &impl std::os::windows::io::AsRawHandle) -> std::io::Result<usize> {
-    use windows::Win32::Foundation::{HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation};
-    let raw = handle.as_raw_handle();
-    // SAFETY: the handle is open and owned by the caller for the call.
-    unsafe { SetHandleInformation(HANDLE(raw), HANDLE_FLAG_INHERIT.0, HANDLE_FLAG_INHERIT) }
-        .map_err(|e| std::io::Error::other(e.to_string()))?;
-    Ok(raw as usize)
-}
-
-/// Puts a started program into a job that ends it with all its helpers
-/// when the returned handle is dropped (`browser/R5`).
-#[cfg(feature = "mcp")]
-pub fn end_with(child: &std::process::Child) -> std::io::Result<std::os::windows::io::OwnedHandle> {
-    use std::os::windows::io::AsRawHandle;
-    use windows::Win32::Foundation::HANDLE;
-    use windows::Win32::System::JobObjects::AssignProcessToJobObject;
-    let job = isolated::job().map_err(|e| std::io::Error::other(e.to_string()))?;
-    // SAFETY: both handles are open for the call.
-    unsafe { AssignProcessToJobObject(HANDLE(job.as_raw_handle()), HANDLE(child.as_raw_handle())) }
-        .map_err(|e| std::io::Error::other(e.to_string()))?;
-    Ok(job)
 }

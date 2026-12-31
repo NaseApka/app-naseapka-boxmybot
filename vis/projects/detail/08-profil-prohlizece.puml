@@ -1,0 +1,34 @@
+' title: Detail projektu – profil prohlížeče a uzavření
+' type: wireframe
+' req: browser/R10, projects/R19, browser/R8, browser/R11, browser/R12, github/R5
+@startsalt
+{
+{^"<b>1 · Bez profilu</b>"
+  { Profil prohlížeče: | ^Vyberte profil^ }
+  [ Připojit ]
+  Projekt bez profilu používá prohlížeč bez uložených dat.
+}
+{^"<b>2 · Připojený profil</b>"
+  Profil: <b>Osobní účet</b>
+  Režim pro agenta: pouze prohlížení
+  <color:#27AE60>Připojeno k tomuto projektu.</color>
+  [ Odpojit ] | [ Otevřít prohlížeč ]
+  Otevře se v záložce běžného prohlížeče.
+}
+{^"<b>3 · Odmítnutí</b>"
+  <color:#B35C00>Profil Osobní účet je připojený k projektu Web kavárny.</color>
+  Připojit ho sem nejde. Odpojte ho v projektu Web kavárny,
+  nebo tam projekt uzavřete.
+  [ Zavřít ]
+}
+{^"<b>4 · Uzavření projektu</b>"
+  [ Uzavřít projekt ]
+  --
+  <b>Projekt je uzavřen.</b>
+  Ukončeno: příkazy projektu (včetně příkazů na pozadí), prohlížeč projektu.
+  Profil prohlížeče uložen do zálohy a odpojen.
+  <color:#B35C00>Neuložené změny: 3 soubory. Neodeslané na GitHub: 1 změna.</color>
+  Appka tyto změny neukládá ani neodesílá.
+}
+}
+@endsalt

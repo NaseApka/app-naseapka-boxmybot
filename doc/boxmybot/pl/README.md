@@ -1,6 +1,6 @@
 # BoxMyBot
 
-Wersja aplikacji: 0.1.1
+Wersja aplikacji: 0.3.0
 
 BoxMyBot dopuszcza agenta sztucznej inteligencji, na przykład Claude lub ChatGPT/Codex,
 tylko do jednego folderu na Twoim komputerze. Polecenia agenta działają osobno w małym Linuxie.
@@ -18,7 +18,6 @@ ale jeszcze nie działa, jest oznaczone **Jeszcze nie działa**.
 - [Przegląd funkcji](features.md)
 - [Co aplikacja potrafi, a czego nie](capabilities.md)
 - [Instalacja i odinstalowanie](installation.md)
-- [Osobne konto komputera](separate-account.md)
 - [Połączenie z Claude i Codexem](connecting-agents.md)
 - [Szablony projektów](project-templates.md)
 - [Kopia ustawień i haseł](settings-backup.md)

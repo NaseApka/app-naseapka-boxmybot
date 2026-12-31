@@ -4,13 +4,13 @@
 Pokrývá: ui/R8, ui/R12, platform/R8, platform/R4
 1. Otevřu Nastavení.
 
-Očekávám: modální dialog uprostřed okna, zbytek ztmavne, zavře ho Zavřít i Esc; obsahuje režim okna, spouštění po přihlášení (výchozí zapnuto), kontrolu aktualizací, paměť pro Linux s vysvětlením.
+Očekávám: modální dialog uprostřed okna, zbytek ztmavne, zavře ho Zavřít i Esc; obsahuje vzhled, jazyk, spouštění po přihlášení (výchozí zapnuto), kontrolu aktualizací, paměť pro Linux s vysvětlením.
 
-## S2 Přepnutí režimu tam a zpět
+## S2 Podrobnosti o krok dál
 Pokrývá: ui/R12
-1. Přepnu na pokročilý, prohlédnu hlavní okno a detail, přepnu zpět.
+1. V detailu projektu rozbalím Podrobnosti u povolených adres, pak je zase sbalím.
 
-Očekávám: nic se neztratí; v pokročilém přibudou protokoly, porty, zablokovaná spojení.
+Očekávám: okno má jediný režim bez přepínače; protokoly, porty a zablokovaná spojení jsou až po rozbalení; žádosti, upozornění a chyby jsou vidět vždy; stav rozbalení se neukládá.
 
 ## S3 O aplikaci
 Pokrývá: constraints/R2

@@ -15,7 +15,7 @@ Návody nikdy neodkazují na spojku v instalačním adresáři, protože ta po z
 
 Ověření je celé ze šablony: roura jádra je přístupná jen přihlášenému uživateli a žádný síťový port se neotevírá. Token, párování ani vlastní zprávy spojky nevznikají. Programy téhož uživatele se nerozlišují; je to známý limit a patří do `doc/operations.md`.
 
-Emulátor běží pod týmž uživatelem, ale v AppContaineru, kterému práva roury přístup nedávají. Webová stránka se k rouře nedostane ani v Chromiu appky.
+Emulátor běží pod týmž uživatelem, ale v AppContaineru, kterému práva roury přístup nedávají. Webová stránka se k rouře nedostane ani v prohlížeči appky, který běží v Linuxu (`features/browser/page.md`).
 
 ## Přehled agentů
 
@@ -41,9 +41,9 @@ Text do `%USERPROFILE%\.claude\settings.json` appka nenabízí a soubor nečte; 
 
 **ChatGPT/Codex**
 
-Text pro `%USERPROFILE%\.codex\config.toml` jen k propojení: Zkopírovat, Otevřít soubor, nahradit celý obsah, uložit. Zachovává dosavadní volby a přidává tabulku `[mcp_servers.<jméno>]`: `command` s cestou ke spojce, `startup_timeout_sec = 30`, protože výchozích 10 s nemusí stačit, když spojka čeká na start jádra, a `tool_timeout_sec = 240`. Volby, které určují, co smí agent vlastní cestou (`sandbox_mode`, `default_permissions`, `[permissions.…]`, `[features]`), text nepřidává, nemění ani nevynechává (`mcp/R20`).
+Okno nabídne jen blok appky, tabulku `[mcp_servers.<jméno>]`: `command` s cestou ke spojce, `startup_timeout_sec = 30`, protože výchozích 10 s nemusí stačit, když spojka čeká na start jádra, a `tool_timeout_sec = 240`; s tlačítkem Zkopírovat, Otevřít soubor a postupem: blok vložit na konec `%USERPROFILE%\.codex\config.toml` (soubor založit, chybí-li), nebo jím nahradit stávající tabulku `[mcp_servers.<jméno>]`, a uložit. Volby, které určují, co smí agent vlastní cestou (`sandbox_mode`, `default_permissions`, `[permissions.…]`, `[features]`), blok neobsahuje (`mcp/R20`).
 
-Nejde-li existující soubor přečíst nebo je neplatný, appka nabídne jen vlastní část a řekne to. Text nastavení se neukládá na disk, jen do schránky.
+Appka soubor jen čte (`mcp/R2`), při otevření návodu a po návratu do okna. Obsahuje-li tabulku `[mcp_servers.<jméno>]` se správnou cestou ke spojce a uvedenými časovými limity (další klíče v ní nevadí), okno řekne „Už je nastaveno“ a blok skryje pod „Zobrazit nastavení“. Liší-li se tabulka, okno ukáže jen ji s vyznačenými rozdílnými klíči a opravený blok k nahrazení. Je-li soubor neplatný TOML, ukáže číslo řádku chyby a blok appky; chybí-li soubor nebo tabulka, ukáže blok k vložení. Blok se neukládá na disk, jen do schránky.
 
 Návod dál srozumitelně říká: agent na začátku chatu požádá o projekt a uživatel mu ho v okně povolí nebo zamítne; povolení jde kdykoli odebrat (`mcp/R6`, `mcp/R22`); agent se může ptát na povolení nástrojů BoxMyBot a má se povolit; za následky vlastních rozhodnutí uživatele appka neručí (`constraints/R4`); agenta je potřeba restartovat. O práci mimo appku říká jedinou větu: „BoxMyBot hlídá jen to, co agent dělá přes něj. Co smí jinak, se nastavuje přímo v agentovi.“ Žádné nastavení k tomu nedoporučuje (`mcp/R20`). Propojit jde jednoho agenta nebo oba; oba pak pracují souběžně, každý přes svou spojku (`mcp/R3`, `mcp/R9`). Claude Code v terminálu nepokrývá.
 
@@ -73,7 +73,8 @@ Prototyp na čisté instalaci obou agentů; do jeho výsledku jsou přesná zně
 1. K rouře se nepřipojí proces z jiného účtu Windows ani z AppContaineru emulátoru a MCP nenaslouchá na žádném síťovém portu (`mcp/R5`).
 2. Balíček `.mcpb` ani text ke zkopírování neobsahuje žádný tajný údaj (`mcp/R18`).
 3. Soubory nastavení agentů appka nezmění (`mcp/R2`); připravený text zachová jejich dosavadní volby.
-4. Okno ani připravený text nenabízejí nastavení, které omezuje práci agenta mimo appku; u obou agentů je v návodu jediná věta podle §Návod v okně. V textu pro Codex jsou dosavadní `sandbox_mode`, `default_permissions`, `[permissions.…]` a `[features]` beze změny a chybějící nepřibudou (`mcp/R20`).
+4. Okno ani připravený text nenabízejí nastavení, které omezuje práci agenta mimo appku; u obou agentů je v návodu jediná věta podle §Návod v okně. Blok pro Codex obsahuje jen tabulku `[mcp_servers.<jméno>]`, žádnou z voleb `sandbox_mode`, `default_permissions`, `[permissions.…]` a `[features]` (`mcp/R20`).
+4a. Appka `config.toml` nikdy nezapíše; se správnou tabulkou okno ukáže „Už je nastaveno“, s chybnou ukáže jen dotčenou tabulku k opravě, s neplatným TOML číslo řádku (`mcp/R2`, `mcp/R3`).
 5. Spojka starší verze se po aktualizaci jádra připojí znovu sama a volání projde; nepodporovaná dostane chybu s návodem. Ověřuje test se zprávami starší verze (`platform/R5`).
 6. V přehledu se objeví agent, který pošle `initialize`, i agent, který ho neposílá a uvádí údaje jen v požadavcích; chat a záložka Code jsou jeden řádek „Claude“ (`mcp/R4`).
 8. Claude i Codex propojené zároveň pracují souběžně ve dvou projektech a oba jsou v přehledu agentů (`mcp/R3`, `mcp/R9`).

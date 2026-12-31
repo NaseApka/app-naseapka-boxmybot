@@ -8,6 +8,9 @@ to, z czym trzeba się liczyć w przypadku tego, co działa.
 
 ## Bezpieczeństwo
 
+- **Kto zdobędzie klucz prywatny autora szablonu, może wydać wersję, którą
+  aplikacja przyjmie jako prawdziwą.** Autor chroni klucz, a po wycieku wydaje szablon
+  ponownie z nowym identyfikatorem.
 - **Aplikacja nie rozróżnia programów na Twoim koncie.** Do projektów dostanie się
   przez nią każdy program uruchomiony na komputerze na Twoim koncie. Programom,
   którym nie ufasz, nie pozwalaj na to — po prostu ich nie uruchamiaj.
@@ -43,13 +46,23 @@ to, z czym trzeba się liczyć w przypadku tego, co działa.
   poleceniem z instrukcji.
 - Jeśli uruchamianie aplikacji zostanie wyłączone w Menedżerze zadań, okno aplikacji tego nie pokaże.
 - Folder na projekty nie może być na dysku sieciowym.
+- Wygląd „Jak w systemie” jest przejmowany przy uruchomieniu aplikacji.
+  Jeśli zmienisz jasny lub ciemny tryb systemu w trakcie działania, okno zmieni
+  się dopiero po ponownym uruchomieniu aplikacji.
 
 <a id="speed"></a>
 
 ## Szybkość
 
-- **Polecenia są wolniejsze niż bezpośrednio na komputerze**, bo Linux działa
-  w programowym emulatorze.
+- **Polecenia są wolniejsze niż bezpośrednio na komputerze**, bo działają
+  w maszynie wirtualnej.
+- **Bez szybkiej wirtualizacji Linux działa w wolnym trybie programowym**,
+  kilka razy wolniej. W Windows przyspiesza go funkcja Windows Hypervisor
+  Platform (przycisk **Przyspiesz**, działa po ponownym uruchomieniu Windows);
+  jeśli wirtualizacja jest wyłączona w ustawieniach BIOS/UEFI, trzeba ją tam
+  włączyć. Na Ubuntu bez KVM Linux zostaje w trybie wolnym.
+  W Windows 10 szybka wirtualizacja w izolacji aplikacji nie działa, Linux działa tam zawsze w trybie wolnym.
+- **W Windows odczyt dużych plików z projektu jest wolniejszy**: z Linuksa około 9 razy wolniej niż bezpośrednio w Windows (około 45 MB/s), zapis około 1,5 raza wolniej. Konwersji wideo to nie spowalnia, decyduje procesor; operacje bez konwersji na dużych plikach (kopiowanie, cięcie) już tak. `git status` w projekcie z tysiącami plików trwa w Windows kilka sekund.
 - **Zapis wielu małych plików do projektu jest wolny**, dziesiątki milisekund na
   plik. Agent ma polecenie trzymać pobrane pakiety i pliki pomocnicze w katalogu
   domowym projektu, gdzie to nie dotyczy.
@@ -57,17 +70,19 @@ to, z czym trzeba się liczyć w przypadku tego, co działa.
   sprawdza antywirus.
 - Linux wyłącza się po 30 minutach bez pracy, a kolejne polecenie chwilę czeka na jego
   start. Polecenia w tle zapobiegają wyłączeniu.
+- **W Linuksie działa naraz najwyżej jedna przeglądarka** (zrzut, okno albo
+  przeglądarka agenta). Inny projekt czeka na nią najwyżej 30 s, a potem
+  dostaje odpowiedź, żeby spróbował za chwilę.
 
 <a id="agent-work"></a>
 
 ## Praca agenta
 
 - **Polecenia mają internet tylko do dozwolonych adresów.** Bez pytania tylko pakiety dla
-  Pythona (PyPI) i Alpine Linux. Na GitHub i npm trzeba zezwolić. Połączenie z
+  Pythona (PyPI) i dla Debiana. Na GitHub i npm trzeba zezwolić. Połączenie z
   niedozwolonym adresem aplikacja od razu kończy, a agent dowiaduje się o tym wraz z przyczyną.
 - **Na adresy zezwalasz w szczegółach projektu** (klikając projekt w oknie), potwierdzając
-  prośbę agenta lub wpisując je do pliku `projects.yaml`. Protokół, port
-  i zablokowane połączenia pokazuje tylko zaawansowany tryb okna (Ustawienia).
+  prośbę agenta lub wpisując je do pliku `projects.yaml`. Protokół, port i zablokowane połączenia są w szczegółach projektu po rozwinięciu **Szczegóły**.
 - **Strona z Linuxa jest widoczna tylko na tym komputerze.** Agent udostępnia ją pod adresem
   `http://localhost:<číslo>/`; z telefonu ani innego komputera w sieci się nie otworzy.
   Udostępnienie kończy się z wyłączeniem Linuxa lub serwera, agent udostępnia ją wtedy
@@ -84,6 +99,11 @@ to, z czym trzeba się liczyć w przypadku tego, co działa.
   przemianowanego pliku**, gdy zmiana powstała w Windows. Agent powinien je wtedy
   uruchomić ponownie. Zmienioną treść pliku zauważą w ciągu sekundy.
 - **Po wyłączeniu Linuxa polecenia w tle i ich wyjście są zapominane.**
+- **Programy doinstalowane przez agenta znikają po aktualizacji aplikacji
+  z nowym Linuxem.** Ponowne uruchomienie Linuxa przetrwają; po aktualizacji
+  agent poprosi o nie ponownie. Katalogi domowe projektów zostają.
+- **Dodatek Przeglądarka pobiera się z internetu** i zajmuje około 750 MB.
+  Bez internetu nie da się go zainstalować.
 - Najdłuższe czekanie na jedno polecenie to 200 sekund. Dłuższa praca należy do tła.
 - Folder o zmienionej nazwie lub przeniesiony aplikacja w ciągu minuty rozpozna jako brakujący
   i zaproponuje połączenie z nowym folderem. Po odmowie folder o zmienionej nazwie

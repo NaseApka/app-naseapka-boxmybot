@@ -13,7 +13,7 @@ Podporované je SFTP a FTPS v pasivním režimu s ověřeným certifikátem. Ne�
 K SFTP se jde přihlásit heslem nebo klíčem. Klíč vytvoří appka a veřejnou část dá uživateli zkopírovat. Neznámý otisk serveru přenos zastaví, dokud ho uživatel v okně nepotvrdí; agent to udělat nemůže. K jednomu serveru jde uložit víc otisků a vložit jich víc najednou.
 
 ## R5 · funkční · zákazník
-U každého serveru uživatel zvolí, co agent smí: jen číst, číst a nahrávat, nebo i mazat; výchozí je číst a nahrávat. Nahrání smí přepsat existující soubor, okno na to upozorní. V povoleném rozsahu se appka na jednotlivé přenosy neptá. Soubory, které na serveru nevytvořila appka, srovnání složky nikdy nesmaže.
+U každého serveru uživatel zvolí, co agent smí: číst, nebo číst a zapisovat; výchozí je číst a zapisovat. Zápis zahrnuje nahrání, přepsání i smazání souborů, okno na to při nastavení upozorní. V povoleném rozsahu se appka na jednotlivé přenosy neptá. Se zápisem srovnání složky smaže na serveru i soubory, které v projektu nejsou, bez ohledu na to, kdo je vytvořil; jen se čtením nic nenahrává ani nemaže.
 
 ## R6 · funkční · zákazník
 Tlačítko „Vyzkoušet připojení“ ověří přihlášení a přístup ke složce a rozliší aspoň špatné přihlašovací údaje, nedostupný server, neznámý otisk a chybějící složku. U každé chyby poradí, co dělat.

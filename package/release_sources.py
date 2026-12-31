@@ -1,16 +1,18 @@
-"""Collects the sources of shipped programs, see release-files.sh:
-sources-alpine-<version>.tar (the Linux images for x86_64 and aarch64
-and QEMU for Ubuntu),
-sources-msys2-<version>.tar (QEMU for Windows) and
-sources-chromium-<version>.tar.
+"""Collects the sources of shipped programs, see release-files.sh (spec
+features/app/distribution.md §Zdrojové kódy GPL):
+sources-debian-<version>.tar (the Linux images for x86_64 and aarch64),
+sources-alpine-<version>.tar (QEMU for Ubuntu) and
+sources-msys2-<version>.tar (QEMU for Windows).
 
-Items: Alpine packages from copyleft.tsv of both images and those of QEMU for
-Ubuntu from package/qemu-alpine.lock with such a licence (aports directory at
-the commit the package was built from, plus the upstream files of its
-APKBUILD from the Alpine distfiles mirror), MSYS2 packages of QEMU for
-Windows from package/qemu-msys2.lock, and Chromium components whose licence
-obliges to provide the source. The written archives are read back and checked
-against the list.
+Items: Debian source packages (.dsc with its files from the snapshot of
+package/image-debian.lock, checked by SHA-256 of the .dsc) of every package in
+copyleft.tsv of both images; Alpine packages of QEMU for Ubuntu from
+package/qemu-alpine.lock with such a licence (aports directory at the commit
+the package was built from, plus the upstream files of its APKBUILD from the
+Alpine distfiles mirror); MSYS2 packages of QEMU for Windows from
+package/qemu-msys2.lock. Add-ons are not shipped: Linux downloads them from
+Debian, which provides their sources itself. The written archives are read
+back and checked against the list.
 """
 
 import hashlib
@@ -31,8 +33,8 @@ APORTS = "https://gitlab.alpinelinux.org/alpine/aports/-/archive/{c}/aports-{c}.
 APORTS_MIRROR = "https://api.github.com/repos/alpinelinux/aports/contents/{path}?ref={c}"
 DISTFILES = f"https://distfiles.alpinelinux.org/distfiles/{ALPINE_BRANCH}/"
 MSYS2_SOURCES = "https://repo.msys2.org/mingw/sources/"
-CHROMIUM = "https://chromium.googlesource.com/chromium/src/+archive/{commit}/{path}.tar.gz"
-ORIGINS = ("alpine", "msys2", "chromium")
+SNAPSHOT = "https://snapshot.debian.org/archive/{archive}/{snapshot}/pool/main/{prefix}/{source}/"
+ORIGINS = ("debian", "alpine", "msys2")
 # GitHub Releases take only smaller files.
 SIZE_LIMIT = 2 << 30
 # Processors of the Linux images (x86_64: Windows, Ubuntu; aarch64: Mac).
@@ -111,6 +113,46 @@ def apkbuild_sources(apkbuild: Path) -> list[str]:
     return files
 
 
+def dsc_files(dsc: str) -> list[tuple[str, str]]:
+    """Files of a Debian source package with their SHA-256."""
+    files, inside = [], False
+    for line in dsc.splitlines():
+        if line.startswith("Checksums-Sha256:"):
+            inside = True
+            continue
+        if inside and line.startswith(" "):
+            sha, _size, name = line.split()
+            files.append((name, sha))
+        elif inside:
+            break
+    if not files:
+        raise ValueError("no Checksums-Sha256 in the .dsc")
+    return files
+
+
+def debian_source(source: str, version: str, snapshot: str, cache: Path) -> list[tuple[str, Path]]:
+    """The .dsc and its files, from the main archive or the security one."""
+    plain = version.split(":", 1)[-1]
+    prefix = source[:4] if source.startswith("lib") else source[0]
+    errors = []
+    for archive in ("debian", "debian-security"):
+        base = SNAPSHOT.format(archive=archive, snapshot=snapshot, prefix=prefix, source=source)
+        try:
+            dsc = fetch(f"{base}{source}_{plain}.dsc", cache)
+        except OSError as e:
+            errors.append(f"{archive}: {e}")
+            continue
+        out = [(f"{source}_{plain}.dsc", dsc)]
+        for name, sha in dsc_files(dsc.read_text(errors="replace")):
+            path = fetch(base + name, cache)
+            if hashlib.sha256(path.read_bytes()).hexdigest() != sha:
+                path.unlink()
+                sys.exit(f"{name}: SHA-256 does not match {source}_{plain}.dsc")
+            out.append((name, path))
+        return out
+    sys.exit(f"source {source} {version} not in the snapshot {snapshot}: {'; '.join(errors)}")
+
+
 def write(out: Path, version: str, expected: list[str], members: list[tuple[str, Path]], index: list[str]) -> None:
     """One archive for each origin; the first part of a path in it says which."""
     found = set()
@@ -157,14 +199,25 @@ def main(root: str, work: str, out: str, release: str) -> None:
     members: list[tuple[str, Path]] = []
     index: list[str] = []
 
-    origins = {}
+    # The Linux images (spec features/sandbox/linux.md §Obraz).
+    lock = (root_p / "package/image-debian.lock").read_text()
+    snapshot = re.search(r"^# snapshot (\S+)", lock, re.MULTILINE)[1]
+    sources: dict[tuple[str, str], list[str]] = {}
     for arch in ARCHS:
         for line in (root_p / f"dist/prebuilt/vm-{arch}/copyleft.tsv").read_text().splitlines():
-            pkg, version, origin, commit, licence = line.split("\t")
+            pkg, version, source, source_version, licence = line.split("\t")
             entry = f"{pkg} {version} ({licence})"
-            known = origins.setdefault((origin, commit), [])
+            known = sources.setdefault((source, source_version), [])
             if entry not in known:
                 known.append(entry)
+    for (source, version), pkgs in sorted(sources.items()):
+        folder = f"debian/{source}-{version.replace(':', '_')}"
+        expected.append(folder)
+        for name, path in debian_source(source, version, snapshot, cache):
+            members.append((f"{folder}/{name}", path))
+        index.append(f"- {folder}: {', '.join(pkgs)}; postup sestavení: dpkg-source -x {source}_*.dsc a debian/rules")
+
+    origins: dict[tuple[str, str], list[str]] = {}
     # QEMU for Ubuntu (spec ubuntu.md §Původ QEMU).
     for line in (root_p / "package/qemu-alpine.lock").read_text().splitlines():
         if not line.strip() or line.startswith("#"):
@@ -226,20 +279,6 @@ def main(root: str, work: str, out: str, release: str) -> None:
         members.append((f"{folder}/{file}", fetch(MSYS2_SOURCES + file, cache)))
         index.append(f"- {folder}: {name} ({licence}); postup sestavení: PKGBUILD ve zdrojovém balíčku")
 
-    components = json.loads((root_p / "package/chromium/chromium-components.json").read_text())
-    commit = components["commit"]
-    for c in components["components"]:
-        if not SOURCE_LICENSES.search(c.get("license", "")):
-            continue
-        folder = "chromium/" + c["path"].replace("/", "_")
-        expected.append(folder)
-        if "repository" in c:
-            url = c["repository"].removesuffix(".git") + f"/+archive/{c['revision']}.tar.gz"
-        else:
-            url = CHROMIUM.format(commit=commit, path=c["path"])
-        members.append((f"{folder}/source.tar.gz", fetch(url, cache)))
-        index.append(f"- {folder}: {c['name']} ({c['license']}), {url}")
-    index.append(f"- chromium/ – celé Chromium té revize: https://chromium.googlesource.com/chromium/src/+/{commit}")
     write(Path(out), release, expected, members, index)
 
 

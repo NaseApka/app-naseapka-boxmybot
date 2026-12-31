@@ -12,6 +12,13 @@ use crate::i18n::tr;
 
 /// Detail of a browser step nobody finished; shown as skipped.
 pub const NOT_CLICKED: &str = "the test page was not opened";
+/// Detail of the screenshot without the add-on Prohlížeč; shown as skipped,
+/// not a failure (`addons/R4`).
+pub const BROWSER_NOT_INSTALLED: &str = "the browser add-on is not installed";
+/// Detail of the browser steps while the add-on Prohlížeč is being
+/// installed; shown as skipped without waiting (spec features/app/addons.md
+/// §Diagnostika).
+pub const BROWSER_INSTALLING: &str = "the browser add-on is being installed";
 /// Detail of the agent step before any agent connected; shown as skipped.
 pub const NOT_CONNECTED: &str = "no agent has connected yet";
 
@@ -102,8 +109,12 @@ impl Step {
 pub struct Failure {
     /// Czech, what to do.
     pub advice: String,
-    /// Technical detail for the advanced mode and the text for AI.
+    /// Technical detail under „Podrobnosti“ and the text for AI.
     pub detail: String,
+    /// The add-on whose check or installation failed; Opravit installs it
+    /// again (spec features/app/repair.md §Tlačítko Opravit).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub addon: Option<String>,
 }
 
 impl Failure {
@@ -111,6 +122,31 @@ impl Failure {
         Self {
             advice: step.advice(),
             detail: detail.into(),
+            addon: None,
+        }
+    }
+}
+
+/// What Opravit does at a failed step (`repair/R3`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Repair {
+    /// The system part of Linux is made again.
+    SystemPart,
+    /// The add-on is uninstalled and installed again.
+    Addon(String),
+}
+
+impl Step {
+    /// `None` where the cause is outside the app: only advice stays.
+    pub fn repair(self, failure: &Failure) -> Option<Repair> {
+        match self {
+            Self::Linux | Self::Files | Self::Command => Some(Repair::SystemPart),
+            Self::WebServer => failure.addon.clone().map(Repair::Addon),
+            Self::Internet
+            | Self::AllowedDomain
+            | Self::DeniedDomain
+            | Self::UserBrowser
+            | Self::Agent => None,
         }
     }
 }
@@ -146,7 +182,8 @@ pub async fn run(probe: &dyn Probe, mut report: impl FnMut(Step, Outcome) + Send
         }
         report(step, Outcome::Running);
         let result = probe.step(step).await;
-        let ok = result.is_ok();
+        let ok = result.is_ok()
+            || matches!(&result, Err(f) if f.detail == BROWSER_NOT_INSTALLED || f.detail == BROWSER_INSTALLING);
         report(
             step,
             match result {
@@ -155,6 +192,13 @@ pub async fn run(probe: &dyn Probe, mut report: impl FnMut(Step, Outcome) + Send
                     Outcome::Skipped(tr("diag-browser-not-clicked"))
                 }
                 Err(f) if f.detail == NOT_CONNECTED => Outcome::Skipped(tr("diag-advice-agent")),
+                Err(f) if f.detail == BROWSER_NOT_INSTALLED => {
+                    Outcome::Skipped(tr("diag-browser-not-installed"))
+                }
+                Err(f) if f.detail == BROWSER_INSTALLING => Outcome::Skipped(crate::i18n::tr_args(
+                    "diag-addon-installing",
+                    &[("addon", tr("addon-browser-name").into())],
+                )),
                 Err(f) => {
                     // Written once here, where the failure is handled (U-76).
                     crate::events::error("diagnostics", step.failure_code())
@@ -251,16 +295,15 @@ fn clean(text: &str, env: &Environment) -> String {
 }
 
 /// Line for `--test`.
-pub fn console_line(step: Step, outcome: &Outcome, advanced: bool) -> Option<String> {
+pub fn console_line(step: Step, outcome: &Outcome) -> Option<String> {
     let name = step.name();
     Some(match outcome {
         Outcome::Running => return None,
         Outcome::Ok => format!("[ OK ] {name}"),
         Outcome::Skipped(why) => format!("[ -- ] {name}: {why}"),
-        Outcome::Failed(f) if advanced => {
+        Outcome::Failed(f) => {
             format!("[CHYBA] {name}: {}\n        {}", f.advice, f.detail)
         }
-        Outcome::Failed(f) => format!("[CHYBA] {name}: {}", f.advice),
     })
 }
 
@@ -312,6 +355,32 @@ mod tests {
         assert!(seen.iter().all(|(_, o)| *o == Outcome::Ok));
     }
 
+    /// addons.md AK 13 (U-156): while the add-on Prohlížeč is being
+    /// installed both browser steps are skipped with its text, no failure.
+    #[test]
+    fn the_browser_steps_are_skipped_while_the_add_on_is_installed() {
+        let installing = |step| (step, Err(Failure::new(step, BROWSER_INSTALLING)));
+        let (ok, seen) = finished(Fake(HashMap::from([
+            installing(Step::WebServer),
+            installing(Step::UserBrowser),
+        ])));
+        assert!(ok);
+        let text = crate::i18n::tr_args(
+            "diag-addon-installing",
+            &[("addon", tr("addon-browser-name").into())],
+        );
+        // The Czech text is the one of the spec.
+        assert!(
+            include_str!("../locales/cs/app.ftl").contains(
+                "diag-addon-installing = Doplněk { $addon } se právě instaluje; po dokončení spusťte kontrolu znovu."
+            )
+        );
+        for step in [Step::WebServer, Step::UserBrowser] {
+            let outcome = &seen.iter().find(|(x, _)| *x == step).unwrap().1;
+            assert_eq!(outcome, &Outcome::Skipped(text.clone()), "{step:?}");
+        }
+    }
+
     #[test]
     fn without_internet_allowed_domain_is_skipped_others_finish() {
         // Criterion 2.
@@ -360,5 +429,32 @@ mod tests {
         let text = ai_text(&[(Step::Files, Outcome::Failed(fail))], &env);
         assert!(text.contains(r"%USERPROFILE%\AppData"), "{text}");
         assert!(!text.contains("novakova"), "{text}");
+    }
+}
+
+/// What `--test` prints before the welcome screen is passed (spec
+/// features/app/diagnostics.md, `ui/R11`).
+pub const SETUP_FIRST: &str = "Finish setup in the BoxMyBot window first.";
+
+/// `--test` runs only after the user agreed on the welcome screen (`ui/R11`).
+pub fn test_allowed(setup_finished: bool) -> Result<(), &'static str> {
+    if setup_finished {
+        Ok(())
+    } else {
+        Err(SETUP_FIRST)
+    }
+}
+
+#[cfg(test)]
+mod setup_gate_tests {
+    use super::*;
+
+    #[test]
+    fn the_test_does_not_run_before_the_welcome_screen_is_passed() {
+        assert_eq!(
+            test_allowed(false),
+            Err("Finish setup in the BoxMyBot window first.")
+        );
+        assert_eq!(test_allowed(true), Ok(()));
     }
 }

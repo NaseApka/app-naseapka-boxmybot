@@ -1,0 +1,14 @@
+#!/bin/sh
+# system-net: the network namespace `system` of apt, for install_package and
+# add-ons (spec features/sandbox/linux.md §Systémové balíčky). Its only way
+# out is its own netgate, which the core starts and for which the core
+# allows only the default list. Projects and the browser never enter it.
+set -e
+[ -e /run/netns/system ] && exit 0
+ip netns add system
+ip netns exec system ip link set lo up
+ip netns exec system ip link add gate0 type dummy
+ip netns exec system ip link set gate0 up
+ip netns exec system ip addr add 192.0.0.8/32 dev gate0
+ip netns exec system ip route add default dev gate0
+ip netns exec system nft -f /usr/lib/boxmybot/netgate.nft

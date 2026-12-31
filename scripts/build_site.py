@@ -65,6 +65,15 @@ SECURITY = [
 # Images with text have a variant for every language.
 WITH_TEXT = {name for name, _ in SECURITY if name.endswith(".svg")}
 ANCHORS = ROOT / "doc/site-anchors.txt"
+# Removed pages: their addresses and anchors go to the start of another page
+# in the same language (spec features/app/website.md §Stálé odkazy).
+REMOVED = {"separate-account.html": "installation.html"}
+MOVED = """<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>BoxMyBot</title>
+<link rel="canonical" href="%(page)s">
+<meta http-equiv="refresh" content="0; url=%(page)s">
+</head><body><p><a href="%(page)s">%(page)s</a></p></body></html>
+"""
 REPOSITORY = "https://github.com/NaseApka/app-naseapka-boxmybot"
 MDBOOK = "0.5.4"
 MDBOOK_SHA256 = "3f28de05dafca9d0f2eab99c662116b0e37b89b1d96a08f8f430b9eeae958cd7"
@@ -446,7 +455,7 @@ def current_anchors(documents: dict[str, str]) -> list[str]:
 
 def check_published(current: list[str]) -> None:
     published = published_anchors()
-    gone = [a for a in published if a not in current]
+    gone = [a for a in published if a not in current and a.partition("#")[0] not in REMOVED]
     new = [a for a in current if a not in published]
     if gone:
         raise SiteError(f"zveřejněná adresa zmizela: {', '.join(gone)}")
@@ -635,6 +644,8 @@ def build(output: Path) -> None:
             built = build_language(language, all_documents[language], names)
             shutil.copytree(built, site / language)
             shutil.rmtree(built.parent)
+            for removed, target in REMOVED.items():
+                (site / language / removed).write_text(MOVED % {"page": target}, "utf-8")
         # The root and the addresses of the one-language web pick the language.
         pages = sorted(p.relative_to(site / "en").as_posix() for p in (site / "en").glob("*.html"))
         for name in pages:
@@ -651,7 +662,7 @@ def build(output: Path) -> None:
                     raise SiteError(f"na webu chybí přesměrování {name}")
                 parsed = Page()
                 parsed.feed((site / language / name).read_text("utf-8"))
-                if anchor and anchor not in parsed.ids:
+                if anchor and name not in REMOVED and anchor not in parsed.ids:
                     raise SiteError(f"na webu chybí /{language}/{address}")
         shutil.rmtree(output, ignore_errors=True)
         shutil.copytree(site, output)

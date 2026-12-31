@@ -39,17 +39,19 @@ Rozšíření připravené na jednom systému na jiném nefunguje.
 ## ChatGPT/Codex
 
 1. Stiskněte **Propojit agenta**, vyberte ChatGPT/Codex a pokračujte.
-2. Stiskněte **Zkopírovat** a potom **Otevřít soubor**. Celý obsah souboru
-   nahraďte zkopírovaným textem a uložte. Nabídne-li Poznámkový blok vytvoření
-   souboru, zvolte **Ano**. Text přidává jen propojení, vaše dosavadní volby
-   v něm zůstávají. Appka do souboru sama nezapisuje.
+2. Stiskněte **Zkopírovat** a potom **Otevřít soubor**. Zkopírovaný blok
+   vložte na konec souboru a uložte; chybí-li soubor, Poznámkový blok nabídne
+   jeho vytvoření, zvolte **Ano**. Blok obsahuje jen propojení s BoxMyBot,
+   ostatní volby v souboru zůstanou. Appka do souboru sama nezapisuje.
 3. Codex úplně ukončete a znovu spusťte.
 
 Soubor nastavení je `%USERPROFILE%\.codex\config.toml`, na Macu a Linuxu
 `~/.codex/config.toml`.
 
-Pokud současný soubor nejde přečíst, appka to řekne a připraví jen vlastní část;
-tu do souboru doplňte a zbytek nemažte.
+Appka soubor jen čte. Je-li v něm propojení už správně, okno řekne **Už je
+nastaveno**. Liší-li se, okno ukáže jen tabulku `[mcp_servers.boxmybot]`
+s vyznačenými rozdíly a opravený blok, kterým ji nahradíte. Není-li soubor
+platný, okno ukáže číslo řádku s chybou.
 
 <a id="tool-approval"></a>
 

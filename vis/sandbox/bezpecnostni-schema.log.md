@@ -19,3 +19,11 @@
 ## 2026-12-16 23:16
 
 - Schváleno člověkem
+
+## 2026-12-23 21:58
+
+- Upraveno agentem: vestavěný prohlížeč appky přesunut dovnitř Linuxu, jeho provoz jde přes proxy appky (browser/R1, browser/R6, browser/R7, addons/R1, sandbox/R14, network/R14); Linux ve Windows popsán i s rychlou virtualizací (WHP), čeká na schválení člověkem
+
+## 2026-12-23 23:01
+
+- Schváleno člověkem

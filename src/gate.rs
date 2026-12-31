@@ -90,6 +90,10 @@ struct Recent {
     blocked: Blocked,
 }
 
+/// The "folder" of the namespace `system` of apt (spec linux.md
+/// §Systémové balíčky): no project has it, so no exception or set applies.
+pub const SYSTEM: &str = "\u{0}system";
+
 pub struct Gate {
     projects: PathBuf,
     state: PathBuf,
@@ -159,7 +163,8 @@ impl Gate {
         out
     }
 
-    /// One connection from the tunnel of the project at `folder`.
+    /// One connection from the tunnel of the project at `folder`, or of the
+    /// namespace `system` of apt at [`SYSTEM`].
     pub async fn handle<S>(self: Arc<Self>, folder: PathBuf, mut stream: S)
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -175,7 +180,8 @@ impl Gate {
                 let _ = stream.shutdown().await;
             }
             (Some("C"), Some(target), Some("80"), None)
-                if target.eq_ignore_ascii_case(crate::git_relay_http::HOST) =>
+                if target.eq_ignore_ascii_case(crate::git_relay_http::HOST)
+                    && folder != Path::new(SYSTEM) =>
             {
                 // The backup of this project, never another repository
                 // (`github/R7`).
@@ -242,6 +248,10 @@ impl Gate {
     }
 
     fn config(&self, folder: &Path) -> (Vec<Permission>, Vec<domains::SetRef>, State) {
+        if folder == Path::new(SYSTEM) {
+            // Only the default list, never exceptions of a project.
+            return (Vec::new(), Vec::new(), State::default());
+        }
         // Read for every connection: a change of the file applies at once
         // and an invalid one grants nothing new (`network/R6`).
         let config = ProjectsFile::open(self.projects.clone()).get(folder);

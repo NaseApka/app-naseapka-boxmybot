@@ -35,6 +35,19 @@ impl Picker {
         self.chosen()
     }
 
+    /// Opens a file dialog without its own button; [`Picker::take`] gives
+    /// the result.
+    pub fn start(&mut self, ctx: &egui::Context, dialog: rfd::FileDialog) {
+        if self.0.is_none() {
+            self.run(ctx, move || dialog.pick_file());
+        }
+    }
+
+    /// The path chosen after [`Picker::start`], once.
+    pub fn take(&mut self) -> Option<PathBuf> {
+        self.chosen()
+    }
+
     fn run(
         &mut self,
         ctx: &egui::Context,

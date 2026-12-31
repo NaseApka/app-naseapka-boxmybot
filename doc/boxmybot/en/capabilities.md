@@ -15,16 +15,18 @@
 - The **Stop work** button in the window or the icon menu immediately ends
   everything the agents are doing and turns off Linux. The agents then can't start anything until
   you press **Resume**.
-- It runs the agent's commands in a separate Linux. It contains Python, uv (Python
+- It runs the agent's commands in a separate Linux (Debian). It contains Python, uv (Python
   environment management), git, curl, ripgrep, jq, xmlstarlet, ImageMagick (converting,
   resizing and rotating images including HEIC, JPEG, PNG and WebP), exiftool and common
-  Linux tools.
+  Linux tools. The agent can install further programs from Debian.
 - On request it starts a background command, such as a web server, and lets the agent read
   its output and stop it.
 - It sets up git in the project so versions can be saved. Changes and versions are also shown
   in the project detail.
-- It opens the project server's page in a built-in browser without a window, takes
-  a screenshot for computer or mobile and finds errors on the page.
+- It opens the project server's page in a browser without a window, takes
+  a screenshot for computer or mobile and finds errors on the page. The browser
+  (Chromium) is not part of the installation: it is the **Browser** add-on, which
+  the app installs when the agent first needs it and you allow it.
 - It backs up projects to private repositories on your GitHub, downloads them on
   another computer and also backs up the app settings.
 - When a project folder disappears (you rename, move or delete it), it opens a warning within
@@ -44,15 +46,11 @@
   didn't upload to the server.
 - In the project detail, after confirmation, it resets the environment (deletes the home in Linux)
   or deletes the project: the folder goes to the trash and the project data in the app is deleted.
-- Project templates: you add a zip file (one with a license only after you agree) and create
-  a project from it in the window or at the agent's request. The project gets files, git
-  and a starting prompt for the agent; settings from the template apply only after you
-  confirm them.
+- Project templates: you add a zip file and create a project from it in the window or at the agent's request. The project gets the content of the zip and git; a template with the same name replaces the one added before.
 - The agent saves work in progress as changes, accepts them, returns to an earlier
   state and releases versions when you say so, all only on this computer.
-- At first start it asks whether you want to use it in this computer account
-  or in a separate account (safer separation of data from the agent); no agent
-  connects until you choose.
+- At first start it shows a welcome and a note about the license; no agent
+  connects until you press **Continue**.
 - The “Check that everything works” button (or `--test` from the command line)
   verifies Linux, files, commands, the web server, the internet, allowed
   and disallowed addresses, a regular browser and the agent connection. On an error it says what
@@ -69,9 +67,11 @@
 - **Commands run separately.** Linux has no network card and sees only those
   computer files the app gives it: the folders of allowed projects the agent
   is currently working in.
-  If separation can't be ensured, Linux doesn't start.
+  If separation can't be ensured, Linux doesn't start. The Browser add-on also
+  runs only in Linux, in the project's network and under its own user, never
+  directly on the computer.
 - **Commands can reach only allowed addresses.** Without asking, only packages for
-  Python and Alpine Linux. You allow each further address, for one
+  Python and for Debian. You allow each further address, for one
   project: domain, protocol (for example `https` or `ssh`) and port. The agent can
   ask for it; only a person in the app window can allow it. Commands can't reach the local network
   or this computer, unless you enter an address on the local network

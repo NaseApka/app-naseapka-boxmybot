@@ -1,0 +1,29 @@
+' title: Stav šablony v detailu projektu
+' type: wireframe
+' req: templates/R13, templates/R14
+@startsalt
+{
+{
+  Šablona <b>webova-aplikace</b> | [ Zkontrolovat novou verzi ]
+  {^"<b>1 · Šablona je aktuální</b>"
+    <color:#2E7D32>Projekt má aktuální šablonu, verze 2.3.</color>
+  }
+  {^"<b>2 · Čeká verze k potvrzení</b>"
+    <color:#B35C00>Je k dispozici verze 2.4. Čeká na vaše potvrzení.</color>
+    { [ Zobrazit změny ] | [ Potvrdit ] }
+  }
+  {^"<b>3 · Rozpracované zapracování</b>"
+    <color:#B35C00>Zapracováno 2 z 3 verzí (2.2 a 2.3), zbývá 2.4.</color>
+    Projekt je uložen, ke stavu se jde vrátit.
+  }
+  {^"<b>4 · Neplatný odkaz</b>"
+    <color:#B00020>Šablonu nejde aktualizovat: odkaz už neplatí, například po odhlášení z kurzu.</color>
+    <color:#B00020>Projekt zůstal beze změny.</color>
+  }
+  {^"<b>5 · Zdroj nedostupný</b>"
+    <color:#B35C00>Zdroj šablony teď neodpovídá. Appka to zkusí znovu při další kontrole.</color>
+    Projekt zůstal beze změny.
+  }
+}
+}
+@endsalt

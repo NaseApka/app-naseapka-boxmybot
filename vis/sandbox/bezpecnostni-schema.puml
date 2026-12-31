@@ -1,6 +1,6 @@
 ' title: Bezpečnostní schéma: kde co běží a kudy co teče
 ' type: deployment
-' req: sandbox/R1, sandbox/R3, sandbox/R7, sandbox/R9, projects/R3, projects/R4, projects/R9, projects/R10, projects/R16, mcp/R1, mcp/R5, mcp/R8, mcp/R18, mcp/R19, mcp/R20, network/R1, network/R2, network/R12, network/R13, network/R15, network/R16, github/R4, github/R7, browser/R1, browser/R2, remote/R1, remote/R2, remote/R7, backup/R1, backup/R2
+' req: sandbox/R1, sandbox/R3, sandbox/R7, sandbox/R9, projects/R3, projects/R4, projects/R9, projects/R10, projects/R16, mcp/R1, mcp/R5, mcp/R8, mcp/R18, mcp/R19, mcp/R20, network/R1, network/R2, network/R12, network/R13, network/R15, network/R16, github/R4, github/R7, browser/R1, browser/R2, browser/R6, browser/R7, addons/R1, sandbox/R14, remote/R1, remote/R2, remote/R7, backup/R1, backup/R2, network/R14, sandbox/R2
 @startuml
 title Bezpečnostní schéma: kde co běží a kudy co teče
 
@@ -20,12 +20,12 @@ rectangle "Počítač uživatele (každý podporovaný systém)" as WIN #EAF3FB 
   folder "Složka projektu\n(v kořenovém adresáři)" as PROJ #FFFFFF
   artifact "Ostatní soubory v počítači" as OTHER #FFFFFF
   rectangle "Běžný prohlížeč uživatele" as BROW #FFFFFF
-  rectangle "Vestavěný prohlížeč appky" as BI #FFFFFF
   rectangle "Vlastní příkazy agenta\n(mimo appku)" as OWN #FFFFFF
 
   rectangle "Izolované prostředí bez práv správce\n(Windows: AppContainer,\nMac: virtualizace systému,\nUbuntu: omezené prostředky)" as ISO #E8EAF6 {
-    rectangle "Linux\n(Windows: emulátor QEMU,\nMac: virtuální počítač,\nUbuntu: QEMU s KVM)\npříkazy projektu jako uživatel bez práv roota" as LINUX #FFFFFF {
+    rectangle "Linux\n(Windows: emulátor QEMU,\nsoftwarově nebo s rychlou virtualizací,\nMac: virtuální počítač,\nUbuntu: QEMU s KVM)\npříkazy projektu jako uživatel bez práv roota" as LINUX #FFFFFF {
       rectangle "Server projektu\n(zpřístupněný)" as SRV #FFFFFF
+      rectangle "Vestavěný prohlížeč appky (Chromium)\ndoplněk, do Linuxu se instaluje na žádost" as BI #FFFFFF
     }
   }
 }
@@ -54,6 +54,7 @@ APP -[#2E7D32,bold]-> U : 10 · dotaz na doménu, protokol a port s důvodem\n(j
 BROW -[#2E7D32,bold]-> APP : 11 · zpřístupněná stránka,\njen z tohoto počítače
 APP -[#2E7D32,bold]-> SRV : 11 · předání na server\nprojektu
 APP -[#2E7D32,bold]-> BI : 12 · otevře stránku projektu;\nsnímek uloží do dočasných\nsouborů projektu
+BI -[#2E7D32,bold]-> APP : 15 · veškerý provoz prohlížeče\n(stránka, obrázky, skripty)\njen přes proxy appky
 APP -[#2E7D32,bold]-> REMSRV : 13 · přenos souborů mimo Linux;\nheslo nebo klíč z úložiště hesel,\nagent je nedostane; jen složka téhož projektu
 APP -[#2E7D32,bold]-> BACKUP : 14 · záloha nastavení a zašifrovaných hesel;\nagent k ní nemá přístup
 

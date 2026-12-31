@@ -28,6 +28,40 @@ pub struct Progress {
     pub step: Step,
 }
 
+/// Target folders of downloads that are waiting or running: their record
+/// may exist before the folder, which is not a missing folder (U-134).
+static DOWNLOADING: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Marks the target folder as being downloaded until the guard goes.
+pub fn mark(target: PathBuf) -> Downloading {
+    DOWNLOADING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(target.clone());
+    Downloading(target)
+}
+
+/// Whether the folder is being downloaded.
+pub fn is_downloading(folder: &Path) -> bool {
+    DOWNLOADING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|f| store::same_folder(f, folder))
+}
+
+/// Ends the mark of one target folder.
+pub struct Downloading(PathBuf);
+
+impl Drop for Downloading {
+    fn drop(&mut self) {
+        let mut list = DOWNLOADING.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(at) = list.iter().position(|f| f == &self.0) {
+            list.remove(at);
+        }
+    }
+}
+
 /// The name of the folder: the name of the repository.
 pub fn folder_name(repository: &str) -> &str {
     repository.rsplit('/').next().unwrap_or(repository)
@@ -52,28 +86,49 @@ pub fn prepare(state: &Path, temporary: &Path, repository: &str) -> Result<(), S
     Ok(())
 }
 
-/// Commands of git in Linux, in the temporary folder.
-pub fn commands(default_branch: &str) -> Vec<Vec<String>> {
-    let words = |list: &[&str]| list.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
-    let mut out = vec![words(&[
+/// The fetch of git in Linux, in the temporary folder.
+pub fn fetch() -> Vec<String> {
+    [
         "fetch",
         "-q",
         "--tags",
         "origin",
         "+refs/heads/*:refs/remotes/origin/*",
-    ])];
-    if !default_branch.is_empty() {
-        let remote = format!("origin/{default_branch}");
-        out.push(words(&[
-            "checkout",
-            "-q",
-            "-B",
-            default_branch,
-            "--track",
-            &remote,
-        ]));
+    ]
+    .iter()
+    .map(|w| (*w).to_owned())
+    .collect()
+}
+
+/// Asks git whether the fetched repository has `main`.
+pub fn has_main() -> Vec<String> {
+    ["rev-parse", "--verify", "-q", "refs/remotes/origin/main"]
+        .iter()
+        .map(|w| (*w).to_owned())
+        .collect()
+}
+
+/// The branch to check out: the main branch `main` (spec
+/// features/github/changes.md), not the default branch of GitHub, which
+/// is the first pushed one and can be a change; without `main` the default
+/// branch. `None`: an empty repository.
+pub fn branch(has_main: bool, default_branch: &str) -> Option<&str> {
+    if has_main {
+        Some("main")
+    } else if default_branch.is_empty() {
+        None
+    } else {
+        Some(default_branch)
     }
-    out
+}
+
+/// The checkout of the branch.
+pub fn checkout(branch: &str) -> Vec<String> {
+    let remote = format!("origin/{branch}");
+    ["checkout", "-q", "-B", branch, "--track", &remote]
+        .iter()
+        .map(|w| (*w).to_owned())
+        .collect()
 }
 
 /// Moves the finished folder into the root and the record with it.
@@ -217,11 +272,26 @@ mod tests {
     }
 
     #[test]
-    fn git_fetches_all_and_checks_out_the_default_branch() {
-        let list = commands("main");
-        assert_eq!(list[0][0], "fetch");
-        assert!(list[0].contains(&"--tags".to_owned()));
-        assert_eq!(list[1].join(" "), "checkout -q -B main --track origin/main");
-        assert_eq!(commands("").len(), 1, "an empty repository");
+    fn a_marked_folder_is_downloading_until_the_guard_goes() {
+        let folder = PathBuf::from("/root/u134-project");
+        assert!(!is_downloading(&folder));
+        let guard = mark(folder.clone());
+        assert!(is_downloading(&folder));
+        drop(guard);
+        assert!(!is_downloading(&folder));
+    }
+
+    #[test]
+    fn git_fetches_all_and_checks_out_main_before_the_default_branch() {
+        assert_eq!(fetch()[0], "fetch");
+        assert!(fetch().contains(&"--tags".to_owned()));
+        assert_eq!(
+            checkout("main").join(" "),
+            "checkout -q -B main --track origin/main"
+        );
+        // U-135: GitHub's default branch was the first pushed change.
+        assert_eq!(branch(true, "change/2026-12-27-uvod"), Some("main"));
+        assert_eq!(branch(false, "master"), Some("master"));
+        assert_eq!(branch(false, ""), None, "an empty repository");
     }
 }

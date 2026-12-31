@@ -36,6 +36,11 @@ FAKE_APP = """#!/bin/sh
 case "$1" in
     --quit) exit 0 ;;
     --register) echo registered > "$HOME/register.log" ;;
+    --swap-installation)
+        # The real app swaps in one step (installation.rs put_in_place).
+        d=$(cd "$(dirname "$0")" && pwd); d=${d%/Contents/MacOS}; t=${d%.new}
+        if [ -e "$t" ]; then mv "$t" "$t.swap" && mv "$d" "$t" && mv "$t.swap" "$d"
+        else mv "$d" "$t"; fi ;;
     *) echo "started $*" > "$HOME/start.log" ;;
 esac
 """

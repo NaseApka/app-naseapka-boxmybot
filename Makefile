@@ -47,7 +47,7 @@ $(foreach arch,$(WINDOWS_ARCHS),$(if $(WINDOWS_TARGET_$(arch)),,$(error unknown 
 LLVM_MINGW := $(abspath $(TARGET_DIR))/llvm-mingw-$(shell sed -n 's/^version="\(.*\)"/\1/p' scripts/install_llvm_mingw.sh)
 export PATH := $(PATH):$(LLVM_MINGW)/bin
 
-.PHONY: site prototype update-locks check check-macos check-unsafe check-events fmt prebuilt linux windows macos dist release-files install-scripts template-fixtures clean-dist check-size toolchain-x86_64 toolchain-aarch64
+.PHONY: site prototype update-locks check check-macos check-unsafe check-events fmt prebuilt dev windows-dev linux windows macos dist release-files install-scripts template-fixtures clean-dist check-size toolchain-x86_64 toolchain-aarch64
 
 # `unsafe` may be allowed only in src/win32 and src/macos, a file or a directory
 # (SPEC.md §Volání systému s `unsafe`).
@@ -104,11 +104,35 @@ update-locks:
 
 PKG_LINUX := $(APP)-$(VERSION)-x86_64-linux
 
+# Cargo profile of the packages for users (Cargo.toml [profile.release]) and of
+# the local builds (`make dev`, `make windows-dev`: [profile.fast], no LTO).
+# The output directory of a profile is named after it.
+build_linux = cargo build --profile $(1) --locked --target $(LINUX_TARGET)
+build_windows = cargo build --profile $(1) --locked --target $(WINDOWS_TARGET_$(2))
+
+# Local development and the local release candidate (SPEC.md §Build a výstupy):
+# only the package directory, the same as `make linux` / `make windows` make,
+# without archive and installer.
+dev:
+	$(call build_linux,fast) --features dev-start-delay
+	$(call package,linux,$(PKG_LINUX),$(TARGET_DIR)/$(LINUX_TARGET)/fast,,$(EXTRA_BINS_LINUX),x86_64)
+	# The test data of templates for the tester, as they are now.
+	rm -rf $(DIST)/templates
+	cp -r tests/fixtures/templates $(DIST)/templates
+
+windows-dev: $(addprefix dev-windows-,$(WINDOWS_ARCHS))
+	@:
+
+dev-windows-%: toolchain-%
+	$(call build_windows,fast,$*) --features dev-start-delay
+	$(call package,windows,$(APP)-$(VERSION)-$*-windows,$(TARGET_DIR)/$(WINDOWS_TARGET_$*)/fast,.exe,$(EXTRA_BINS_WINDOWS),$*)
+
 # Packages (SPEC.md §Distribuční balíček): binary + README + CHANGELOG + LICENSE +
 # the app's own files from package/<platform>/, then the optional
 # package/prepare.sh <platform> <dir> <processor> hook (e.g. downloads a bundled tool).
+# Archives and the installer are built on GitHub by release.yml, not locally.
 linux:
-	cargo build --release --locked --target $(LINUX_TARGET)
+	$(call build_linux,release)
 	$(call package,linux,$(PKG_LINUX),$(TARGET_DIR)/$(LINUX_TARGET)/release,,$(EXTRA_BINS_LINUX),x86_64)
 	$(call archive_tar,$(PKG_LINUX))
 
@@ -116,7 +140,7 @@ windows: $(addprefix windows-,$(WINDOWS_ARCHS))
 
 windows-%: PKG = $(APP)-$(VERSION)-$*-windows
 windows-%: toolchain-%
-	cargo build --release --locked --target $(WINDOWS_TARGET_$*)
+	$(call build_windows,release,$*)
 	$(call package,windows,$(PKG),$(TARGET_DIR)/$(WINDOWS_TARGET_$*)/release,.exe,$(EXTRA_BINS_WINDOWS),$*)
 	$(call archive_zip,$(PKG))
 ifeq ($(WINDOWS_INSTALLER),1)

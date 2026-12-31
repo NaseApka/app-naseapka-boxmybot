@@ -1,41 +1,79 @@
-# TODO – UX test (přerušeno 21. 12. 2026)
+# rc.16 přetest 31. 12. 13:40
+- Linux: U-164–U-167 ověřeny opravené (výsledek vedoucímu vydání). Windows U-166 a addons/R3 neověřeny.
+- Další krok: čekat na zadání testu z konceptu vydání v0.3.0 – jen Linux a Windows: instalace-a-start S1, S8, aktualizace S1, odinstalace S1.
 
-Trvalé pokyny člověka jsou v pokyny.md – číst před každým testem (hlavně: u dalšího RC jen ověřit opravy odeslaných nálezů, ostré vydání netestovat; Shrek obrázek nehlásit; Windows VM je rychlý).
+# Přerušeno 31. 12. 2026 10:37 (aktualizováno 11:10) – navázat odsud (rc.15)
 
-## Hotovo
-- Kandidát 0.1.0-rc.2: průchod Linux + Windows, výsledek poslán vedoucímu vydání (303687f84073). Nálezy U-71, U-72, U-74 až U-82, U-83, U-91 ověřené; U-82, U-83, U-91 člověk potvrdil a jsou smazané. U-84 trvalá výjimka.
-- Odeslaných nálezů není žádný.
+## Hotové
+- rc.15 lokální průchod podle pokynů vedoucího (1b27d72cbcaa, 5b6cd87cf4e1, 48e5ff9d8f98) hotový kromě dvou scénářů níže; výsledky poslány vedoucímu (d5ba485e110e, cd29598534a3, 254c5189ca7a, bb7d9f44ff0c – čekají na schválení člověkem).
+- Ověřeno: U-157, U-158, U-159, U-160, U-161, U-162 (Linux i Windows). U-156 nejde vyvolat. U-163 odložený B-34. Nový U-164 (0 MB) odeslán implementátorovi (99cb88fdd664), o odložení rozhoduje člověk.
+- Prošlo: samooprava S4, S8, S5 (bez kroku poškozený doplněk – agent není root), doplnky S4, S9, instalace-a-start S2, S6, diagnostika S1.
+- Scénáře s krátkým časovým překryvem vyřazeny, pravidlo v pokyny.md. Všechny generace do rc.15 ackovány.
 
 ## Rozpracované
-- Neprovedeno v rc.2 (na pokyn člověka už se netestuje): Windows instalace S5 zbytek, S7, záznamy S2, šablony S1, S2, S5, aktualizace/odebrání šablony, hlavní okno S5–S7, jazyky S2, žádosti agenta, web S5; Linux žádost se šablonou, Ablehnen, záznamy S2.
-- Ve virtuálu Windows běží appka uživatele cml (po měření restartovaná, pruh „unerwartet beendet“ způsobil test). Windows uživatele cml jsou německy.
+- profily S7 k3 hotovo 11:25 (prošlo; nálezy U-165–U-167 odeslány).
 
 ## Další krok
-- Až přijde další kandidát: jen ověřit opravy případných odeslaných nálezů (teď žádné) a výsledek ohlásit app-release-lead. Linux spouštět s čistým jádrem (viz Pozor).
+S3a hotovo a posláno (32ea974b7b9d, 11:10). Dál profily S7 k3; výsledek po řádcích vedoucímu vydání. Pak čekat na kandidáta z GitHubu (instalace S1, S3, S7, S8, aktualizace S1, S3, odinstalace S1–S4, jazyky S4, samooprava S3, S7, doplnky S7 k2, macOS).
+Pozor: Windows – nikdy Stop-Process qemu* (zabije guest agenta), jen qemu-system*. vm_reset windows11 blokuje libvirt i pro ubuntu (~4 min).
 
-## Neprověřeno
-- Selhání instalačního příkazu (`install.ps1`, `install.sh`): skripty nejsou v sestaveních a stahují z vydání, které ještě není. Nepodařená tichá aktualizace z appky. Převzetí záznamu na Linuxu ověřené jen s ručně vytvořeným souborem.
-- Neúplně stažený instalátor spuštěný ručně ukáže anglické „NSIS Error“ bez kroku a kódu. Návod vede přes příkaz, který stažení ověřuje, proto ne nález.
-- Odinstalace na Ubuntu s fungující a se zamčenou klíčenkou.
-- Zastavení běžícího přenosu na server a odesílání na GitHub, nahrání vybrané verze na server, upozornění při smazání zálohovaného projektu (chybí testovací server a účet).
-- Uložení záznamů: v kontejneru bez portálu tlačítko nic neudělá ani neřekne, ověřit na skutečném Ubuntu; zaznamy S2 (plný disk, chybějící právo). Hlášení opakované stejné chyby. Datum změn kolem půlnoci. Nabídka paměti na počítači s méně než 8 GB.
-- Samotná doba ukončení na Linuxu (nový changelog slibuje pod sekundu); ve Windows skončila do 2 s po kliknutí.
-- Odinstalace staré MCP Buddy vedle BoxMyBot. MCP Buddy jednou skončila půl minuty po startu BoxMyBot, příčina neznámá; při další instalaci 17. 12. (08:29 UTC) se to neopakovalo, minutu po startu běžely obě.
-- Popisek ikony ve Windows s počtem připojených agentů (ve virtuálu se po najetí myší neukázal).
-- „Otevírám…“ u výběru souboru šablony.
-- Na čistém Ubuntu 26.04: ukládání tajemství do klíčenky, vestavěný prohlížeč, ikona, výběr složky, uložení rozšíření do Stažených souborů a instalace příkazem `install.sh`. Kontejner nemá D-Bus, portál, klíčenku ani internet a zakazuje sandbox prohlížeče.
-- Nový návod se skutečným Claude a Codexem (text do pokynů projektu); ve Windows ověřené jen zobrazení návodu.
-- Pád hned po startu (neobjevil se, cíleně nevyvolaný).
+Trvalé pokyny člověka jsou v pokyny.md – číst před každým testem.
+
+## Přerušeno 27. 12. – přetest 0.3.0 na pokyn vedoucího vydání
+- Hotové: U-119, U-120, U-121, U-122, U-123, U-124 ověřeny opravené (Linux dist 02:06, Windows dist 02:59); GitHub S1–S4, S5 kroky 1–2, doplnky S9 prošly. Výsledek poslán vedoucímu vydání (e1122ae358c9). U-126 = rozhodnutí specifikace (AppContainer), u editora specifikace. U-125 schválený (panel debc82700560), zatím neodeslaný. Generace builds-* potvrzeny až po builds-9b4fca58 (jen experimenty implementátora k U-126/R17, nic k testu).
+- Rozpracované: profily S7 (Ubuntu), GitHub S5 krok 3 = obnova zálohy na čistém počítači. Ve virtuálu ubuntu je připojený účet SampleNaseApka, projekt gh-test1, repo SampleNaseApka/gh-test1 existuje; klíčenka „Login“, heslo test. Oba virtuály uvolněné, Windows bez WHPX.
+- Další krok: projít profily S7 a obnovu zálohy na Ubuntu; pak poslat U-125 (+ případné nové) implementátorovi jedním blokem, výsledek doplnit vedoucímu vydání; úklid – odpojit GitHub v ubuntu, repo gh-test1 smazat ručně na GitHubu, vm_release; potvrdit generace user_changelog-*.
+- Nabídnuto člověku (bez odpovědi): projít pokus experiment/NAVOD.txt ve Windows s WHPX; nezávisle změřit R17 ve Windows.
+
+## 0.3.0 – pokyn vedoucího vydání 6fcc26d0f29b
+
+Hotovo 30. 12. odpoledne (posláno): detail S1 (U-153 stažen – omyl), S3, S7, S8; soubory S1, S3 (bez přejmenování složky B), S4. Hotovo i: zadosti (bez S2), sablony S1–S5, doplnky S1, S5 (bez doplňku), S6. Dál: doplnky S2, S3, S5 s doplňkem, S7–S9 na ubuntu (internet); github, profily S7/3, instalace, aktualizace S4, uzavreni S4 (ubuntu), pak Windows.
+U-154 přidat do bloku nálezů pro implementátora. Zadosti hotové (kromě S2 – Windows, systémové upozornění a ikona – ubuntu). (30. 12.), výsledky posílat průběžně po oblastech
+- rc.9 (30. 12. 17:26/17:31): HOTOVO a posláno: Windows aktualizace S2, R17/U-144 ověřen, doplnky S4/U-146 ověřen, U-145 neopraveno (609 s); Ubuntu samooprava S1 (U-155 nový, poslán), S2 prošlo (poslat), upozornění ubuntu OK. Ubuntu agent: /home/test/cml/ub/a.sh (stdin jsonl, TOK = token gh-test1 v tok), kill -9 přes pgrep -x boxmybot + pgrep -f qemu-system-x86 v jednom for (vm_run vrátí -1, ověřit pgrep). Hotovo i: samooprava S6 (posláno); doplnky S5 s doplňkem prošlo (Ubuntu 18:48, všech 7 kroků OK, neposláno – přidat do další zprávy). Ubuntu rozbalený balíček nemá v Nastavení „Repair app…“ ani „Uninstall BoxMyBot“ (Windows rozbalený „Opravit appku…“ má) – ověřit u vedoucího vydání, zda záměr; S7 proto ve Windows. Dál Ubuntu: samooprava S4, S5, S8, doplnky S2,S3,S5 s doplňkem,S7–S9, sablony S14, profily S7/3, github bez GitHubu, instalace S2/S4–S6, aktualizace S4, uzavreni S4; Windows: S3a, samooprava, jen-Windows seznam, zámek složky. Dál Windows doplnky S4 (U-146), S3a, samooprava S1–S8, jen-Windows seznam, zámek složky; Linux rc.9 nasazen na ubuntu (/home/test/cml/boxmybot, běží). Windows: agent C:/Users/cml/cml/win/wagent.ps1 (-In jsonl -Out), token web116 v o1.txt; rc.8 záloha C:/Users/cml/cml/rc8-old. Nálezy U-147…U-154 odeslány (a2b0cfa49ca3).
+- Po ohlášení rc.9: aktualizace S2 (U-143, U-144), doplnky S4 (U-145, U-146), samooprava S1–S8 – Linux i Windows.
+- Hotovo (posláno vedoucímu vydání): jazyky S1 (U-147), S2; uzavreni S1, S2 prošly, S3 U-148, S4 zbývá na ubuntu (PyPI). Nálezy k odeslání implementátorovi na konci: U-125, U-147, U-148, U-149 (ověřit), U-151, U-152.
+- Kontejner: appka běží v ui-shot (HOME=scratchpad/h-cs), agent scratchpad/tools/agent.py + c.sh (fronta q.txt, výstup out.log; agent spadl – před dalším použitím spustit znovu).
+- Neprojito (smí se už teď): aktualizace S4; detail S1, S3, S7, S8; doplnky S1–S3, S5–S9; github „Změna a verze bez GitHubu“; instalace-a-start S2, S3a, S4–S6; jazyky S1, S2; profily S7 krok 3; sablony S1–S5, S14; soubory S1, S3, S4; uzavreni S1, S2, S4; zadosti S1 a nečíslované; vzdalene S1–S3 (není testovací server – napsat).
+- Jen Windows: hlavni-okno, nastaveni, zaznamy, zastavit-praci, jazyky S3, detail S2/S5/S6, soubory S2, uzavreni S3, zadosti S2.
+- Ne teď: instalace S1, S3, S7, S8, jazyky S4, aktualizace S1, S3, odinstalace S1–S4. macOS přeskočen.
+- Changelog user_changelog-2e818c26 (rychlejší instalace doplňku): Ubuntu ověřeno 30. 12. 13:55 – dist 13:44, Prohlížeč 61 s (dříve 177 s), odinstalace 20 s, stav i velikost 894 MB OK. Windows čeká na rc.9 (windows dist 09:50 změnu nemá) – pak ack. V logu při odinstalaci warn addon_start_refused addons/already_running (bez dopadu v UI, sledovat).
+- Ubuntu: nový dist nasazen do /home/test/cml/boxmybot (po vm_put opravit práva: chown test, chmod 755 binárky a vm/qemu), appka běží s Prohlížečem.
+- Dist 14:20 UTC (po U-150): U-150 ověřeno; původní znění samoopravy v changelogu vráceno implementátorovi (ec31ad34d5da). ui/R17 Linux: funguje (dev dist 14:24 UTC, zpoždění 60 s) – U-151, U-152; Windows čeká na rc.9. Generace builds-b7a3b6ab, user_changelog-3550154d (+ případné další) nepotvrzeny do rc.9. U-149 ověřit znovu před odesláním.
+- Spustit při: opravy od implementátora (6f7cd6949f73) zapsány do všech 17 scénářů.
+
+## 0.3.0-rc.8 (pokyny 64e92bdb4287, e1d8968a87d3) – přerušeno 30. 12. na žádost člověka
+- Další krok: na ubuntu profily S7 krok 3 (záloha profilu bez sítě), pak šablony S14 (kontejner + ubuntu), pak ostatní doplňky; nakonec výsledek vedoucímu vydání.
+- Stav prostředí: windows11 vzalo cml implementátorovi (30. 12.) – před přetestem ověřit, co na něm zůstalo (appka, site\, skripty); dříve Prohlížeč „nainstalovaný“ po selhané odinstalaci (U-146), Linux běží; ubuntu Prohlížeč nainstalovaný, okno otevřené; kontejner appka běží.
+- Obraz c3c65a43 nasazen: kontejner, windows11, ubuntu (/home/test/cml/boxmybot).
+- Ověřeno: U-138, U-139 (Win), U-140, U-141; U-142 uzavřen (limit šablony v60). Prohlížeč Ubuntu 177 s / odinstalace 31 s OK.
+- Nové U-143–U-146 poslány implementátorovi (8d0439a76420); průběžný výsledek vedoucímu vydání (809fa604b336).
+- Plný průchod hotový: Linux hlavní okno, nastavení, záznamy, diagnostika, zastavit práci, uzavření S3, jazyky S3, žádosti S2, soubory S2, detail S2/S5/S6; Windows detail S4, web S1–S5, diagnostika.
+- Zbývá: profily S7 krok 3, šablony S14 (ubuntu volný; GitHub účet přes test_account), doplňky ostatní; po opravě U-143–U-146 přetest ve Windows. Aktualizace S1/S3 a odinstalace appky: chybí instalátor 0.3.0. macOS neověřen.
+- Úklid: windows11 C:/Users/cml/cml/site + pomocné skripty; GitHub repo boxmybot-tpl-test a token; vm_release.
+
+## 0.3.0-rc.6 – plný průchod (pokyn f91e67ea76ae), přerušeno 30. 12. 05:15
+- Ohlášeno vedoucímu vydání průběžně (c6153fb933bb); nálezy U-130–U-136 poslány implementátorovi (9bc2e2efb912); U-125–U-129 ověřeny.
+- 30. 12. 05:45: U-134, U-135 ověřeny opravené (dist 05:38). U-133 (Channel send error) zatím neověřen – vyvolat Raise and restart u prohlížeče projektu.
+- Zbývá: S6 (aktuální dokumentace), S7 krok 3, S14 sync dvou počítačů, ostatní oblasti scénářů Linux+Windows (vč. tmavého režimu, 1920×1080), ověřit U-116, U-117.
+- Úklid: smazat repo SampleNaseApka/boxmybot-tpl-test a token boxmybot-ux-test na GitHubu; ve windows11 C:/Users/cml/cml a C:/cml/bmb-win-rc6.zip.
+- Testovací obnovovací kód zálohy: (vytvořen 30. 12. v Nastavení → Výměna ztraceného kódu; hodnota se nezapisuje, při dalším testu vytvořit nový). Šablony: scratchpad/tpl + tools/mk.py; agent Linux tools/agent.py+call.sh, Windows C:/Users/cml/cml/wagent.ps1.
+- Nepotvrzené generace user_changelog-* – potvrdit po průchodu.
+
+## 0.3.0-rc.9 – samooprava (pokyn 3613582bb5af)
+- Scénář scenarios/samooprava.md S1–S8 připraven, řádky „Spustit při“ ověřené implementátorem (52fee0f1998c).
+- Dist 30. 12. 14:19 (builds-70f36242, image-id a2b80d67…) už obsahuje samoopravu, ale implementátor na ní ještě pracuje (pokyn člověka 30. 12.) – netestovat, generace builds-bd8e1e7f, builds-70f36242 a builds-f45019c1 nepotvrzovat; projít S1–S8, až implementátor ohlásí hotovo.
 
 ## Blokované
-- GitHub S2–S5: chybí testovací účet a projekt. Šablony: chybí testovací zip. Vzdálený server: chybí testovací server.
-- macOS: pokyn vedoucího vydání – Mac se pro 0.1.0 netestuje.
+- 30. 12.: virtuál ubuntu už běží (hostname ubuntu-test); požadavek bf4e8a25b373 uzavřen.
+- Testovací účet GitHubu už je (`test_account` id github). Šablony: chybí testovací zip. Vzdálený server: chybí testovací server.
+- macOS: bez Macu.
 
 ## Pozor
-- Před každým startem appky na Linuxu zkontrolovat `pgrep -af boxmybot` a staré jádro (`boxmybot --background`) ukončit (`boxmybot --quit`) – přežívá ukončené sezení ui-shot a drží starou klíčenku (příčina U-82 podle implementátora).
-- vm_run bez desktop=true běží jako SYSTEM: instalátor spouštět vždy s desktop=true. Dlouhé čekání v jednom vm_run zablokuje virtuál.
-- Česká klávesnice ve VM komolí `vm_type` (`_` → `%`).
-- ui-shot má správce oken, portál a odemčenou klíčenku; klíčenka je ale jen na jedno sezení. Nová verze ui-shot (necommitnutá v app-naseapka-aibox, 21. 12.) má `ui-shot --keep --keyring-dir <cesta>` – až bude v kontejneru, použít ji a ověřit trvání tajemství po restartu (U-82), pak uzavřít požadavek a6e0aea25bfd. 22. 12. už v kontejneru je; ověření trvání tajemství čeká na tok, který tajemství ukládá (GitHub/server – chybí testovací účet). Před klávesami `xdotool windowfocus`.
-- Agenta jde nahradit skriptem přes `boxmybot-connect` (zprávy `initialize`, `tools/call`), bez Claude i Codexu.
-- Náhradní agent musí po `initialize` poslat `notifications/initialized`, jinak ho okno neukáže jako připojeného.
-- `vm_click` občas klik ztratí (moc rychlý), není to chyba appky. Klikat skriptem přes `vm_run desktop=true`: `SetCursorPos`, 300 ms, stisk, 90 ms, puštění. Velikost okna: `MoveWindow` na viditelné okno s názvem „BoxMyBot“ z `EnumWindows` (`MainWindowHandle` nefunguje).
+- Windows: NIKDY `Stop-Process qemu*` – zabije i qemu-ga (guest agenta); zabíjet jen qemu-system*. Zástupce „Restartovat QEMU agenta“ na ploše agenta nenahodí.
+- Před startem appky na Linuxu `pgrep -af boxmybot`, staré jádro ukončit `boxmybot --quit`.
+- vm_run bez desktop=true běží jako SYSTEM; soubory z vm_put do C:\cml patří SYSTEM – kopírovat jako uživatel.
+- Česká klávesnice ve VM komolí vm_type (`_` → `%`, číslice horní řady) – zadávat klikáním nebo skriptem.
+- Agenta nahrazuje skript přes `boxmybot-connect`; po `initialize` poslat `notifications/initialized`.
+- vm_click občas ztratí klik – klikat skriptem (SetCursorPos, 300 ms, stisk, 90 ms, puštění); velikost okna MoveWindow přes EnumWindows.
+- Virtuál ubuntu zapíná člověk v UI hubu; appky spouštět přes gtk-launch.
+- ui-shot `--keep --keyring-dir <cesta>` pro trvalou klíčenku; ověření U-82 čeká na tok s tajemstvím (požadavek a6e0aea25bfd).

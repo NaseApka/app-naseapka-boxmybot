@@ -130,7 +130,7 @@ the next one can still stop the attack. BoxMyBot therefore follows these princip
   its own user there.
 - **What isn't allowed is forbidden.** The agent can only get into projects you
   allow, and commands can only reach allowed internet addresses. Only packages
-  for Python and Alpine Linux are available without asking.
+  for Python and Debian are available without asking.
 - **Grant only the necessary permissions.** The app doesn't need administrator
   rights. You can revoke the agent's access to a project at any time, and it
   expires on its own after 7 days without use.
@@ -145,19 +145,19 @@ the next one can still stop the attack. BoxMyBot therefore follows these princip
 
 ### Windows
 
-![Isolation layers on Windows: a computer with my account containing the ChatGPT / Claude desktop app and my data. ChatGPT / Claude is connected to BoxMyBot via MCP. Inside BoxMyBot, a virtual machine (QEMU) with Linux (Alpine) runs in Windows isolation (AppContainer). Linux provides Python, a shell, Git, ImageMagick, curl, jq, and standard Linux tools; the project user there has a project folder and runs commands that work with the project folder. The project folder reaches the project data inside my data through the BoxMyBot firewall, and commands reach the internet through the firewall. Next to the virtual machine, BoxMyBot provides a browser (Chromium), Git (GitHub), and copying to servers (SFTP, FTPS).](assets/media/isolation-layers-windows.en.svg)
+![Isolation layers on Windows: a computer with my account containing the ChatGPT / Claude desktop app and my data. ChatGPT / Claude is connected to BoxMyBot via MCP. Inside BoxMyBot, a virtual machine (QEMU) with Linux (Debian) runs in Windows isolation (AppContainer). Linux provides Python, a shell, Git, ImageMagick, curl, jq, and standard Linux tools; the project user there has a project folder and runs commands that work with the project folder. The project folder reaches the project data inside my data through the BoxMyBot firewall, and commands reach the internet through the firewall. On request, Linux provides a browser add-on (Chromium). Next to the virtual machine, BoxMyBot provides Git (GitHub) and copying to servers (SFTP, FTPS).](assets/media/isolation-layers-windows.en.svg)
 
 <a id="architecture-macos"></a>
 
 ### Mac
 
-![Isolation layers on a Mac: a computer with my account containing the ChatGPT / Claude desktop app and my data. ChatGPT / Claude is connected to BoxMyBot via MCP. Inside BoxMyBot, a virtual machine (Virtualization.framework) runs Linux (Alpine). Linux provides Python, a shell, Git, ImageMagick, curl, jq, and standard Linux tools; the project user there has a project folder and runs commands that work with the project folder. The project folder reaches the project data inside my data through the BoxMyBot firewall, and commands reach the internet through the firewall. Next to the virtual machine, BoxMyBot provides a browser (Chromium), Git (GitHub), and copying to servers (SFTP, FTPS).](assets/media/isolation-layers-macos.en.svg)
+![Isolation layers on a Mac: a computer with my account containing the ChatGPT / Claude desktop app and my data. ChatGPT / Claude is connected to BoxMyBot via MCP. Inside BoxMyBot, a virtual machine (Virtualization.framework) runs Linux (Debian). Linux provides Python, a shell, Git, ImageMagick, curl, jq, and standard Linux tools; the project user there has a project folder and runs commands that work with the project folder. The project folder reaches the project data inside my data through the BoxMyBot firewall, and commands reach the internet through the firewall. On request, Linux provides a browser add-on (Chromium). Next to the virtual machine, BoxMyBot provides Git (GitHub) and copying to servers (SFTP, FTPS).](assets/media/isolation-layers-macos.en.svg)
 
 <a id="architecture-linux"></a>
 
 ### Linux
 
-![Isolation layers on Linux: a computer with my account containing the ChatGPT / Claude desktop app and my data. ChatGPT / Claude is connected to BoxMyBot via MCP. Inside BoxMyBot, a virtual machine (QEMU, KVM) with Linux (Alpine) runs in Linux isolation (Landlock, seccomp). Linux provides Python, a shell, Git, ImageMagick, curl, jq, and standard Linux tools; the project user there has a project folder and runs commands that work with the project folder. The project folder reaches the project data inside my data through the BoxMyBot firewall, and commands reach the internet through the firewall. Next to the virtual machine, BoxMyBot provides a browser (Chromium), Git (GitHub), and copying to servers (SFTP, FTPS).](assets/media/isolation-layers-linux.en.svg)
+![Isolation layers on Linux: a computer with my account containing the ChatGPT / Claude desktop app and my data. ChatGPT / Claude is connected to BoxMyBot via MCP. Inside BoxMyBot, a virtual machine (QEMU, KVM) with Linux (Debian) runs in Linux isolation (Landlock, seccomp). Linux provides Python, a shell, Git, ImageMagick, curl, jq, and standard Linux tools; the project user there has a project folder and runs commands that work with the project folder. The project folder reaches the project data inside my data through the BoxMyBot firewall, and commands reach the internet through the firewall. On request, Linux provides a browser add-on (Chromium). Next to the virtual machine, BoxMyBot provides Git (GitHub) and copying to servers (SFTP, FTPS).](assets/media/isolation-layers-linux.en.svg)
 
 <a id="install"></a>
 
@@ -289,6 +289,10 @@ The whole app is written with AI. People decide what it should do and check the 
 ### Build
 
 ```sh
+make dev          # dist/boxmybot-<version>-x86_64-linux/, fast build
+make windows-dev  # dist/boxmybot-<version>-x86_64-windows/, fast build
+
+# For a release, on GitHub in release.yml (not run locally):
 make linux     # dist/boxmybot-<version>-x86_64-linux.tar.xz
 make windows   # dist/boxmybot-<version>-x86_64-windows.zip
                # and the …-windows-setup.exe installer

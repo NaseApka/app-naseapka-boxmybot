@@ -7,7 +7,7 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::i18n::tr_args;
+use crate::i18n::{tr, tr_args};
 
 /// How often the running app asks for a new release.
 pub const CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
@@ -161,6 +161,52 @@ pub fn evaluate(
     if version <= current {
         return Ok(None);
     }
+    offer(info, version, base, (os, kind), arch).map(Some)
+}
+
+/// What "Repair the app" can do with the latest release (SPEC.md
+/// §Automatická aktualizace, Přeinstalace stejné verze).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RepairOffer {
+    /// The latest release is this version: install its package again.
+    Same(Download),
+    /// A newer version is out: only the update is offered.
+    Newer(Available),
+}
+
+/// Like [`evaluate`], for the repair: the same version gives its package,
+/// a newer one the update. An older release, or none for this computer, is an
+/// error.
+pub fn evaluate_repair(
+    info: &ReleaseInfo,
+    app: &str,
+    current: &str,
+    base: &str,
+    (os, kind): (&str, &str),
+    arch: &str,
+) -> Result<RepairOffer, String> {
+    if let Some(newer) = evaluate(info, app, current, base, (os, kind), arch)? {
+        return Ok(RepairOffer::Newer(newer));
+    }
+    let version = Version::parse(&info.version).map_err(|e| e.to_string())?;
+    let unavailable = || tr("update-repair-unavailable");
+    if version != Version::parse(current).map_err(|e| e.to_string())? {
+        return Err(unavailable());
+    }
+    offer(info, version, base, (os, kind), arch)?
+        .package
+        .map(RepairOffer::Same)
+        .ok_or_else(unavailable)
+}
+
+/// Checks all packages and picks the one for `os`/`arch`/`kind`.
+fn offer(
+    info: &ReleaseInfo,
+    version: Version,
+    base: &str,
+    (os, kind): (&str, &str),
+    arch: &str,
+) -> Result<Available, String> {
     let mut package = None;
     for p in &info.packages {
         if !valid_path(&p.path, &info.version) || !is_sha256(&p.sha256) {
@@ -178,7 +224,7 @@ pub fn evaluate(
             });
         }
     }
-    Ok(Some(Available { version, package }))
+    Ok(Available { version, package })
 }
 
 /// `<version>/<file name>`, or just `<file name>` on GitHub Releases
@@ -337,6 +383,8 @@ mod disabled {
 
         pub fn install(&self) {}
 
+        pub fn repair(&self) {}
+
         pub fn status(&self) -> UpdateStatus {
             UpdateStatus::default()
         }
@@ -352,10 +400,12 @@ mod runner {
 
     use crate::i18n::tr_args;
 
-    use super::{CHECK_INTERVAL, UpdateStatus, net};
+    use super::{CHECK_INTERVAL, RepairOffer, UpdateStatus, net};
 
     struct State {
         enabled: bool,
+        /// The repair found a newer version: offered even with the check off.
+        forced: bool,
         status: UpdateStatus,
         on_change: Box<dyn Fn(UpdateStatus) + Send>,
     }
@@ -364,7 +414,7 @@ mod runner {
         /// A found version is hidden while the check is turned off.
         fn visible(&self) -> UpdateStatus {
             let mut status = self.status.clone();
-            if !self.enabled {
+            if !self.enabled && !self.forced {
                 status.available = None;
             }
             status
@@ -379,6 +429,7 @@ mod runner {
         pub fn start(enabled: bool, on_change: impl Fn(UpdateStatus) + Send + 'static) -> Self {
             let updater = Self(Arc::new(Mutex::new(State {
                 enabled,
+                forced: false,
                 status: UpdateStatus::default(),
                 on_change: Box::new(on_change),
             })));
@@ -417,7 +468,10 @@ mod runner {
         }
 
         pub fn set_enabled(&self, enabled: bool) {
-            self.change(|state| state.enabled = enabled);
+            self.change(|state| {
+                state.enabled = enabled;
+                state.forced = false;
+            });
         }
 
         pub fn status(&self) -> UpdateStatus {
@@ -452,6 +506,48 @@ mod runner {
                         state.status.installing = false;
                         state.status.error =
                             Some(tr_args("update-failed", &[("reason", e.message.into())]));
+                    }
+                });
+            });
+        }
+
+        /// Installs this version again from the latest release, or offers the
+        /// update when a newer one is out (SPEC.md §Automatická aktualizace,
+        /// Přeinstalace stejné verze).
+        pub fn repair(&self) {
+            if self.status().installing {
+                return;
+            }
+            self.change(|state| {
+                state.status.installing = true;
+                state.status.error = None;
+            });
+            let u = self.clone();
+            std::thread::spawn(move || {
+                let result = net::repair_offer().and_then(|offer| match offer {
+                    RepairOffer::Same(package) => net::install(&package).map(|()| None),
+                    RepairOffer::Newer(newer) => Ok(Some(newer)),
+                });
+                if let Err(e) = &result {
+                    crate::events::error("update", "repair-failed")
+                        .failure(e)
+                        .send();
+                }
+                u.change(|state| match result {
+                    Ok(None) => state.status.installer_started = true,
+                    Ok(Some(newer)) => {
+                        state.status.installing = false;
+                        state.status.error = Some(tr_args(
+                            "repair-needs-update",
+                            &[("version", newer.version.to_string().into())],
+                        ));
+                        state.status.available = Some(newer);
+                        state.forced = true;
+                    }
+                    Err(e) => {
+                        state.status.installing = false;
+                        state.status.error =
+                            Some(tr_args("repair-failed", &[("reason", e.message.into())]));
                     }
                 });
             });
@@ -507,9 +603,8 @@ pub mod net {
             .map_err(|e| download_failed(url, &e))
     }
 
-    /// Reads and verifies the release description; `Ok(None)` when nothing
-    /// newer.
-    pub fn check() -> Result<Option<Available>, Failure> {
+    /// Reads and verifies the release description.
+    fn release() -> Result<ReleaseInfo, Failure> {
         // A release build without the address does not build (scripts/build.rs).
         if UPDATE_URL.is_empty() {
             return Err(Failure::new(
@@ -521,10 +616,13 @@ pub mod net {
         let signature = download(&file_url(UPDATE_URL, "release.json.sig"), MAX_DESCRIPTION)?;
         verify_signature(&json, &signature, &PUBLIC_KEYS)
             .map_err(|e| Failure::new("bad-signature", e))?;
-        let info: ReleaseInfo = serde_json::from_slice(&json)
-            .map_err(|e| Failure::new("bad-description", e.to_string()))?;
+        serde_json::from_slice(&json).map_err(|e| Failure::new("bad-description", e.to_string()))
+    }
+
+    /// `Ok(None)` when nothing newer.
+    pub fn check() -> Result<Option<Available>, Failure> {
         evaluate(
-            &info,
+            &release()?,
             crate::APP_NAME,
             crate::VERSION,
             UPDATE_URL,
@@ -548,6 +646,20 @@ pub mod net {
         Ok(info
             .installed_sha(PACKAGE_OS_KIND, std::env::consts::ARCH, path)
             .map(str::to_owned))
+    }
+
+    /// What the repair can install (SPEC.md §Automatická aktualizace,
+    /// Přeinstalace stejné verze).
+    pub fn repair_offer() -> Result<RepairOffer, Failure> {
+        evaluate_repair(
+            &release()?,
+            crate::APP_NAME,
+            crate::VERSION,
+            UPDATE_URL,
+            PACKAGE_OS_KIND,
+            std::env::consts::ARCH,
+        )
+        .map_err(|e| Failure::new("repair-unavailable", e))
     }
 
     /// Downloads and verifies the installer, starts it silently. The caller
@@ -694,6 +806,48 @@ mod tests {
             ("windows", "installer"),
             "x86_64",
         )
+    }
+
+    fn repair(info: &ReleaseInfo, current: &str) -> Result<RepairOffer, String> {
+        evaluate_repair(
+            info,
+            "app",
+            current,
+            "https://u/app/",
+            ("windows", "installer"),
+            "x86_64",
+        )
+    }
+
+    #[test]
+    fn repair_installs_the_same_version_or_offers_the_update() {
+        let release = info(
+            "app",
+            "1.3.0",
+            vec![package("windows", "x86_64", "installer", SETUP)],
+        );
+        match repair(&release, "1.3.0").unwrap() {
+            RepairOffer::Same(p) => assert_eq!(p.url, format!("https://u/app/1.3.0/{SETUP}")),
+            other => panic!("{other:?}"),
+        }
+        match repair(&release, "1.2.0").unwrap() {
+            RepairOffer::Newer(a) => assert_eq!(a.version, Version::new(1, 3, 0)),
+            other => panic!("{other:?}"),
+        }
+        // An older release, or none for this computer, cannot repair.
+        assert!(repair(&release, "1.4.0").is_err());
+        let other = info(
+            "app",
+            "1.3.0",
+            vec![package(
+                "linux",
+                "x86_64",
+                "archive",
+                "app-1.3.0-x86_64-linux.tar.xz",
+            )],
+        );
+        assert!(repair(&other, "1.3.0").is_err());
+        assert!(repair(&info("jiná", "1.3.0", vec![]), "1.3.0").is_err());
     }
 
     #[test]

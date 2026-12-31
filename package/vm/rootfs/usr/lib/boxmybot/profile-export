@@ -1,0 +1,15 @@
+#!/bin/sh
+# profile-export <profile id> <excluded>...: the data of a profile as tar on
+# stdout, the same content always giving the same bytes: sorted names, zero
+# times and owner, without the excluded caches (spec control.md §Záloha
+# profilu, bod 1; the list is given by the core).
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+id=$1; shift
+case $id in *[!0-9a-f]*|'') echo "not an id of a profile" >&2; exit 2 ;; esac
+cd "/home/.bmb-profiles/$id"
+# Unanchored: Chromium keeps its caches in Default/Cache and the like.
+set -f
+set -- $(for e in "$@"; do printf -- '--exclude=%s\n' "$(printf %s "$e" | sed 's/ /?/g')"; done)
+tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --format=gnu \
+    --wildcards "$@" -cf - .

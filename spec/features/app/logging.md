@@ -24,7 +24,7 @@ Složka `logs/` v místních datech šablony (ne v cache, tu smí kdokoli smazat
 |---|---|
 | `time` | UTC s milisekundami, RFC 3339 |
 | `level` | `debug`, `info`, `warn`, `error`; vydaná verze zapisuje od `info` |
-| `component` | `app`, `window`, `install`, `update`, `linux`, `mcp`, `command`, `files`, `network`, `browser`, `github`, `settings_backup`, `remote`, `templates`, `diagnostics` |
+| `component` | `app`, `window`, `install`, `update`, `linux`, `mcp`, `command`, `files`, `network`, `browser`, `addons`, `github`, `settings_backup`, `remote`, `templates`, `diagnostics` |
 | `event` | stálý název události v `snake_case` |
 | `version` | verze appky |
 | `process_run` | náhodné číslo jednoho spuštění procesu |
@@ -97,12 +97,14 @@ Ruční úprava `projects.yaml`, která mění výjimky nebo servery, se zapíš
 
 Odmítnuté pokusy se slučují jako opakované chyby. Aby je agent nemohl použít k vytlačení starších záznamů, zapíše se jich nejvýš 100 různých za hodinu na projekt a nad to jen souhrn s počtem.
 
+**Doplňky a virtualizace.** Komponenta `addons` zapisuje `addon_install` a `addon_uninstall` (pole `addon_id`, `actor`, `duration_ms`, `result` s kódem z `features/app/addons.md`, žádný výstup `apt`), `addon_request` a její výsledek (`actor` `user`). Komponenta `linux` u každého startu zapisuje `acceleration` (`whpx`, `kvm`, `apple`, `tcg`) a při návratu z WHPX na TCG `acceleration_fallback` s kódem příčiny; zapnutí zrychlení (`vm_acceleration_enable`) má `result` s kódem `dism` nebo `uac_denied`.
+
 ## Pád a nefunkční části (`logging/R5`)
 
 | Co | Jak se pozná |
 |---|---|
 | nečekaný konec jádra | jádro při startu založí v `logs/` soubor `running` a při řádném konci i při odhlášení ho smaže. Najde-li ho při startu, předchozí běh skončil nečekaně: zapíše `core_crashed` s časem posledního záznamu. Vypnutí počítače bez řádného konce se pozná podle času startu systému a jako pád se neukazuje |
-| nečekaný konec okna, emulátoru, Chromia nebo spojení s Linuxem | jádro sleduje konec procesu nebo spojení, o který samo nežádalo |
+| nečekaný konec okna, emulátoru, prohlížeče v Linuxu (konec kanálu `browser-run`) nebo spojení s Linuxem | jádro sleduje konec procesu nebo spojení, o který samo nežádalo |
 | opakované selhání | táž chyba appky potřetí během 10 minut. Nepočítají se nenulový kód příkazu, zablokovaná spojení, zamítnutí uživatelem ani chybné parametry od agenta |
 | Linux neodpovídá | ve stavu `running` se jádro každých 30 s zeptá řídicím spojením; bez odpovědi 120 s. Po probuzení počítače se čas počítá znovu. Dlouhý start není porucha (`sandbox/R10`) |
 
@@ -131,7 +133,7 @@ Odinstalace smaže celou složku `logs/` vždy, i bez volby smazat data (`platfo
 5. Se složkou `logs/` bez práva zápisu a s plným diskem appka dál provádí volání agenta (`logging/R3`).
 6. Každé rozhodnutí z tabulky §Bezpečnostní záznamy vytvoří záznam se správným `actor`; tisíc pokusů o různé nepovolené domény starší záznamy nevytlačí (`logging/R4`).
 7. Žádný nástroj ani příkaz agenta soubor v `logs/` nepřečte, nezmění ani nesmaže (`logging/R4`).
-8. Násilně ukončené jádro, okno, emulátor a Chromium i pozastavený Linux vedou každé k jedné srozumitelné chybě s nabídkou diagnostiky; řádné ukončení a vypnutí počítače ne (`logging/R5`).
+8. Násilně ukončené jádro, okno, emulátor a prohlížeč v Linuxu i pozastavený Linux vedou každé k jedné srozumitelné chybě s nabídkou diagnostiky; řádné ukončení a vypnutí počítače ne (`logging/R5`).
 9. Uložený soubor se shoduje s náhledem; při plném disku nezůstane neúplný soubor a okno nabídne Zkusit znovu. Bez stisku tlačítka appka se záznamy nic neodešle (`logging/R6`).
 10. Po odinstalaci bez volby smazat data složka `logs/` ani `install-failure.txt` neexistují (`platform/R13`).
 11. Událost šablony s cestou, adresou a jménem uživatele v `detail` se zapíše s kódem a příčinou, ale bez `detail` (`logging/R1`, `logging/R2`).

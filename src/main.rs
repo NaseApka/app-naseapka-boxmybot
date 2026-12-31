@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use boxmybot::app::App;
 use boxmybot::backend::Backend;
 use boxmybot::cleanup;
-use boxmybot::cli::{self, Action};
+use boxmybot::cli::{self, Action, QuitOutcome};
 use boxmybot::events;
 use boxmybot::i18n::{self, tr_args};
 use boxmybot::settings::{self, Settings};
@@ -121,7 +121,7 @@ fn quit_on_signal(runtime: &tokio::runtime::Handle) {
             _ = term.recv() => {}
             _ = hang_up.recv() => {}
         }
-        std::thread::spawn(quit);
+        std::thread::spawn(|| quit(false));
     });
 }
 
@@ -177,26 +177,18 @@ fn main() -> ExitCode {
     log_panics();
     #[cfg(all(windows, feature = "vm"))]
     boxmybot::log_aborts(log_abort);
-    // The first start after installing for a separate account skips the
-    // welcome screen (`ui/R11`); later starts keep the saved choice.
-    if args.iter().any(|a| a == cli::SEPARATE_ACCOUNT) {
-        let _ = boxmybot::paths::ensure(boxmybot::paths::Kind::LocalData);
-        let saved = boxmybot::store::state_path().and_then(|path| {
-            boxmybot::store::change_state(&path, |s| {
-                s.account_choice
-                    .get_or_insert(boxmybot::store::AccountChoice::Separate);
-                Ok(())
-            })
-        });
-        if let Err(e) = saved {
-            note("account_choice_not_saved", "app/state_write", &e);
-        }
-    }
     #[cfg(target_os = "macos")]
     if matches!(action, Action::Run | Action::Background) && misplaced() {
         #[cfg(feature = "vm")]
         boxmybot::logbook::finish();
         return ExitCode::FAILURE;
+    }
+    // An interrupted installation finishes first (SPEC.md §Přerušená výměna).
+    #[cfg(windows)]
+    if matches!(action, Action::Run | Action::Background) && boxmybot::resume::resume_on_windows() {
+        #[cfg(feature = "vm")]
+        boxmybot::logbook::finish();
+        return ExitCode::SUCCESS;
     }
     // The installer calls the others and reports their errors itself.
     let for_user = matches!(action, Action::Run | Action::Background | Action::Window);
@@ -204,9 +196,10 @@ fn main() -> ExitCode {
         Action::Run | Action::AfterUpdate => "run-failed",
         Action::Background => "background-failed",
         Action::Window => "window-failed",
-        Action::Quit => "quit-failed",
+        Action::Quit { .. } => "quit-failed",
         Action::UninstallCleanup { .. } | Action::Uninstall { .. } => "uninstall-failed",
         Action::Register => "register-failed",
+        Action::SwapInstallation => "install-failed",
         Action::Version | Action::Test | Action::Error(_) => "cli-failed",
     };
     let result = match action {
@@ -218,13 +211,20 @@ fn main() -> ExitCode {
             eprintln!("{message}");
             return ExitCode::from(2);
         }
+        Action::Run | Action::Background if !end_older_core() => Ok(()),
+        Action::Run | Action::Background | Action::AfterUpdate
+            if let Some(outdated) = boxmybot::data_format::check_all() =>
+        {
+            outdated_window(outdated)
+        }
         Action::Run => run(false),
         Action::Background => background(false, false),
         Action::Window => window(),
-        Action::Quit => match quit() {
+        Action::Quit { confirm } => match quit(confirm) {
             // The installer starts a stopped app again after a failure.
-            Ok(true) => return ExitCode::from(cli::QUIT_STOPPED),
-            Ok(false) => Ok(()),
+            Ok(QuitOutcome::Stopped) => return ExitCode::from(cli::QUIT_STOPPED),
+            Ok(QuitOutcome::Cancelled) => return ExitCode::from(cli::QUIT_CANCELLED),
+            Ok(QuitOutcome::NotRunning) => Ok(()),
             Err(e) => Err(e),
         },
         Action::Test => return test(),
@@ -243,11 +243,22 @@ fn main() -> ExitCode {
             result
         }
         Action::Register => register(),
+        #[cfg(unix)]
+        Action::SwapInstallation => boxmybot::installation::swap_installation(),
+        #[cfg(not(unix))]
+        Action::SwapInstallation => Err("--swap-installation".into()),
         Action::AfterUpdate => run(true),
         Action::Uninstall { delete_data } => uninstall(delete_data),
     };
     if let Err(message) = &result {
         eprintln!("{message}");
+        // An open starting window shows it (`ui/R17`).
+        #[cfg(core_process)]
+        if matches!(failed, "run-failed" | "background-failed")
+            && let Ok(dir) = boxmybot::paths::dir(boxmybot::paths::Kind::Cache)
+        {
+            boxmybot::starting::fail(&dir, message);
+        }
         events::error("main", failed).detail(message).send_printed();
     }
     #[cfg(feature = "vm")]
@@ -372,7 +383,7 @@ fn uninstall(delete_data: bool) -> Result<(), String> {
     }
     // The program and its icon are gone after the uninstall.
     let icon = boxmybot::installation::keep_icon();
-    let result = quit().and_then(|_| boxmybot::installation::uninstall(delete_data));
+    let result = quit(false).and_then(|_| boxmybot::installation::uninstall(delete_data));
     let report = boxmybot::installation::uninstall_report(&result, delete_data);
     let clean = matches!(&result, Ok(left) if left.is_empty());
     if clean {
@@ -421,20 +432,23 @@ fn show_result(message: &str, _icon: Option<&std::path::Path>) {
         viewport: egui::ViewportBuilder::default()
             .with_title(boxmybot::DISPLAY_NAME)
             .with_icon(boxmybot::app_icon())
-            .with_inner_size([480.0, 260.0])
+            .with_inner_size([boxmybot::style::SMALL_WINDOW_WIDTH, 160.0])
             .with_resizable(false),
         ..Default::default()
     };
     let message = message.to_owned();
+    let mut styled = false;
     let shown = eframe::run_simple_native(boxmybot::APP_NAME, options, move |ctx, _| {
+        if !std::mem::replace(&mut styled, true) {
+            boxmybot::style::small_window(ctx);
+        }
         egui::CentralPanel::default().show(ctx, |ui| {
-            boxmybot::app::scroll_area(ctx).show(ui, |ui| {
-                ui.label(&message);
-                ui.add_space(12.0);
-                if ui.button(i18n::tr("uninstall-ok")).clicked() {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                }
-            });
+            ui.add(egui::Label::new(&message).wrap());
+            ui.add_space(12.0);
+            if ui.button(i18n::tr("uninstall-ok")).clicked() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            boxmybot::style::fit_height(ui);
         });
     });
     if let Err(e) = shown {
@@ -450,8 +464,81 @@ fn uninstall(_delete_data: bool) -> Result<(), String> {
 
 /// Opens the window and blocks until it closes. Broken settings stop the app
 /// with a clear error (SPEC.md §Uživatelská data a nastavení: fail fast).
+/// Data in an older or unknown format: the app does not start over them
+/// and offers Začít znovu (spec features/app/distribution.md §Aktualizace).
+fn outdated_window(outdated: boxmybot::data_format::Outdated) -> Result<(), String> {
+    use boxmybot::data_format_ui::{Choice, View};
+    events::warning("main", "data_format_outdated")
+        .detail(format!("{}: {:?}", outdated.path.display(), outdated.found))
+        .send();
+    let restart = std::rc::Rc::new(std::cell::Cell::new(false));
+    let restart_set = restart.clone();
+    let mut view = View::default();
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(boxmybot::DISPLAY_NAME)
+            .with_app_id(boxmybot::desktop::desktop_id())
+            .with_icon(boxmybot::app_icon())
+            .with_inner_size([boxmybot::style::SMALL_WINDOW_WIDTH, 200.0])
+            .with_resizable(false),
+        #[cfg(windows)]
+        wgpu_options: direct3d(),
+        ..Default::default()
+    };
+    let mut styled = false;
+    eframe::run_simple_native(boxmybot::APP_NAME, options, move |ctx, _frame| {
+        if !std::mem::replace(&mut styled, true) {
+            boxmybot::style::small_window(ctx);
+        }
+        egui::CentralPanel::default().show(ctx, |ui| match view.show(ui, &outdated) {
+            Some(Choice::StartOver) => {
+                // A core of an older version still running (autostart)
+                // would take over the window and the data (U-102): it ends
+                // first.
+                // Ended like before an update, with the question about
+                // background commands; kept running, nothing is moved.
+                let started_over = match quit(true) {
+                    Err(e) => Err(e),
+                    Ok(QuitOutcome::Cancelled) => Err(i18n::tr("format-start-over-kept")),
+                    Ok(_) => boxmybot::data_format::start_over(std::time::SystemTime::now()),
+                };
+                match started_over {
+                    Ok(_) => {
+                        restart_set.set(true);
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    Err(e) => {
+                        view.error =
+                            Some(tr_args("format-start-over-failed", &[("reason", e.into())]))
+                    }
+                }
+            }
+            Some(Choice::Close) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            None => {}
+        });
+    })
+    .map_err(|e| tr_args("window-failed", &[("reason", e.to_string().into())]))?;
+    if restart.get() {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        std::process::Command::new(exe)
+            .args(std::env::args_os().skip(1))
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 fn show_window(
     backend: impl FnOnce(&egui::Context, &Settings) -> Box<dyn Backend> + 'static,
+) -> Result<(), String> {
+    show_app(|ctx, settings| {
+        let backend = backend(ctx, &settings);
+        Box::new(App::new(ctx, settings, backend))
+    })
+}
+
+fn show_app(
+    make: impl FnOnce(&egui::Context, Settings) -> Box<dyn eframe::App> + 'static,
 ) -> Result<(), String> {
     let settings = settings::load()?;
     i18n::apply(settings.language.as_deref());
@@ -484,9 +571,8 @@ fn show_window(
         Box::new(|cc| {
             #[cfg(target_os = "macos")]
             window_menu();
-            let backend = backend(&cc.egui_ctx, &settings);
             boxmybot::window_watch::start(&cc.egui_ctx);
-            Ok(Box::new(App::new(&cc.egui_ctx, settings, backend)))
+            Ok(make(&cc.egui_ctx, settings))
         }),
     )
     .map_err(|e| tr_args("window-failed", &[("reason", e.to_string().into())]))
@@ -497,11 +583,9 @@ fn run(after_update: bool) -> Result<(), String> {
     use boxmybot::{backend::Local, paths};
 
     // Without the core nothing waits: the previous version has already quit.
+    // Leftovers of an interrupted update go too (SPEC.md §Přerušená výměna).
     #[cfg(unix)]
-    if after_update {
-        boxmybot::installation::remove_previous();
-    }
-    #[cfg(not(unix))]
+    boxmybot::installation::remove_previous();
     let _ = after_update;
 
     let cache = paths::dir(paths::Kind::Cache).map_err(|e| e.to_string())?;
@@ -525,18 +609,71 @@ fn window() -> Result<(), String> {
     Err(cli::no_background())
 }
 
+/// The question before an install or uninstall stops background commands
+/// of agents; `None` when none runs.
+#[cfg(feature = "mcp")]
+fn quit_question(folders: &[String]) -> Option<String> {
+    if folders.is_empty() {
+        return None;
+    }
+    let mut folders = folders.to_vec();
+    folders.sort();
+    folders.dedup();
+    Some(format!(
+        "{}\n\n{}",
+        i18n::tr("quit-text"),
+        folders.join("\n")
+    ))
+}
+
+/// A core of an older version still running (e.g. started after login) is
+/// ended like before an update, with the question about background commands
+/// (spec features/app/distribution.md §Aktualizace). `false`: the user keeps
+/// it running, so this version does not start.
+#[cfg(core_process)]
+fn end_older_core() -> bool {
+    use boxmybot::{ipc, paths};
+
+    let Ok(dir) = paths::dir(paths::Kind::Cache) else {
+        return true;
+    };
+    if !ipc::older_core_runs(&dir) {
+        return true;
+    }
+    events::warning("main", "older_core_running").send();
+    match ipc::request_quit(&dir, std::time::Duration::from_secs(10), true) {
+        Ok(QuitOutcome::Cancelled) => {
+            events::warning("main", "older_core_kept").send();
+            false
+        }
+        Ok(_) => true,
+        // Starting next to it fails clearly in `background` (fail fast).
+        Err(e) => {
+            events::warning("main", "older_core_not_ended")
+                .detail(e)
+                .send();
+            true
+        }
+    }
+}
+
+#[cfg(not(core_process))]
+fn end_older_core() -> bool {
+    true
+}
+
 // Without the core there is nobody to ask: the user closes the window.
 #[cfg(not(core_process))]
-fn quit() -> Result<bool, String> {
-    Ok(false)
+fn quit(_confirm: bool) -> Result<QuitOutcome, String> {
+    Ok(QuitOutcome::NotRunning)
 }
 
 #[cfg(core_process)]
-fn quit() -> Result<bool, String> {
+fn quit(confirm: bool) -> Result<QuitOutcome, String> {
     use boxmybot::{ipc, paths};
 
     let dir = paths::dir(paths::Kind::Cache).map_err(|e| e.to_string())?;
-    ipc::request_quit(&dir, std::time::Duration::from_secs(10))
+    ipc::request_quit(&dir, std::time::Duration::from_secs(10), confirm)
 }
 
 #[cfg(not(all(core_process, feature = "mcp")))]
@@ -575,8 +712,10 @@ fn test() -> ExitCode {
 
     #[cfg(windows)]
     boxmybot::attach_parent_console();
-    let advanced =
-        settings::load().is_ok_and(|s| s.ui_mode == boxmybot::settings::UiMode::Advanced);
+    if let Err(message) = boxmybot::diagnostics::test_allowed(boxmybot::store::setup_finished()) {
+        out(message);
+        return ExitCode::FAILURE;
+    }
     let dir = match paths::ensure(paths::Kind::Cache) {
         Ok(dir) => dir,
         Err(e) => {
@@ -641,7 +780,7 @@ fn test() -> ExitCode {
         for (step, outcome) in &report.results {
             if *outcome != Outcome::Running
                 && printed.insert(*step)
-                && let Some(line) = console_line(*step, outcome, advanced)
+                && let Some(line) = console_line(*step, outcome)
             {
                 out(&line);
             }
@@ -655,7 +794,7 @@ fn test() -> ExitCode {
     };
     // The core started only for the test ends with it.
     if started.is_some() {
-        let _ = ipc::request_quit(&dir, Duration::from_secs(10));
+        let _ = ipc::request_quit(&dir, Duration::from_secs(10), false);
     }
     if ok {
         ExitCode::SUCCESS
@@ -684,13 +823,28 @@ fn background(open_window: bool, after_update: bool) -> Result<(), String> {
             ipc::acquire(&dir)?
         };
         if let Some(primary) = acquired {
-            // Deleted only once it has ended (SPEC.md §Aktualizace na Linuxu).
+            // Deleted only once it has ended (SPEC.md §Aktualizace na Linuxu),
+            // with leftovers of an interrupted update (§Přerušená výměna).
             #[cfg(unix)]
-            if after_update {
-                boxmybot::installation::remove_previous();
-            }
+            boxmybot::installation::remove_previous();
             #[cfg(feature = "vm")]
             note_start(boxmybot::logbook::Process::Core);
+            // The window opens before the slow start (`ui/R17`).
+            boxmybot::starting::clear(&dir);
+            boxmybot::starting::set_step(&dir, boxmybot::starting::Step::CheckData);
+            let early_window = if open_window {
+                match std::env::current_exe()
+                    .and_then(|exe| std::process::Command::new(exe).arg("--window").spawn())
+                {
+                    Ok(child) => Some(child),
+                    Err(e) => {
+                        events::error("core", "window-start-failed").io(&e).send();
+                        None
+                    }
+                }
+            } else {
+                None
+            };
             events::take_install_failure(&dir);
             let settings = settings::load()?;
             i18n::apply(settings.language.as_deref());
@@ -705,130 +859,166 @@ fn background(open_window: bool, after_update: bool) -> Result<(), String> {
                 project_requests,
                 backup_requests,
                 activity,
+                addons,
             } = start_mcp()?;
-            let ended = background::system::run(primary, &settings, open_window, |core| {
-                let initialized = store::state_path()
-                    .and_then(|path| autostart::initialize(&path, autostart::system::set));
-                if let Err(e) = initialized {
-                    note("autostart_not_set", "app/autostart", &e);
-                    core.notify(&e);
-                }
-                #[cfg(windows)]
-                promote_tray_icon();
-                core.set_onboarding(!store::setup_finished());
-                #[cfg(feature = "mcp")]
-                {
-                    let (linux, host) = (linux.clone(), mcp.clone());
-                    let activity = activity.clone();
-                    core.serve_activity(Box::new(move || {
-                        let logged_in = linux.current().map(|c| c.logged_in()).unwrap_or_default();
-                        let background: Vec<_> = linux
-                            .current()
-                            .map(|c| {
-                                // The test server of the diagnostics is not
-                                // of an agent (U-40).
-                                let test = boxmybot::diagnostics_run::FOLDER;
-                                c.running_commands()
-                                    .into_iter()
-                                    .map(|(f, _, _)| f)
-                                    .filter(|f| !f.ends_with(test))
-                                    .collect()
-                            })
-                            .unwrap_or_default();
-                        boxmybot::activity::snapshot(
-                            activity.agents(),
-                            linux.state(),
-                            &logged_in,
-                            &background,
-                            host.connected(),
-                        )
-                    }));
-                }
-                #[cfg(feature = "mcp")]
-                core.serve_mcp(mcp.clone());
-                #[cfg(all(unix, feature = "mcp"))]
-                quit_on_signal(mcp.handle());
-                #[cfg(feature = "mcp")]
-                match (store::projects_path(), store::state_path()) {
-                    (Ok(projects), Ok(state)) => {
-                        if let Ok(exe) = std::env::current_exe() {
-                            core.serve_linux_blocked(&linux, vm_folder(&exe));
-                        }
-                        core.serve_project_access(boxmybot::access::Access {
-                            requests: project_requests,
-                            backup_requests,
-                            domain_requests: requests.clone(),
-                            published: published.clone(),
-                            linux: linux.clone(),
-                            runtime: mcp.handle().clone(),
-                            state: state.clone(),
-                            activity: activity.clone(),
-                        });
-                        if let Ok(data) = boxmybot::paths::dir(boxmybot::paths::Kind::LocalData) {
-                            // A test that did not finish (diagnostics criterion 3).
-                            boxmybot::diagnostics_run::clean_up_files(
-                                &projects,
-                                &state,
-                                &data.join(boxmybot::diagnostics_run::FOLDER),
-                            );
-                        }
-                        {
-                            let (linux, published) = (linux.clone(), published.clone());
-                            let (projects, state) = (projects.clone(), state.clone());
-                            let runtime = mcp.handle().clone();
-                            core.serve_diagnostics(std::sync::Arc::new(move |report, window| {
-                                let data =
-                                    match boxmybot::paths::dir(boxmybot::paths::Kind::LocalData) {
-                                        Ok(data) => data,
-                                        Err(e) => return no_diagnostics(&e.to_string()),
-                                    };
-                                let real = boxmybot::diagnostics_run::Real::new(
-                                    linux.clone(),
-                                    published.clone(),
-                                    state.clone(),
-                                    projects.clone(),
-                                    &data,
-                                    Box::new(|_| {}),
-                                    // The window waits for the click, then 30 s
-                                    // (`ui/R10`); `--test` says it waits 60 s.
-                                    Duration::from_secs(if window { 600 } else { 60 }),
-                                );
-                                match real {
-                                    Ok(real) => {
-                                        runtime.spawn(boxmybot::diagnostics_run::run_all(
-                                            real, report,
-                                        ));
-                                    }
-                                    Err(e) => no_diagnostics(&e),
-                                }
-                            }));
-                        }
-                        core.serve_settings_backup(state.clone());
-                        core.serve_missing(
-                            || settings::load().ok().and_then(|s| s.root_dir),
-                            projects.clone(),
-                            state.clone(),
-                        );
-                        core.serve_domain_requests(requests, published, projects, state)
+            let ended =
+                background::system::run(primary, &settings, open_window, early_window, |core| {
+                    boxmybot::starting::clear(&dir);
+                    let initialized = store::state_path()
+                        .and_then(|path| autostart::initialize(&path, autostart::system::set));
+                    if let Err(e) = initialized {
+                        note("autostart_not_set", "app/autostart", &e);
+                        core.notify(&e);
                     }
-                    (Err(e), _) | (_, Err(e)) => {
-                        core.notify_error(boxmybot::logbook::Component::App, "app/data_folder", &e)
-                    }
-                }
-                Box::new(move || {
+                    #[cfg(windows)]
+                    promote_tray_icon();
+                    core.set_onboarding(!store::setup_finished());
                     #[cfg(feature = "mcp")]
                     {
-                        // The homes are on its disk: first let it save them.
-                        // The whole quitting may take 5 seconds.
-                        let started = Instant::now();
-                        mcp.handle().block_on(linux.stop(Duration::from_secs(4)));
-                        mcp.stop();
-                        boxmybot::logbook::event(boxmybot::logbook::Component::App, "work_stopped")
+                        let (linux, host) = (linux.clone(), mcp.clone());
+                        let activity = activity.clone();
+                        core.serve_activity(Box::new(move || {
+                            let logged_in =
+                                linux.current().map(|c| c.logged_in()).unwrap_or_default();
+                            let background: Vec<_> = linux
+                                .current()
+                                .map(|c| {
+                                    // The test server of the diagnostics is not
+                                    // of an agent (U-40).
+                                    let test = boxmybot::diagnostics_run::FOLDER;
+                                    c.running_commands()
+                                        .into_iter()
+                                        .map(|(f, _, _)| f)
+                                        .filter(|f| !f.ends_with(test))
+                                        .collect()
+                                })
+                                .unwrap_or_default();
+                            let mut snapshot = boxmybot::activity::snapshot(
+                                activity.agents(),
+                                linux.state(),
+                                &logged_in,
+                                &background,
+                                host.connected(),
+                            );
+                            snapshot.acceleration =
+                                linux.acceleration().map(|a| a.code().to_owned());
+                            snapshot
+                        }));
+                    }
+                    // Ruční instalace a odinstalace se ptají na běžící příkazy na
+                    // pozadí (runtime.md §Ukončení bod 2, `platform/R19`).
+                    #[cfg(feature = "mcp")]
+                    {
+                        let linux = linux.clone();
+                        core.set_quit_check(Box::new(move || {
+                            let test = boxmybot::diagnostics_run::FOLDER;
+                            let folders: Vec<String> = linux
+                                .current()?
+                                .running_commands()
+                                .into_iter()
+                                .map(|(f, _, _)| f)
+                                .filter(|f| !f.ends_with(test))
+                                .map(|f| f.display().to_string())
+                                .collect();
+                            quit_question(&folders)
+                        }));
+                    }
+                    #[cfg(feature = "mcp")]
+                    core.serve_mcp(mcp.clone());
+                    #[cfg(feature = "mcp")]
+                    core.serve_addons(addons.clone());
+                    #[cfg(all(unix, feature = "mcp"))]
+                    quit_on_signal(mcp.handle());
+                    #[cfg(feature = "mcp")]
+                    match (store::projects_path(), store::state_path()) {
+                        (Ok(projects), Ok(state)) => {
+                            if let Ok(exe) = std::env::current_exe() {
+                                core.serve_linux_blocked(&linux, vm_folder(&exe));
+                            }
+                            core.serve_project_access(boxmybot::access::Access {
+                                requests: project_requests,
+                                backup_requests,
+                                domain_requests: requests.clone(),
+                                published: published.clone(),
+                                linux: linux.clone(),
+                                runtime: mcp.handle().clone(),
+                                state: state.clone(),
+                                activity: activity.clone(),
+                            });
+                            if let Ok(data) = boxmybot::paths::dir(boxmybot::paths::Kind::LocalData)
+                            {
+                                // A test that did not finish (diagnostics criterion 3).
+                                boxmybot::diagnostics_run::clean_up_files(
+                                    &projects,
+                                    &state,
+                                    &data.join(boxmybot::diagnostics_run::FOLDER),
+                                );
+                            }
+                            {
+                                let (linux, published) = (linux.clone(), published.clone());
+                                let (projects, state) = (projects.clone(), state.clone());
+                                let runtime = mcp.handle().clone();
+                                core.serve_diagnostics(std::sync::Arc::new(
+                                    move |report, window| {
+                                        let data = match boxmybot::paths::dir(
+                                            boxmybot::paths::Kind::LocalData,
+                                        ) {
+                                            Ok(data) => data,
+                                            Err(e) => return no_diagnostics(&e.to_string()),
+                                        };
+                                        let real = boxmybot::diagnostics_run::Real::new(
+                                            linux.clone(),
+                                            published.clone(),
+                                            state.clone(),
+                                            projects.clone(),
+                                            &data,
+                                            Box::new(|_| {}),
+                                            // The window waits for the click, then 30 s
+                                            // (`ui/R10`); `--test` says it waits 60 s.
+                                            Duration::from_secs(if window { 600 } else { 60 }),
+                                        );
+                                        match real {
+                                            Ok(real) => {
+                                                runtime.spawn(boxmybot::diagnostics_run::run_all(
+                                                    real, report,
+                                                ));
+                                            }
+                                            Err(e) => no_diagnostics(&e),
+                                        }
+                                    },
+                                ));
+                            }
+                            core.serve_settings_backup(state.clone());
+                            core.serve_missing(
+                                || settings::load().ok().and_then(|s| s.root_dir),
+                                projects.clone(),
+                                state.clone(),
+                            );
+                            core.serve_domain_requests(requests, published, projects, state)
+                        }
+                        (Err(e), _) | (_, Err(e)) => core.notify_error(
+                            boxmybot::logbook::Component::App,
+                            "app/data_folder",
+                            &e,
+                        ),
+                    }
+                    Box::new(move || {
+                        #[cfg(feature = "mcp")]
+                        {
+                            // The homes are on its disk: first let it save them.
+                            // The whole quitting may take 5 seconds.
+                            let started = Instant::now();
+                            mcp.handle().block_on(linux.stop(Duration::from_secs(4)));
+                            mcp.stop();
+                            boxmybot::logbook::event(
+                                boxmybot::logbook::Component::App,
+                                "work_stopped",
+                            )
                             .took(started.elapsed())
                             .log();
-                    }
-                })
-            });
+                        }
+                    })
+                });
             #[cfg(feature = "vm")]
             end_logbook(
                 boxmybot::logbook::Component::App,
@@ -863,6 +1053,7 @@ struct McpParts {
     project_requests: std::sync::Arc<boxmybot::project_requests::ProjectRequests>,
     backup_requests: std::sync::Arc<boxmybot::backup_requests::BackupRequests>,
     activity: boxmybot::activity::Activity,
+    addons: boxmybot::addon_service::AddonService,
 }
 
 #[cfg(all(core_process, feature = "mcp"))]
@@ -887,6 +1078,7 @@ fn start_mcp() -> Result<McpParts, String> {
     if let Err(e) = copied {
         note("codex_connector_not_prepared", "app/connector_copy", &e);
     }
+    boxmybot::linux::set_files_over_ssh(boxmybot::cli::files_over_ssh(std::env::args()));
     let linux = Linux::new(Config {
         image: vm_folder(&exe),
         data: paths::dir(paths::Kind::LocalData)
@@ -924,16 +1116,61 @@ fn start_mcp() -> Result<McpParts, String> {
             }
         },
     );
-    let packages = state.clone();
-    linux.set_packages(move || Ok(store::State::load(&packages)?.installed_packages));
+    // What an interrupted run left (spec features/app/repair.md, `repair/R1`).
+    let cache = paths::dir(paths::Kind::Cache).map_err(|e| e.to_string())?;
+    boxmybot::starting::set_step(&cache, boxmybot::starting::Step::CleanUp);
+    let at_start = boxmybot::repair::connect(&linux, &state);
+    boxmybot::starting::set_step(&cache, boxmybot::starting::Step::Services);
+    // Delays the start for the check of ui/R17 criterion 19 (dev builds only).
+    #[cfg(any(debug_assertions, feature = "dev-start-delay"))]
+    if let Some(ms) = std::env::var("BOXMYBOT_DEV_START_DELAY_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
+    for item in &at_start.repaired {
+        boxmybot::health::report(boxmybot::health::Problem::Repaired(*item));
+    }
     let tools = Tools::new(root, store::state_path()?, linux.clone());
     let requests = tools.domain_requests();
     let published = tools.published();
     let project_requests = tools.project_requests();
     let backup_requests = tools.backup_requests();
     let activity = tools.activity();
+    let host = Arc::new(Host::start_with({
+        let tools = tools.clone();
+        move || tools.for_session()
+    })?);
+    let addons = boxmybot::addon_service::AddonService::new(
+        linux.clone(),
+        store::state_path()?,
+        host.handle().clone(),
+    );
+    tools.set_addons(addons.clone());
+    {
+        let (addons, runtime) = (addons.clone(), host.handle().clone());
+        let (for_profiles, profiles_state) = (linux.clone(), store::state_path()?);
+        let (for_repair, repair_state) = (linux.clone(), store::state_path()?);
+        linux.set_ready_listener(move || {
+            let (addons, linux, state) = (addons.clone(), for_repair.clone(), repair_state.clone());
+            runtime.spawn(async move {
+                boxmybot::repair::after_linux_start(&linux, &state, &addons).await;
+            });
+            runtime.spawn(boxmybot::browser_profile_ops::after_start(
+                for_profiles.clone(),
+                profiles_state.clone(),
+            ));
+        });
+        host.handle()
+            .spawn(boxmybot::browser_profile_ops::serve_saves(
+                linux.clone(),
+                store::state_path()?,
+            ));
+    }
     Ok(McpParts {
-        host: Arc::new(Host::start_with(move || tools.for_session())?),
+        host,
+        addons,
         linux,
         requests,
         published,
@@ -949,7 +1186,17 @@ fn window() -> Result<(), String> {
     use boxmybot::paths;
 
     let dir = paths::dir(paths::Kind::Cache).map_err(|e| e.to_string())?;
-    match backend::connect(&dir)? {
+    // The core is still starting: the window shows it (`ui/R17`).
+    let Some(connected) = backend::connect_if_listening(&dir) else {
+        #[cfg(feature = "vm")]
+        note_start(boxmybot::logbook::Process::Window);
+        return show_app(move |ctx, settings| {
+            Box::new(boxmybot::starting_ui::StartingWindow::new(
+                ctx, dir, settings,
+            ))
+        });
+    };
+    match connected? {
         Some(connection) => {
             #[cfg(feature = "vm")]
             note_start(boxmybot::logbook::Process::Window);
@@ -981,5 +1228,17 @@ fn direct3d() -> eframe::egui_wgpu::WgpuConfiguration {
             ..Default::default()
         }),
         ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// runtime.md §Ukončení bod 2: only running background commands ask.
+    #[cfg(feature = "mcp")]
+    #[test]
+    fn quit_question_lists_background_commands() {
+        assert_eq!(super::quit_question(&[]), None);
+        let text = super::quit_question(&["/b".into(), "/a".into(), "/b".into()]).unwrap();
+        assert!(text.ends_with("/a\n/b"), "{text}");
     }
 }

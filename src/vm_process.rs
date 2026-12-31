@@ -4,12 +4,16 @@
 //! to start it. On Linux it restricts itself, see `vm_isolation`.
 
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+#[cfg(unix)]
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+#[cfg(unix)]
+use tokio::io::ReadBuf;
+use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::store::random_u64;
 use crate::vm_link::{CIPHERS, Keys, Link};
@@ -68,6 +72,67 @@ pub const SWAP: &str = "swap.qcow2";
 #[cfg(target_os = "macos")]
 pub const SWAP: &str = "swap.img";
 
+/// The writable layer of the system part (spec features/sandbox/linux.md
+/// §Disky): packages of `install_package` and add-ons.
+pub const SYSTEM_DISK: &str = "system.qcow2";
+
+/// The system disk to use at this start (`sandbox/R16`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SystemDisk {
+    /// Id of the image the disk is now made for.
+    pub image_id: String,
+    /// The disk was made for another image and is new and empty now.
+    pub replaced: bool,
+}
+
+/// Makes `system.qcow2` for the image of `folder`: a disk made for another
+/// image (`known`, `system_image_id` in state.yaml) is deleted and a new
+/// empty one is made; the homes in `data.qcow2` do not change. `None` for an
+/// image without its id or an empty disk (a Mac), which keeps the system
+/// layer in memory.
+pub fn prepare_system(
+    folder: &Path,
+    data: &Path,
+    known: Option<&str>,
+) -> Result<Option<SystemDisk>, String> {
+    let failed = |path: &Path, e: std::io::Error| format!("{}: {e}", path.display());
+    let id_file = folder.join("image-id");
+    let empty = folder.join("empty-system.qcow2");
+    if cfg!(target_os = "macos") || !id_file.exists() || !empty.exists() {
+        return Ok(None);
+    }
+    let image_id = std::fs::read_to_string(&id_file)
+        .map_err(|e| failed(&id_file, e))?
+        .trim()
+        .to_owned();
+    if image_id.len() != 64 || !image_id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("{}: not an id of an image", id_file.display()));
+    }
+    let disk = data.join(SYSTEM_DISK);
+    let present = disk.exists();
+    let replaced = present && known != Some(image_id.as_str());
+    if replaced {
+        std::fs::remove_file(&disk).map_err(|e| failed(&disk, e))?;
+    }
+    if replaced || !present {
+        let part = data.join("system.new.qcow2");
+        std::fs::copy(&empty, &part).map_err(|e| failed(&empty, e))?;
+        std::fs::rename(&part, &disk).map_err(|e| failed(&disk, e))?;
+    }
+    Ok(Some(SystemDisk { image_id, replaced }))
+}
+
+/// Whether [`prepare_system`] will delete `system.qcow2` and make it again.
+pub fn replaces_system(folder: &Path, data: &Path, known: Option<&str>) -> bool {
+    if cfg!(target_os = "macos") || !folder.join("empty-system.qcow2").exists() {
+        return false;
+    }
+    let Ok(id) = std::fs::read_to_string(folder.join("image-id")) else {
+        return false;
+    };
+    data.join(SYSTEM_DISK).exists() && known != Some(id.trim())
+}
+
 /// The disk of the homes of projects.
 #[cfg(not(target_os = "macos"))]
 pub const DATA_DISK: &str = "data.qcow2";
@@ -93,6 +158,12 @@ pub fn disk_usage(path: &Path) -> u64 {
     }
     #[cfg(not(unix))]
     meta.len()
+}
+
+/// Space the disks of Linux with data take on the computer: the homes and
+/// the system part (spec linux.md §Místo na disku).
+pub fn disks_usage(data: &Path) -> u64 {
+    disk_usage(&data.join(DATA_DISK)) + disk_usage(&data.join(SYSTEM_DISK))
 }
 
 /// Deletes the swap disk; nothing when there is none.
@@ -132,6 +203,8 @@ pub struct Tuning {
     /// the timers and Linux hung or did not start. Without it Linux uses the
     /// emulated clock.
     pub cycle_counter: bool,
+    /// Windows Hypervisor Platform instead of TCG (`sandbox/R14`).
+    pub whpx: bool,
 }
 
 impl Default for Tuning {
@@ -139,7 +212,39 @@ impl Default for Tuning {
         Self {
             processors: processors(),
             cycle_counter: false,
+            // Test builds may force TCG to measure it on a machine with WHPX.
+            #[cfg(windows)]
+            whpx: crate::win32::whpx::available()
+                && !(cfg!(feature = "test-hooks")
+                    && std::env::var_os("BOXMYBOT_TEST_TCG").is_some()),
+            #[cfg(not(windows))]
+            whpx: false,
         }
+    }
+}
+
+/// How Linux runs (entities.md §VmAcceleration, `sandbox/R15`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Acceleration {
+    Whpx,
+    Kvm,
+    Apple,
+    Tcg,
+}
+
+impl Acceleration {
+    pub fn code(self) -> &'static str {
+        match self {
+            Acceleration::Whpx => "whpx",
+            Acceleration::Kvm => "kvm",
+            Acceleration::Apple => "apple",
+            Acceleration::Tcg => "tcg",
+        }
+    }
+
+    pub fn fast(self) -> bool {
+        self != Acceleration::Tcg
     }
 }
 
@@ -150,6 +255,7 @@ fn arguments(
     data: &Path,
     memory_mb: u32,
     tuning: Tuning,
+    qmp: String,
     chardev: impl Fn(u8) -> String,
 ) -> Vec<String> {
     #[cfg(target_os = "linux")]
@@ -186,42 +292,84 @@ fn arguments(
         "console=ttyS0 quiet panic=-1 no_timer_check kfence.sample_interval=0 nowatchdog",
         "-device",
         "virtio-rng-pci",
-        "-device",
-        "virtio-serial-pci,max_ports=32",
     ]
     .map(str::to_owned)
     .into();
+    args.extend([
+        "-device".to_owned(),
+        // Without ioeventfd QEMU on Windows reads a port twice as fast;
+        // writing is slower but within sandbox/R17 and the start of Linux
+        // is the same (dist/experiment/tatka/ioeventfd-off, start-times.md).
+        if cfg!(windows) {
+            "virtio-serial-pci,max_ports=32,ioeventfd=off"
+        } else {
+            "virtio-serial-pci,max_ports=32"
+        }
+        .to_owned(),
+    ]);
     let mut add = |name: &str, value: String| args.extend([name.to_owned(), value]);
     if kvm {
         add("-accel", "kvm".into());
     }
-    add("-accel", "tcg,thread=multi".into());
+    if tuning.whpx {
+        // Alone: when it does not start, the core starts TCG itself and
+        // knows why (spec linux.md §Rychlá virtualizace ve Windows).
+        add("-accel", "whpx".into());
+    } else {
+        add("-accel", "tcg,thread=multi".into());
+    }
     add("-L", files.firmware.display().to_string());
     add("-m", memory_mb.to_string());
     add("-smp", tuning.processors.to_string());
     add("-kernel", files.kernel.display().to_string());
     add("-initrd", files.initramfs.display().to_string());
-    add(
-        "-drive",
+    // Every disk as a device in this order: Linux sees the image as vda,
+    // the homes as vdb and the swap as vdc; the system disk it finds by its
+    // serial.
+    let mut disks = vec![(
+        "image",
+        format!("file={},format=raw,readonly=on", disk(&files.image)),
+    )];
+    disks.push((
+        "data",
         format!(
-            "file={},if=virtio,format=raw,readonly=on",
-            disk(&files.image)
-        ),
-    );
-    add(
-        "-drive",
-        format!(
-            "file={},if=virtio,format=qcow2,discard=unmap",
+            "file={},format=qcow2,discard=unmap",
             disk(&data.join("data.qcow2"))
         ),
-    );
+    ));
     let swap = data.join(SWAP);
     if swap.exists() {
+        disks.push((
+            "swap",
+            format!("file={},format=qcow2,discard=unmap", disk(&swap)),
+        ));
+    }
+    for (id, drive) in disks {
+        add("-drive", format!("{drive},if=none,id={id}"));
+        add("-device", format!("virtio-blk-pci,drive={id},serial={id}"));
+    }
+    // The system part as named nodes: QMP switches their flushing during the
+    // installation of an add-on (spec features/app/addons.md §Instalace).
+    let system = data.join(SYSTEM_DISK);
+    if system.exists() {
         add(
-            "-drive",
-            format!("file={},if=virtio,format=qcow2,discard=unmap", disk(&swap)),
+            "-blockdev",
+            format!(
+                "driver=file,node-name={SYSTEM_FILE_NODE},filename={},discard=unmap",
+                disk(&system)
+            ),
+        );
+        add(
+            "-blockdev",
+            format!("driver=qcow2,node-name={SYSTEM_NODE},file={SYSTEM_FILE_NODE},discard=unmap"),
+        );
+        add(
+            "-device",
+            format!("virtio-blk-pci,drive={SYSTEM_NODE},serial={SYSTEM_NODE}"),
         );
     }
+    add("-chardev", qmp);
+    add("-object", "monitor-qmp,id=qmp-monitor,chardev=qmp".into());
     for name in ["host_key", "client_key"] {
         let file = path(&data.join(name));
         add("-fw_cfg", format!("name=opt/boxmybot/{name},file={file}"));
@@ -245,19 +393,209 @@ fn processors() -> usize {
 #[cfg(unix)]
 type RawPort = tokio::net::UnixStream;
 #[cfg(windows)]
-type RawPort = tokio::net::windows::named_pipe::NamedPipeClient;
+type RawPort = tokio::io::DuplexStream;
+
+/// The longest path of an AF_UNIX socket Windows accepts (`sun_path`).
+const SOCKET_PATH_LIMIT: usize = 107;
+
+/// The socket of a port in the data folder of the emulator. On Windows ports
+/// are AF_UNIX sockets, not named pipes: QEMU looks at a pipe only when
+/// something else wakes its main loop, so with the interrupt controller in the
+/// hypervisor the bytes of the core stayed in the pipe and Linux never
+/// answered (dist/experiment/tatka/socket). A too long path fails fast.
+pub fn port_socket(data: &Path, port: u8) -> Result<PathBuf, String> {
+    let path = data.join(format!("p{port}"));
+    let length = path.as_os_str().len();
+    if length > SOCKET_PATH_LIMIT {
+        return Err(format!(
+            "socket path of port {port} has {length} bytes, the limit is {SOCKET_PATH_LIMIT}: {}",
+            path.display()
+        ));
+    }
+    Ok(path)
+}
+
+/// The chardev of QEMU for a port: it listens, the core connects.
+pub fn socket_chardev(path: &Path, port: u8) -> String {
+    format!(
+        "socket,id=port{port},path={},server=on,wait=off",
+        path.display().to_string().replace(',', ",,")
+    )
+}
+
+/// The nodes of the system part in QEMU.
+const SYSTEM_NODE: &str = "system";
+const SYSTEM_FILE_NODE: &str = "system-file";
+/// The QMP socket next to the sockets of the ports.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+const QMP_SOCKET: &str = "qmp";
+
+/// The chardev of the QMP monitor; the core connects when it needs it.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn qmp_chardev(path: &Path) -> String {
+    format!(
+        "socket,id=qmp,path={},server=on,wait=off",
+        path.display().to_string().replace(',', ",,")
+    )
+}
+
+/// A string in JSON.
+fn json_string(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// `blockdev-reopen` of both nodes of the system part with `no_flush`; the
+/// other options stay as at the start (spec features/app/addons.md §Instalace).
+fn reopen_command(system: &Path, no_flush: bool) -> String {
+    let file = json_string(&without_drive(&system.display().to_string()));
+    format!(
+        concat!(
+            r#"{{"execute":"blockdev-reopen","arguments":{{"options":["#,
+            r#"{{"driver":"file","node-name":"{file_node}","filename":{file},"discard":"unmap","cache":{{"direct":false,"no-flush":{nf}}}}},"#,
+            r#"{{"driver":"qcow2","node-name":"{node}","file":"{file_node}","discard":"unmap","cache":{{"direct":false,"no-flush":{nf}}}}}"#,
+            "]}}}}"
+        ),
+        file_node = SYSTEM_FILE_NODE,
+        node = SYSTEM_NODE,
+        file = file,
+        nf = no_flush
+    )
+}
+
+/// Sends `commands` over QMP after the handshake; the first error answer
+/// fails. Events between answers are skipped.
+fn qmp_exchange<S: std::io::Read + std::io::Write>(
+    stream: S,
+    commands: &[String],
+) -> Result<Vec<String>, String> {
+    use std::io::BufRead;
+    let mut reader = std::io::BufReader::new(stream);
+    let mut line = String::new();
+    let mut next = |reader: &mut std::io::BufReader<S>| -> Result<String, String> {
+        loop {
+            line.clear();
+            let n = reader
+                .read_line(&mut line)
+                .map_err(|e| format!("QMP: {e}"))?;
+            if n == 0 {
+                return Err("QMP: the emulator closed the monitor".into());
+            }
+            if !line.contains("\"event\"") {
+                return Ok(line.trim().to_owned());
+            }
+        }
+    };
+    let greeting = next(&mut reader)?;
+    if !greeting.contains("\"QMP\"") {
+        return Err(format!("QMP: unexpected greeting {greeting}"));
+    }
+    let handshake = r#"{"execute":"qmp_capabilities"}"#.to_owned();
+    let mut answers = vec![];
+    for command in std::iter::once(&handshake).chain(commands) {
+        let stream = reader.get_mut();
+        stream
+            .write_all(format!("{command}\n").as_bytes())
+            .and_then(|()| stream.flush())
+            .map_err(|e| format!("QMP: {e}"))?;
+        let answer = next(&mut reader)?;
+        if !answer.contains("\"return\"") {
+            return Err(format!("QMP refused: {answer}"));
+        }
+        answers.push(answer);
+    }
+    answers.remove(0);
+    Ok(answers)
+}
+
+/// Which nodes write without flushing, from `query-named-block-nodes`.
+fn nodes_without_flush(answer: &str) -> Result<Vec<String>, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(answer).map_err(|e| format!("QMP answer: {e}"))?;
+    let nodes = value["return"]
+        .as_array()
+        .ok_or("QMP answer has no nodes")?;
+    Ok(nodes
+        .iter()
+        .filter(|n| n["cache"]["no-flush"].as_bool() == Some(true))
+        .filter_map(|n| n["node-name"].as_str().map(str::to_owned))
+        .collect())
+}
+
+/// tokio has no AF_UNIX on Windows: two threads copy between the socket and
+/// an in-memory pipe the core uses.
+#[cfg(windows)]
+fn bridge(stream: uds_windows::UnixStream) -> std::io::Result<RawPort> {
+    use std::io::{Read, Write};
+    let (near, far) = tokio::io::duplex(1 << 20);
+    let (mut far_read, mut far_write) = tokio::io::split(far);
+    let mut to_read = stream.try_clone()?;
+    let mut to_write = stream;
+    let runtime = tokio::runtime::Handle::current();
+    let r2 = runtime.clone();
+    std::thread::spawn(move || {
+        let mut buf = vec![0u8; 256 << 10];
+        while let Ok(n) = to_read.read(&mut buf) {
+            if n == 0
+                || r2
+                    .block_on(tokio::io::AsyncWriteExt::write_all(
+                        &mut far_write,
+                        &buf[..n],
+                    ))
+                    .is_err()
+            {
+                break;
+            }
+        }
+    });
+    std::thread::spawn(move || {
+        let mut buf = vec![0u8; 256 << 10];
+        while let Ok(n) = runtime.block_on(tokio::io::AsyncReadExt::read(&mut far_read, &mut buf)) {
+            if n == 0 || to_write.write_all(&buf[..n]).is_err() {
+                break;
+            }
+        }
+    });
+    Ok(near)
+}
 
 /// A serial port stays connected for the whole life of the emulator; SSH
 /// connections take turns on it.
+#[cfg(unix)]
 #[derive(Clone)]
 struct Port(Arc<Mutex<RawPort>>);
 
+/// On Windows a port is read all the time, otherwise QEMU stops (U-114).
+#[cfg(windows)]
+type Port = crate::pumped_port::PumpedPort<RawPort>;
+
+#[cfg(unix)]
+fn new_port(port: RawPort) -> Port {
+    Port(Arc::new(Mutex::new(port)))
+}
+
+#[cfg(windows)]
+fn new_port(port: RawPort) -> Port {
+    Port::start(port)
+}
+
+#[cfg(unix)]
 impl Port {
     fn with<T>(&self, use_it: impl FnOnce(Pin<&mut RawPort>) -> T) -> T {
         use_it(Pin::new(&mut *self.0.lock().expect("port lock")))
     }
 }
 
+#[cfg(unix)]
 impl AsyncRead for Port {
     fn poll_read(
         self: Pin<&mut Self>,
@@ -268,6 +606,7 @@ impl AsyncRead for Port {
     }
 }
 
+#[cfg(unix)]
 impl AsyncWrite for Port {
     fn poll_write(
         self: Pin<&mut Self>,
@@ -322,7 +661,7 @@ async fn open_ports(
         let number = ports.len() as u8 + 1;
         match process.connect(data, id, number).await {
             Ok(port) => {
-                ports.push(Port(Arc::new(Mutex::new(port))));
+                ports.push(new_port(port));
                 last = Instant::now();
             }
             Err(e) if process.ended() || late() => return Err(NoPort::Failed(number, e)),
@@ -338,6 +677,7 @@ pub struct Machine {
     ports: Vec<Port>,
     /// What the emulator and the console of Linux printed.
     messages: Arc<Mutex<String>>,
+    acceleration: Acceleration,
 }
 
 impl Machine {
@@ -365,6 +705,7 @@ impl Machine {
         let files = Files::new(folder);
         let failed = |path: &Path, e: std::io::Error| format!("{}: {e}", path.display());
         let disk = data.join(DATA_DISK);
+        let new_disk = !disk.exists();
         // A new swap at every start (`sandbox/R12`).
         remove_swap(data);
         #[cfg(not(target_os = "macos"))]
@@ -391,6 +732,10 @@ impl Machine {
                 }
             }
         }
+        // The format of the homes (`platform/R5`, `crate::data_format`).
+        if new_disk {
+            crate::data_format::mark_disk(data).map_err(|e| failed(data, e))?;
+        }
         for (name, text) in [
             ("host_key", keys.host_file()?),
             ("client_key", keys.client_file()?),
@@ -402,6 +747,7 @@ impl Machine {
         let messages = Arc::new(Mutex::new(String::new()));
         let started = Instant::now();
         let mut attempt = 1;
+        let mut tuning = tuning;
         let (process, ports) = loop {
             let mut process = system::start(
                 &files,
@@ -431,6 +777,20 @@ impl Machine {
                     process.kill();
                     attempt += 1;
                 }
+                Err(_) if tuning.whpx && !late() => {
+                    // Once more without WHPX (`sandbox/R14`).
+                    crate::logbook::warning(
+                        crate::logbook::Component::Linux,
+                        "acceleration_fallback",
+                        "linux/whpx_start_failed",
+                    )
+                    .cause("whpx_start_failed")
+                    .detail(messages.lock().expect("messages lock").clone())
+                    .log();
+                    process.kill();
+                    messages.lock().expect("messages lock").clear();
+                    tuning.whpx = false;
+                }
                 Err(e) => {
                     let said = messages.lock().expect("messages lock").clone();
                     let state = process.diagnose(&files, data);
@@ -438,10 +798,24 @@ impl Machine {
                 }
             }
         };
+        #[cfg(target_os = "linux")]
+        let kvm = crate::vm_isolation::kvm_available();
+        #[cfg(not(target_os = "linux"))]
+        let kvm = false;
+        let acceleration = if cfg!(target_os = "macos") {
+            Acceleration::Apple
+        } else if tuning.whpx {
+            Acceleration::Whpx
+        } else if kvm {
+            Acceleration::Kvm
+        } else {
+            Acceleration::Tcg
+        };
         Ok(Self {
             process: Mutex::new(process),
             ports,
             messages,
+            acceleration,
         })
     }
 
@@ -496,6 +870,11 @@ impl Machine {
     ) -> Result<impl AsyncRead + AsyncWrite + Unpin + Send + 'static, String> {
         let port = self.ports.get(usize::from(port) - 1);
         Ok(port.ok_or("no such port")?.clone())
+    }
+
+    /// How this Linux runs.
+    pub fn acceleration(&self) -> Acceleration {
+        self.acceleration
     }
 
     pub fn messages(&self) -> String {
@@ -559,6 +938,25 @@ impl Machine {
         self.process().kill();
     }
 
+    /// Writes of the system part without (`true`) or with flushing; an error
+    /// when the emulator has no system part or refuses (spec
+    /// features/app/addons.md §Instalace). Blocks for at most a few seconds.
+    pub fn set_system_no_flush(&self, data: &Path, no_flush: bool) -> Result<(), String> {
+        let system = data.join(SYSTEM_DISK);
+        if !system.exists() {
+            return Err("no system part".into());
+        }
+        let command = reopen_command(&system, no_flush);
+        self.process().qmp(data, &[command]).map(|_| ())
+    }
+
+    /// The nodes that write without flushing now (for checks).
+    pub fn nodes_without_flush(&self, data: &Path) -> Result<Vec<String>, String> {
+        let query = r#"{"execute":"query-named-block-nodes"}"#.to_owned();
+        let answers = self.process().qmp(data, &[query])?;
+        nodes_without_flush(answers.first().ok_or("no QMP answer")?)
+    }
+
     /// Starts this program with `args` in the same isolation as the emulator
     /// and returns its exit code; `None` on Linux, which has no isolation.
     pub fn run_isolated(&self, folder: &Path, args: &str) -> Option<Result<u32, String>> {
@@ -607,7 +1005,18 @@ pub static OUTPUT_ENDS: std::sync::LazyLock<tokio::sync::watch::Sender<u64>> =
 fn collect(mut from: impl std::io::Read + Send + 'static, into: Arc<Mutex<String>>) {
     std::thread::spawn(move || {
         let mut buffer = [0; 4096];
+        // EXPERIMENT (not for release): a copy of the console for diagnosis.
+        let mut copy = std::env::var_os("BOXMYBOT_EXPERIMENT_CONSOLE_LOG").and_then(|path| {
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+                .ok()
+        });
         while let Ok(n @ 1..) = from.read(&mut buffer) {
+            if let Some(file) = copy.as_mut() {
+                let _ = std::io::Write::write_all(file, &buffer[..n]);
+            }
             let mut text = into.lock().expect("messages lock");
             text.push_str(&String::from_utf8_lossy(&buffer[..n]));
             if text.len() > 64 << 10 {
@@ -646,7 +1055,8 @@ mod system {
         messages: Arc<Mutex<String>>,
     ) -> Result<Process, String> {
         let sockets = socket_folder(id)?;
-        let args = arguments(files, data, memory_mb, tuning, |port| {
+        let qmp = qmp_chardev(&sockets.join(QMP_SOCKET));
+        let args = arguments(files, data, memory_mb, tuning, qmp, |port| {
             format!(
                 "socket,id=port{port},server=on,wait=on,path={}",
                 sockets.join(port.to_string()).display()
@@ -720,6 +1130,17 @@ mod system {
         }
 
         /// Before the first request; it ends when dropped.
+        pub fn qmp(&self, _: &Path, commands: &[String]) -> Result<Vec<String>, String> {
+            let stream = std::os::unix::net::UnixStream::connect(self.sockets.join(QMP_SOCKET))
+                .map_err(|e| format!("QMP: {e}"))?;
+            let limit = Some(Duration::from_secs(10));
+            stream
+                .set_read_timeout(limit)
+                .and_then(|()| stream.set_write_timeout(limit))
+                .map_err(|e| format!("QMP: {e}"))?;
+            qmp_exchange(stream, commands)
+        }
+
         pub fn check_isolation(&self) -> Result<(), String> {
             #[cfg(target_os = "linux")]
             crate::vm_isolation::is_isolated(self.child.id())?;
@@ -787,21 +1208,97 @@ mod system {
 #[cfg(windows)]
 pub use system::delete_profile;
 
+/// `qemu-img check -r all` of `system.qcow2` (spec features/app/repair.md
+/// §Poškozená systémová část); `None` without the tool or the disk (a Mac).
+/// Only when Linux is off.
+pub fn check_system(folder: &Path, data: &Path) -> Option<crate::repair::DiskCheck> {
+    use crate::repair::DiskCheck;
+    let tool = Files::new(folder)
+        .emulator
+        .with_file_name(if cfg!(windows) {
+            "qemu-img.exe"
+        } else {
+            "qemu-img"
+        });
+    if !tool.exists() || !data.join(SYSTEM_DISK).exists() {
+        return None;
+    }
+    let checked = system::qemu_img(
+        &tool,
+        folder,
+        data,
+        &["check", "-r", "all", "--output=json", SYSTEM_DISK],
+    );
+    Some(match checked {
+        Err(e) => DiskCheck::Damaged(e),
+        Ok(out) => read_check(&out),
+    })
+}
+
+/// The JSON of `qemu-img check`: what is left is damage, what was fixed a
+/// repair.
+fn read_check(out: &str) -> crate::repair::DiskCheck {
+    use crate::repair::DiskCheck;
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(out) else {
+        return DiskCheck::Damaged(format!("qemu-img check: {out}"));
+    };
+    let count = |key: &str| v[key].as_u64().unwrap_or(0);
+    if count("corruptions") > 0 || v["check-errors"].as_u64().unwrap_or(0) > 0 {
+        DiskCheck::Damaged(format!("qemu-img check: {out}"))
+    } else if count("corruptions-fixed") > 0 || count("leaks-fixed") > 0 {
+        DiskCheck::Repaired
+    } else {
+        DiskCheck::Healthy
+    }
+}
+
+#[cfg(test)]
+mod check_tests {
+    use super::read_check;
+    use crate::repair::DiskCheck;
+
+    #[test]
+    fn what_is_left_is_damage_and_what_was_fixed_a_repair() {
+        assert_eq!(read_check(r#"{"check-errors": 0}"#), DiskCheck::Healthy);
+        assert_eq!(
+            read_check(r#"{"check-errors": 0, "leaks-fixed": 3}"#),
+            DiskCheck::Repaired
+        );
+        assert!(matches!(
+            read_check(r#"{"corruptions": 2}"#),
+            DiskCheck::Damaged(_)
+        ));
+        assert!(matches!(read_check("garbage"), DiskCheck::Damaged(_)));
+    }
+}
+
 /// Above this much free space in `data.qcow2` the file is rewritten after
 /// Linux is off (spec sandbox/R13).
 const COMPACT_ABOVE: u64 = 1 << 30;
 
-/// Rewrites `data.qcow2` without the space Linux has freed, when it saves
-/// more than 1 GB; returns how much it saved. A failure or an interruption
-/// leaves the original file. Only when Linux is off.
+/// Rewrites `data.qcow2` and `system.qcow2` without the space Linux has
+/// freed, each when it saves more than 1 GB (spec linux.md §Místo na disku);
+/// returns how much it saved. A failure or an interruption leaves the
+/// original file. Only when Linux is off.
 pub fn compact(folder: &Path, data: &Path) -> Result<Option<u64>, String> {
+    let mut saved = None;
+    for name in ["data", "system"] {
+        if let Some(bytes) = compact_disk(folder, data, name)? {
+            saved = Some(saved.unwrap_or(0) + bytes);
+        }
+    }
+    Ok(saved)
+}
+
+fn compact_disk(folder: &Path, data: &Path, name: &str) -> Result<Option<u64>, String> {
+    let (file, new_file) = (format!("{name}.qcow2"), format!("{name}.new.qcow2"));
     let files = Files::new(folder);
     let tool = files.emulator.with_file_name(if cfg!(windows) {
         "qemu-img.exe"
     } else {
         "qemu-img"
     });
-    let disk = data.join("data.qcow2");
+    let disk = data.join(&file);
     if !tool.exists() || !disk.exists() {
         return Ok(None);
     }
@@ -814,7 +1311,7 @@ pub fn compact(folder: &Path, data: &Path) -> Result<Option<u64>, String> {
         &tool,
         folder,
         data,
-        &["measure", "--output=json", "-O", "qcow2", "data.qcow2"],
+        &["measure", "--output=json", "-O", "qcow2", &file],
     )?;
     let required = serde_json::from_str::<serde_json::Value>(&measured)
         .ok()
@@ -823,13 +1320,13 @@ pub fn compact(folder: &Path, data: &Path) -> Result<Option<u64>, String> {
     if size.saturating_sub(required) <= COMPACT_ABOVE {
         return Ok(None);
     }
-    let new = data.join("data.new.qcow2");
+    let new = data.join(&new_file);
     let _ = std::fs::remove_file(&new);
     let converted = system::qemu_img(
         &tool,
         folder,
         data,
-        &["convert", "-O", "qcow2", "data.qcow2", "data.new.qcow2"],
+        &["convert", "-O", "qcow2", &file, &new_file],
     );
     if let Err(e) = converted {
         let _ = std::fs::remove_file(&new);
@@ -946,6 +1443,10 @@ mod system {
             Ok(())
         }
 
+        pub fn qmp(&self, _: &Path, _: &[String]) -> Result<Vec<String>, String> {
+            Err("a Mac has no QMP".into())
+        }
+
         pub fn diagnose(&self, _: &Files, _: &Path) -> String {
             String::new()
         }
@@ -982,7 +1483,6 @@ mod system {
 
     use rappct::AppContainerProfile;
     use rappct::acl::{AccessMask, ResourcePath, grant_to_package};
-    use tokio::net::windows::named_pipe::ClientOptions;
 
     use super::*;
     use crate::win32::isolated::{Isolated, Program};
@@ -1028,6 +1528,7 @@ mod system {
             command: &command,
             folder: data,
             variables: &environment(),
+            hypervisor: false,
         })
         .map_err(|e| format!("qemu-img in AppContainer: {e}"))?;
         let reader = std::thread::spawn(move || {
@@ -1094,7 +1595,7 @@ mod system {
         files: &Files,
         folder: &Path,
         data: &Path,
-        id: &str,
+        _id: &str,
         memory_mb: u32,
         tuning: Tuning,
         messages: Arc<Mutex<String>>,
@@ -1108,8 +1609,25 @@ mod system {
         let read = AccessMask(AccessMask::FILE_GENERIC_READ.0 | 0x20); // and execute
         grant(folder, read)?;
         grant(data, AccessMask::GENERIC_ALL)?;
-        let args = arguments(files, data, memory_mb, tuning, |port| {
-            format!("pipe,id=port{port},path=LOCAL\\{id}-{port}")
+        let mut sockets = Vec::new();
+        for port in 1..=LAST_PORT {
+            let path = port_socket(data, port)?;
+            // A socket of the last run would make QEMU refuse to listen.
+            match std::fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("old socket {}: {e}", path.display())),
+            }
+            sockets.push(path);
+        }
+        let qmp = data.join(QMP_SOCKET);
+        match std::fs::remove_file(&qmp) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("old socket {}: {e}", qmp.display())),
+        }
+        let args = arguments(files, data, memory_mb, tuning, qmp_chardev(&qmp), |port| {
+            socket_chardev(&sockets[usize::from(port) - 1], port)
         });
         let mut command = format!("\"{}\"", files.emulator.display());
         for arg in &args {
@@ -1123,6 +1641,7 @@ mod system {
             command: &command,
             folder: data,
             variables: &environment(),
+            hypervisor: tuning.whpx,
         })
         .map_err(|e| format!("emulator in AppContainer: {e}"))?;
         collect(output, messages);
@@ -1153,27 +1672,23 @@ mod system {
             Ok(())
         }
 
-        pub async fn connect(&self, _: &Path, id: &str, port: u8) -> std::io::Result<RawPort> {
-            // `LOCAL\` of an AppContainer is seen from outside under a longer
-            // name, so the pipe is looked up by its random ending.
-            let ending = format!("{id}-{port}");
-            for pipe in std::fs::read_dir(r"\\.\pipe\")? {
-                let name = pipe?.file_name();
-                let name = name.to_string_lossy();
-                if name.ends_with(&ending) {
-                    // QEMU creates the pipe and only then starts to wait for
-                    // a client. One that comes in between leaves it waiting
-                    // forever, and the pipe does not tell the two states
-                    // apart. After the last port nothing would show it.
-                    let settle = if port == LAST_PORT { 500 } else { 30 };
-                    tokio::time::sleep(Duration::from_millis(settle)).await;
-                    return ClientOptions::new().open(format!(r"\\.\pipe\{name}"));
-                }
-            }
-            Err(std::io::ErrorKind::NotFound.into())
+        pub async fn connect(&self, data: &Path, _: &str, port: u8) -> std::io::Result<RawPort> {
+            let path = port_socket(data, port).map_err(std::io::Error::other)?;
+            bridge(uds_windows::UnixStream::connect(path)?)
         }
 
         /// What is known about an emulator that did not open its ports.
+        pub fn qmp(&self, data: &Path, commands: &[String]) -> Result<Vec<String>, String> {
+            let stream = uds_windows::UnixStream::connect(data.join(QMP_SOCKET))
+                .map_err(|e| format!("QMP: {e}"))?;
+            let limit = Some(Duration::from_secs(10));
+            stream
+                .set_read_timeout(limit)
+                .and_then(|()| stream.set_write_timeout(limit))
+                .map_err(|e| format!("QMP: {e}"))?;
+            qmp_exchange(stream, commands)
+        }
+
         pub fn diagnose(&self, files: &Files, data: &Path) -> String {
             let mut lines = Vec::new();
             let pid = self.running.as_ref().map_or(0, Isolated::pid);
@@ -1202,6 +1717,7 @@ mod system {
                 command: &format!("\"{}\" --version", files.emulator.display()),
                 folder: data,
                 variables: &environment(),
+                hypervisor: false,
             });
             lines.push(match version {
                 Ok((program, output)) => {
@@ -1255,6 +1771,7 @@ mod system {
                     command: &format!("\"{}\" {args}", copy.display()),
                     folder,
                     variables: &environment(),
+                    hypervisor: false,
                 })?;
                 child
                     .wait(Duration::from_secs(60))?
@@ -1268,6 +1785,46 @@ mod system {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// linux.md §Akceptační kritéria 11: a new image gets a new empty system
+    /// disk; the same image keeps it; the data disk never changes.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_new_image_replaces_the_system_disk_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let (folder, data) = (dir.path().join("image"), dir.path().join("data"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::create_dir_all(&data).unwrap();
+        assert_eq!(prepare_system(&folder, &data, None).unwrap(), None);
+        let first = "a".repeat(64);
+        std::fs::write(folder.join("image-id"), format!("{first}\n")).unwrap();
+        std::fs::write(folder.join("empty-system.qcow2"), b"empty").unwrap();
+        std::fs::write(data.join(DATA_DISK), b"homes").unwrap();
+        let made = prepare_system(&folder, &data, None).unwrap().unwrap();
+        assert_eq!(
+            (made.image_id.as_str(), made.replaced),
+            (first.as_str(), false)
+        );
+        std::fs::write(data.join(SYSTEM_DISK), b"packages").unwrap();
+        let same = prepare_system(&folder, &data, Some(&first))
+            .unwrap()
+            .unwrap();
+        assert!(!same.replaced);
+        assert_eq!(std::fs::read(data.join(SYSTEM_DISK)).unwrap(), b"packages");
+        let second = "b".repeat(64);
+        std::fs::write(folder.join("image-id"), &second).unwrap();
+        let new = prepare_system(&folder, &data, Some(&first))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (new.image_id.as_str(), new.replaced),
+            (second.as_str(), true)
+        );
+        assert_eq!(std::fs::read(data.join(SYSTEM_DISK)).unwrap(), b"empty");
+        assert_eq!(std::fs::read(data.join(DATA_DISK)).unwrap(), b"homes");
+        std::fs::write(folder.join("image-id"), "nonsense").unwrap();
+        assert!(prepare_system(&folder, &data, Some(&second)).is_err());
+    }
 
     #[test]
     fn disk_path_does_not_start_with_a_drive_letter() {
@@ -1287,9 +1844,14 @@ mod tests {
     #[test]
     fn emulator_has_no_network_and_one_device_per_port() {
         let files = Files::new(Path::new("/app, data"));
-        let args = arguments(&files, Path::new("/d"), 512, Tuning::default(), |p| {
-            format!("null,id=port{p}")
-        });
+        let args = arguments(
+            &files,
+            Path::new("/d"),
+            512,
+            Tuning::default(),
+            "null,id=qmp".into(),
+            |p| format!("null,id=port{p}"),
+        );
         let all = args.join(" ");
         assert!(all.contains("-nic none") && all.contains("-nodefaults"));
         for banned in ["netdev", "virtfs", "fsdev", "hostfwd", "usb-"] {
@@ -1299,5 +1861,114 @@ mod tests {
         assert_eq!(all.matches("virtserialport").count(), 31);
         assert!(!all.contains("nr=0"));
         assert!(all.contains("file=/app,, data/linux.img,"));
+    }
+
+    #[test]
+    fn the_system_part_is_a_named_node_and_qmp_listens() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(SYSTEM_DISK), b"").unwrap();
+        let files = Files::new(Path::new("/app"));
+        let args = arguments(
+            &files,
+            dir.path(),
+            512,
+            Tuning::default(),
+            qmp_chardev(Path::new("/s/qmp")),
+            |p| format!("null,id=port{p}"),
+        );
+        let all = args.join(" ");
+        assert!(all.contains("-blockdev driver=file,node-name=system-file,filename="));
+        assert!(
+            all.contains("-blockdev driver=qcow2,node-name=system,file=system-file,discard=unmap")
+        );
+        assert!(all.contains("virtio-blk-pci,drive=system,serial=system"));
+        // The homes are never switched: they stay a plain drive.
+        assert!(all.contains("format=qcow2,discard=unmap,if=none,id=data"));
+        assert!(!all.contains("no-flush"));
+        assert!(all.contains("-chardev socket,id=qmp,path=/s/qmp,server=on,wait=off"));
+        assert!(all.contains("-object monitor-qmp,id=qmp-monitor,chardev=qmp"));
+    }
+
+    #[test]
+    fn reopen_switches_flushing_of_both_system_nodes_only() {
+        let on = reopen_command(Path::new("/d/\"x\"/system.qcow2"), true);
+        assert!(on.starts_with(r#"{"execute":"blockdev-reopen","arguments":{"options":["#));
+        assert_eq!(on.matches(r#""no-flush":true"#).count(), 2);
+        assert!(on.contains(r#""node-name":"system-file","filename":"/d/\"x\"/system.qcow2""#));
+        assert!(on.contains(r#""node-name":"system","file":"system-file""#));
+        assert!(!on.contains("data"));
+        let off = reopen_command(Path::new("/d/system.qcow2"), false);
+        assert_eq!(off.matches(r#""no-flush":false"#).count(), 2);
+    }
+
+    #[test]
+    fn nodes_without_flush_are_read_from_the_query() {
+        let answer = r##"{"return": [{"node-name": "system", "cache": {"no-flush": true, "direct": false}}, {"node-name": "#block1", "cache": {"no-flush": false}}]}"##;
+        assert_eq!(nodes_without_flush(answer).unwrap(), ["system"]);
+        assert!(nodes_without_flush("{}").is_err());
+    }
+
+    /// A QMP peer: answers come from `input`, what was sent goes to `sent`.
+    struct FakeQmp {
+        input: std::io::Cursor<Vec<u8>>,
+        sent: Vec<u8>,
+    }
+
+    impl std::io::Read for FakeQmp {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            self.input.read(buf)
+        }
+    }
+
+    impl std::io::Write for FakeQmp {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.sent.write(buf)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn fake(answers: &str) -> FakeQmp {
+        FakeQmp {
+            input: std::io::Cursor::new(answers.as_bytes().to_vec()),
+            sent: vec![],
+        }
+    }
+
+    #[test]
+    fn qmp_handshakes_skips_events_and_fails_on_an_error() {
+        let greeting = "{\"QMP\": {\"version\": {}}}\n";
+        let mut peer = fake(&format!(
+            "{greeting}{{\"return\": {{}}}}\n{{\"event\": \"X\"}}\n{{\"return\": {{}}}}\n"
+        ));
+        let answers = qmp_exchange(&mut peer, &["CMD".to_owned()]).unwrap();
+        assert_eq!(answers, ["{\"return\": {}}"]);
+        let sent = String::from_utf8(peer.sent).unwrap();
+        assert_eq!(sent, "{\"execute\":\"qmp_capabilities\"}\nCMD\n");
+        let mut refused = fake(&format!(
+            "{greeting}{{\"return\": {{}}}}\n{{\"error\": {{\"desc\": \"no\"}}}}\n"
+        ));
+        let e = qmp_exchange(&mut refused, &["CMD".to_owned()]).unwrap_err();
+        assert!(e.contains("refused"), "{e}");
+        let e = qmp_exchange(fake(greeting), &["CMD".to_owned()]).unwrap_err();
+        assert!(e.contains("closed"), "{e}");
+    }
+
+    #[test]
+    fn a_port_is_a_socket_in_the_data_folder() {
+        let data = Path::new("data");
+        let path = port_socket(data, 7).unwrap();
+        assert_eq!(path, data.join("p7"));
+        let chardev = socket_chardev(Path::new("a,b/p7"), 7);
+        assert_eq!(chardev, "socket,id=port7,path=a,,b/p7,server=on,wait=off");
+    }
+
+    #[test]
+    fn a_too_long_socket_path_fails_with_its_length() {
+        let data = PathBuf::from("x".repeat(SOCKET_PATH_LIMIT));
+        let error = port_socket(&data, LAST_PORT).unwrap_err();
+        assert!(error.contains("the limit is 107"), "{error}");
+        assert!(port_socket(&PathBuf::from("x".repeat(SOCKET_PATH_LIMIT - 4)), LAST_PORT).is_ok());
     }
 }

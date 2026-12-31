@@ -6,7 +6,7 @@ Linux smí ven jen na povolené adresy: trojice doména, protokol a port (`netwo
 
 Linux nemá síťovou kartu. Má loopback a rozhraní `dummy` `gate0` s výchozí cestou, aby spojení na libovolnou adresu nekončilo chybou „síť nedostupná“ dřív, než ho zachytí brána.
 
-**Brána v Linuxu (`netgate`).** Malý program appky v obrazu Linuxu, jeden na projekt, běží pod uživatelem projektu a jádro ho spouští spojením projektu (`runtime.md` §Spojení s Linuxem). Pravidla `nftables`, která při založení uživatele projektu nastaví jádro jako root, přesměrují pro tohoto uživatele:
+**Brána v Linuxu (`netgate`).** Malý program appky v obrazu Linuxu, jeden na projekt, běží pod uživatelem projektu a jádro ho spouští spojením projektu (`runtime.md` §Spojení s Linuxem). Pravidla `nftables`, která při založení uživatele projektu nastaví jádro jako root v síťovém prostoru projektu, přesměrují pro každý proces v tomto prostoru (uživatele projektu i prohlížeč `bmb-browser`, `features/browser/page.md`), kromě samotné brány:
 
 - každé odchozí spojení TCP mimo `127.0.0.0/8` na port brány (`redirect`), brána zjistí původní cíl (`SO_ORIGINAL_DST`);
 - dotazy DNS (UDP i TCP port 53) na DNS bránu; ostatní UDP zahodí.
@@ -52,7 +52,7 @@ Kontrolu pokrývají automatické testy v jádru: každý z uvedených pokusů o
 
 ## Výchozí seznam (`network/R4`)
 
-`https` na 443 k `dl-cdn.alpinelinux.org`, `pypi.org`, `files.pythonhosted.org` a `releases.astral.sh` (verze Pythonu pro `uv`). Implementátor při zamčení verze `uv` ověří, že verze Pythonu stahuje z tohoto hostitele bez GitHubu; nesmí tiše přidat GitHub. Seznam je v kódu, uživatel ho vidí, ale nemění.
+`https` na 443 k `deb.debian.org` a `security.debian.org` (balíčky Debianu a jejich bezpečnostní opravy pro `install_package` a doplňky), `pypi.org`, `files.pythonhosted.org` a `releases.astral.sh` (verze Pythonu pro `uv`). Implementátor při zamčení verze `uv` ověří, že verze Pythonu stahuje z tohoto hostitele bez GitHubu; nesmí tiše přidat GitHub. Seznam je v kódu, uživatel ho vidí, ale nemění.
 
 ## Sady (`network/R18`)
 

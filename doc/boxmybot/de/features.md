@@ -40,8 +40,11 @@ und wie man sie nutzt. Details stehen in den verlinkten Anleitungen.
   der App. Das Fenster listet auf, was abgebrochen wurde. Die Prüfung „alles funktioniert“ lässt sich bei
   angehaltener Arbeit nicht starten.
 - **Anfragen des Agenten** oben im Fenster: nach einem Projekt, einer Internetadresse, dem Einschalten
-  der Sicherung, einem entfernten Server und Einstellungen aus einer Vorlage. Jede erlauben oder
-  lehnen Sie ab.
+  der Sicherung, und einem entfernten Server. Jede erlauben oder
+  lehnen Sie ab. Eine Anfrage nach einem Add-on (z. B. **Browser**) hat die Schaltflächen
+  **Installieren** und **Ablehnen** und zeigt nach der Installation den Fortschritt; ein
+  abgelehntes Add-on bietet die App nicht wieder an, installieren lässt es sich in den
+  Einstellungen.
 - **Fehler mit Rat**: Wenn etwas nicht mehr funktioniert (Linux wird unerwartet beendet oder
   antwortet nicht, derselbe Fehler wiederholt sich), sagt das Fenster es und bietet eine Prüfung an.
 - **Projekte**: Bei jedem sehen Sie, ob der Agent arbeitet oder wann zuletzt, den Linux-Status,
@@ -54,7 +57,14 @@ und wie man sie nutzt. Details stehen in den verlinkten Anleitungen.
 - **Prüfen, ob alles funktioniert**: testet Schritt für Schritt Linux, Dateien,
   Befehl, Webserver, Internet, erlaubte und nicht erlaubte Adresse, Ihren
   Browser und die Verbindung zum Agenten. Bei Fehlern berät es und bietet **Kopieren** eines Textes
-  für KI an. Dasselbe startet der Befehl `boxmybot --test`.
+  für KI an. Dasselbe startet der Befehl `boxmybot --test`. Ist das Add-on Browser nicht
+  installiert, wird seine Prüfung übersprungen.
+- **Linux-Modus** bei der Größe des Linux-Datenträgers: „Linux läuft mit schneller
+  Virtualisierung.“ oder „Linux läuft im langsamen Softwaremodus.“ Unter Windows gibt es im
+  langsamen Modus die Schaltfläche **Beschleunigen**: Sie schaltet die Funktion Windows
+  Hypervisor Platform ein (Windows fragt nach Administratorrechten). Die Beschleunigung gilt
+  nach einem Neustart von Windows, den Sie selbst planen; die App startet den Computer nicht
+  neu. Ist die Virtualisierung in den BIOS/UEFI-Einstellungen ausgeschaltet, sagt die App das.
 - **Sicherung auf GitHub**: GitHub-Konto verbinden, Projekte von GitHub laden
   (**Projekte von GitHub laden**) und trennen.
 - **Einstellungen** und **Über die App** (Version und Neuigkeiten).
@@ -65,9 +75,7 @@ und wie man sie nutzt. Details stehen in den verlinkten Anleitungen.
 
 - **Erlaubte Adressen**: welche Internetadressen das Projekt zusätzlich zur
   Standardliste nutzen darf. Sie fügen Adressen hinzu oder entfernen sie; **Adressgruppen** (z. B. GitHub
-  oder npm) fügen Sie mit einem Klick hinzu. Im Modus Fortgeschritten sehen Sie
-  auch Protokoll, Port und die Liste blockierter Verbindungen, die Sie per Häkchen
-  erlauben können.
+  oder npm) fügen Sie mit einem Klick hinzu. Nach dem Aufklappen von **Details** sehen Sie auch Protokoll, Port und die Liste blockierter Verbindungen, die Sie per Häkchen erlauben können.
 - **Änderungen und Versionen**: Der Agent arbeitet in benannten Änderungen und speichert Stände.
   Eine Änderung **Annehmen**, **Zurückstellen** oder **Verwerfen**, Dateien auf **Früheren Stand
   herstellen**, **Version erstellen**. Ein Projekt ohne Git zeigt einen Hinweis
@@ -86,20 +94,31 @@ und wie man sie nutzt. Details stehen in den verlinkten Anleitungen.
 - **Erlaubnisse der Agenten**: wer Zugriff auf das Projekt hat, mit **Entfernen**.
 - **Text für die Projektanweisungen**: optionaler Text für Claude oder Codex
   mit Kopieren; der Agent weiß dann selbst, dass er über BoxMyBot arbeiten soll.
+- **Projekt schließen**: beendet die Befehle, den Browser und die Verbindung
+  des Projekts mit Linux und zeigt, was beendet wurde und welche Änderungen
+  nicht gespeichert oder nicht gesendet sind. Der Agent behält den Zugriff.
 - **Umgebung zurücksetzen** (löscht das Home des Projekts in Linux, Projektdateien
   bleiben) und **Projekt löschen**.
+- **Browser des Projekts**: Verbinden eines Browserprofils aus den
+  Einstellungen (**Verbinden** und **Trennen**) und **Browser öffnen**: der
+  Browser des Projekts in einem Tab Ihres gewohnten Browsers. Dort können Sie
+  sich bei Diensten anmelden; der Agent arbeitet dann mit dieser Anmeldung
+  nach dem Modus des Profils.
 
 <a id="settings"></a>
 
 ## Einstellungen
 
-- **Design** (hell, dunkel, wie System) und **Fenstermodus**: Einsteiger
-  blendet technische Details aus, Fortgeschritten zeigt sie.
+- **Design** (hell, dunkel, wie System). Das Fenster hat nur einen Modus; technische Details stehen im jeweiligen Abschnitt nach dem Aufklappen von **Details**.
 - **Nach Anmeldung starten**: ab Installation an, damit sich der Agent
   jederzeit verbinden kann.
 - **Nach Updates suchen.** Automatische Installation neuer Versionen: **Funktioniert
   noch nicht**; eine neue Version installieren Sie mit dem Befehl aus der
   [Anleitung](installation.md).
+- **Add-ons**: Liste der Add-ons (bisher **Browser**) mit Beschreibung, Status und dem Platz,
+  den ein installiertes belegt, und den Schaltflächen **Installieren** und **Deinstallieren**.
+- **Beschleunigung von Linux** (nur Windows): Status der Funktion Windows Hypervisor Platform
+  und die Schaltfläche **Beschleunigen**, wenn sie nicht eingeschaltet ist.
 - **Arbeitsspeicher für Linux**: höchstens die Hälfte des Computerspeichers, wirkt ab dem nächsten
   Linux-Start.
 - **Sicherung der Einstellungen** und **Sicherung der Passwörter**: Einstellungen, Projekte und Passwörter auf
@@ -108,6 +127,11 @@ und wie man sie nutzt. Details stehen in den verlinkten Anleitungen.
   für den Support oder Ihre KI. Passwörter und Dateiinhalte stehen nicht darin
   ([Installation und Deinstallation](installation.md)).
 - Unter Linux **BoxMyBot deinstallieren**.
+- **Browserprofile**: Profile mit gespeicherten Anmeldungen, ihr Modus für
+  den Agenten (**Nur ansehen** oder **Volle Steuerung**), das verbundene
+  Projekt und der Stand der Sicherung. Profile werden nur bei eingeschalteter
+  Sicherung der Passwörter gesichert; sonst gibt es sie nur auf diesem
+  Computer.
 
 <a id="tray"></a>
 
@@ -121,10 +145,8 @@ Systembenachrichtigung.
 
 <a id="first-start"></a>
 
-## Startbildschirm und eigenes Konto
+## Startbildschirm
 
-Beim ersten Start fragt die App, ob Sie sie in diesem Benutzerkonto
-oder in einem eigenen nutzen wollen. Mit dem Fortfahren stimmen Sie der Lizenz zu
-(**Lizenz anzeigen**). **Ich will ein eigenes Konto** bereitet einen Text für eine KI vor,
-die Sie durch das Anlegen des Kontos führt ([Eigenes
-Benutzerkonto](separate-account.md)).
+Beim ersten Start zeigt die App eine Begrüßung und einen Hinweis zur Lizenz. Die Lizenz lesen
+Sie mit **Lizenz anzeigen**; mit **Weiter** stimmen Sie ihr zu, und die App fährt mit der Wahl
+des Ordners für Projekte fort.

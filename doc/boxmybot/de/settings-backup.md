@@ -14,18 +14,21 @@ dessen eigenem Repository gesichert (Fenster **Sicherung auf GitHub**).
 
 | Wird gesichert | Wird nicht gesichert |
 |---|---|
-| Einstellungen der App und Ordner für Projekte | Projektdateien (die haben eine eigene Sicherung) |
+| Einstellungen der App (Darstellung, Sprache, Speicher für Linux, Suche nach neuen Versionen) | Projektdateien (die haben eine eigene Sicherung) |
 | Projekte: Ordnername und Verknüpfung mit ihrer Sicherung | Zugang zu GitHub (nach der Wiederherstellung neu verbinden) |
 | erlaubte Adressen und Adressgruppen im Internet | Verbindungen der Agenten, Claude und Codex |
 | entfernte Server, ohne Passwörter | nichts aus dem Linux der Projekte |
-| hinzugefügte Projektvorlagen und Zustimmungen zu ihren Lizenzen | |
+| hinzugefügte Projektvorlagen (letzte Version), bei Projekten ihre Vorlage und übernommene Version | |
 | Namen der Geheimnisse der Projekte | |
-| **nur mit Wiederherstellungscode:** Passwörter und Schlüssel entfernter Server und Werte der Geheimnisse, verschlüsselt | |
+| für jeden Computer: sein Name, sein Ordner für Projekte und welche Projekte darauf sind | |
+| **nur mit Wiederherstellungscode:** Passwörter und Schlüssel entfernter Server, Werte der Geheimnisse, Links von Vorlagen und Browserprofile, verschlüsselt | |
 
-Die App legt das Repository selbst an und verwaltet es, der Agent hat keinen Zugriff. Unter den
-Repositorys zum Laden als Projekt erscheint es nicht. Nach jeder Änderung wird die Sicherung
-binnen 30 Sekunden aktualisiert. Misslingt das (z. B. ohne Internet), zeigen die Einstellungen
-das mit der Zeit des letzten Erfolgs, und die App versucht es selbst erneut.
+Die App legt das Repository selbst an und verwaltet es; der Agent hat keinen Zugriff darauf.
+Unter den Repositorys, die sich als Projekt herunterladen lassen, erscheint es nicht. Nach jeder
+Änderung wird die Sicherung innerhalb von 30 Sekunden aktualisiert. Die Einstellungen zeigen
+„Gesichert“ mit der Zeit, „Wartet auf das Senden“ oder einen Fehler. Schlägt das Senden fehl
+(z. B. ohne Internet), versucht es die App selbst nach 1, 5 und dann alle 30 Minuten erneut
+und bei jeder weiteren Änderung.
 
 <a id="turn-on"></a>
 
@@ -74,59 +77,76 @@ In **Einstellungen → Sicherung der Passwörter**:
 - **Verlorenen Code ersetzen**: Es entsteht ein neuer Code, den Sie wie den ersten aufbewahren und
   bestätigen. Weitere Sicherungen sind nur noch mit dem neuen Code verschlüsselt.
 - **Code ist bekannt geworden**: Zusätzlich listet das Fenster alle Passwörter und Geheimnisse auf, die
-  in irgendeiner früheren Sicherung waren. Ändern Sie sie: Ältere Sicherungen bleiben in der Historie
-  des Repositorys, und der alte Code öffnet sie.
+  in irgendeiner früheren Sicherung waren, und alle Browserprofile, die je darin waren. Ändern Sie
+  die Passwörter und melden Sie sich in den Profilen von den Diensten ab: Ältere Sicherungen bleiben
+  in der Historie des Repositorys, und der alte Code öffnet sie.
 
-Sicherungen anderer Computer (siehe unten) bleiben mit dem alten Code verschlüsselt, bis
-von dort erneut gesichert wird; das Fenster listet sie auf. Ein anderer Computer hört nach der Codeänderung
-auf, Passwörter zu sichern, und fragt nach dem neuen Code.
+Die App verschlüsselt Passwörter und Profile in der Sicherung sofort mit dem neuen Code. Ihre anderen
+Computer hören dann auf, Passwörter und Profile zu sichern, und fragen in den Einstellungen nach dem
+neuen Code; die übrigen Einstellungen synchronisieren sie weiter.
 
 <a id="restore"></a>
 
 ## Wiederherstellung auf einem neuen Computer
 
-1. Installieren Sie BoxMyBot und verbinden Sie GitHub im Fenster **Sicherung auf GitHub**.
-2. Die App bietet **Aus Sicherung wiederherstellen** an. Gibt es mehrere Sicherungen, wählen Sie eine.
+1. Installieren Sie BoxMyBot, wählen Sie den Ordner für Projekte und verbinden Sie GitHub im Fenster
+   **Sicherung auf GitHub**.
+2. Die App bietet **Aus Sicherung wiederherstellen** mit der Liste der Projekte aus der Sicherung an.
+   Haken Sie an, welche auf diesen Computer heruntergeladen werden; zuerst sind alle angehakt.
 3. Geben Sie den Wiederherstellungscode ein: abtippen, einfügen oder **Bild mit QR-Code
    laden** wählen und ein Foto der gedruckten Seite auswählen. Ohne Code wählen Sie **Ohne Code
    weiter**.
-4. Die App schlägt den Ordner für Projekte vor, den die Sicherung nutzte
-   (**Diesen Ordner verwenden**), oder Sie wählen einen anderen.
 
 Was passiert:
 
-- Die Einstellungen der App werden übernommen.
-- Projekte mit Sicherung auf GitHub werden geladen. Ein bestehender Ordner wird nicht überschrieben.
-  Projekte ohne Sicherung werden nur wiederhergestellt, wenn ihr Ordner auf dem Computer existiert;
-  die übrigen listet das Fenster auf.
-- Erlaubte Adressen und entfernte Server **gelten erst, wenn Sie sie bestätigen**,
-  im Projektdetail (alle auf einmal oder ausgewählte).
-- Mit Code werden Passwörter und Geheimnisse wiederhergestellt. **Ohne Code** (oder mit falschem Code)
-  listet das Fenster die Passwörter und Geheimnisse auf, die Sie im Projektdetail
-  neu eingeben.
-- Auch Projektvorlagen und Zustimmungen zu ihren Lizenzen werden wiederhergestellt.
+- Die gemeinsamen Einstellungen der App und die Projektvorlagen werden übernommen. Der Ordner für
+  Projekte bleibt der, den Sie gewählt haben; Einstellungen anderer Computer werden nicht übernommen.
+- Angehakte Projekte mit Sicherung auf GitHub werden heruntergeladen. Ein bestehender Ordner wird
+  nicht überschrieben. Projekte ohne Sicherung werden nur mit einem gleichnamigen Ordner verbunden,
+  der schon auf dem Computer ist; die übrigen listet das Fenster auf.
+- Nicht angehakte Projekte bleiben in der Sicherung. Sie laden sie später mit **Projekt aus der
+  Sicherung herunterladen** in der Projektliste herunter.
+- Erlaubte Adressen und entfernte Server wiederhergestellter Projekte **gelten erst, wenn Sie sie
+  bestätigen**, im Projektdetail (alle auf einmal oder ausgewählte).
+- Mit Code werden Passwörter, Geheimnisse und Browserprofile wiederhergestellt (mit keinem Projekt
+  verbunden; Dienste verlangen eventuell eine neue Anmeldung). **Ohne Code** (oder mit falschem Code)
+  listet das Fenster die Passwörter und Geheimnisse auf, die Sie im Projektdetail neu eingeben, und
+  Profile werden nicht wiederhergestellt.
 
-Der wiederhergestellte Computer sichert danach in die Sicherung, aus der er wiederhergestellt wurde.
+Der wiederhergestellte Computer kommt danach als weiterer Computer zur Sicherung hinzu (siehe unten).
 
 <a id="more"></a>
 
-## Mehrere Sicherungen und Computer
+## Mehrere Computer
 
-Standard ist eine Sicherung **Hauptsicherung**, in die alle Ihre
-Computer sichern. Es gilt immer der Stand des zuletzt sichernden Computers; ältere Stände
-bleiben in der Historie des Repositorys.
+Die Sicherung hat drei Teile:
 
-Wollen Sie jeden Computer getrennt, wählen Sie in **Einstellungen → Sicherung der Einstellungen**
-**Weitere Sicherung anlegen**, geben einen Namen ein (höchstens 60 Zeichen, anders als die übrigen)
-und wählen **Anlegen**. Dieser Computer sichert dann dorthin. In der Liste **Sichern
-in** können Sie den Computer auf eine andere Sicherung umstellen.
+- **Einstellungen des Computers**: Name des Computers, sein Ordner für Projekte, welche Projekte auf
+  ihm heruntergeladen sind und mit welchen Projekten Browserprofile verbunden sind. Nur dieser
+  Computer schreibt sie; die anderen zeigen daraus nur Name und Zeit;
+- **gemeinsame Einstellungen der App**: Einstellungen der App, Vorlagen und Browserprofile;
+- **gemeinsame Einstellungen der Projekte**: erlaubte Adressen und Gruppen, entfernte Server, Namen
+  und Werte der Geheimnisse, die Verknüpfung mit der Sicherung des Projekts und die Vorlage des Projekts mit der übernommenen Version. Ein auf einem anderen Computer heruntergeladenes Projekt bekommt so Angebote weiterer Versionen der Vorlage. Eine laufende Umstellung auf eine neue Version gehört nur zu dem Computer, auf dem sie begonnen hat.
 
-Wenn Sie die Sicherung auf einem weiteren Computer einschalten und es schon eine gibt, wird die App:
+Die gemeinsamen Einstellungen sind auf allen Ihren Computern gleich. Die App liest sie beim Start,
+dann jede Minute und vor jedem Schreiben und führt sie Eintrag für Eintrag zusammen: Fügen Sie auf
+einem Computer eine Adresse und auf einem anderen eine Vorlage hinzu, bleibt beides. Ändert sich
+derselbe Eintrag auf zwei Computern, gilt die neuere Änderung, und der andere Computer zeigt einen
+Hinweis, zum Beispiel: „Der Eintrag Darstellung wurde auf dem Computer Notebook geändert. Ihr Wert
+(dunkel) wurde überschrieben.“ Bei Passwörtern und Geheimnissen wird der Wert nicht gezeigt. Ein
+gelöschter Eintrag kehrt mit einem älteren Stand eines anderen Computers nicht zurück.
 
-- bei einer Sicherung diese nutzen, bei mehreren nachfragen, welche;
-- darauf hinweisen, dass schon ein anderer Computer in die Sicherung gesichert hat und Sicherungen sich
-  überschreiben; erst nach Bestätigung einschalten;
-- für die Passwortsicherung den **bestehenden** Wiederherstellungscode verlangen, keinen neuen erstellen.
+Eine Vorlage aus einem Link wird ohne Wiederherstellungscode nur mit ihrer ZIP-Datei wiederhergestellt; das Fenster fordert dann auf, den Link erneut einzufügen.
+
+Erlaubte Adressen und Server, die von einem anderen Computer kommen, gelten sofort. Die
+Synchronisierung lädt nie Projekte herunter, löscht keine und ändert den Ordner für Projekte nicht.
+Ein Projekt, das nicht auf diesem Computer ist, bleibt in der Sicherung zum Herunterladen.
+
+Schalten Sie die Sicherung auf einem weiteren Computer ein und gibt es schon eine Sicherung, nutzt
+die App sie und führt die Einstellungen des Computers damit zusammen; bei Einträgen, die schon in
+der Sicherung sind, gilt die Sicherung. Für die Sicherung der Passwörter verlangt die App den
+**bestehenden** Wiederherstellungscode und erstellt keinen neuen. In **Einstellungen → Sicherung der
+Einstellungen** sehen Sie alle Computer, die in die Sicherung sichern, und wann zuletzt.
 
 <a id="turn-off"></a>
 

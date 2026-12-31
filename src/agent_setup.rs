@@ -41,71 +41,111 @@ pub fn codex_file(home: &Path) -> PathBuf {
     home.join(".codex").join("config.toml")
 }
 
-/// Text for the clipboard; never written to the disk.
+/// What the settings of Codex hold of the app, read only (`mcp/R2`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SettingsText {
-    pub text: String,
-    /// Why the current file could not be kept: the text has only our part.
-    pub only_ours: Option<String>,
+pub enum CodexState {
+    /// No file, or no table of the app in it: the block to add at the end.
+    Missing,
+    /// The table has the right connector and time limits.
+    Configured,
+    /// The table of the app as it is, and its keys that differ.
+    Differs { table: String, keys: Vec<String> },
+    /// Not valid TOML; the line of the error, from 1.
+    Invalid { line: usize },
+    /// The file cannot be read at all.
+    Unreadable(String),
 }
 
-/// The whole new content of the settings of Codex; the current file is only
-/// read.
-pub fn codex_text(home: &Path, connector: &Path) -> SettingsText {
-    let build = |existing: &str| codex_config(existing, connector);
-    let current = match std::fs::read_to_string(codex_file(home)) {
-        Ok(text) => Ok(text),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-        Err(e) => Err(e.to_string()),
+/// The block of the app and the state of the file; the block goes only to
+/// the clipboard, never to the disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodexSetup {
+    pub block: String,
+    pub state: CodexState,
+}
+
+/// Reads the settings of Codex and compares them with the block of the app.
+pub fn codex_setup(home: &Path, connector: &Path) -> CodexSetup {
+    let block = codex_block(connector);
+    let state = match std::fs::read_to_string(codex_file(home)) {
+        Ok(text) => codex_state(text.trim_start_matches('\u{feff}'), connector),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => CodexState::Missing,
+        Err(e) => CodexState::Unreadable(e.to_string()),
     };
-    match current.and_then(|text| build(text.trim_start_matches('\u{feff}'))) {
-        Ok(text) => SettingsText {
-            text,
-            only_ours: None,
-        },
-        Err(reason) => SettingsText {
-            text: build("").expect("the settings of the app alone are valid"),
-            only_ours: Some(reason),
-        },
-    }
+    CodexSetup { block, state }
 }
 
-/// The connection added to the current configuration of Codex; comments and
-/// all other options stay (`mcp/R20`).
-fn codex_config(existing: &str, connector: &Path) -> Result<String, String> {
-    use toml_edit::{DocumentMut, Item, Table, TableLike, value};
+/// Only the table `[mcp_servers.<name>]`: what an agent may do on its own
+/// is not in it (`mcp/R20`).
+pub fn codex_block(connector: &Path) -> String {
+    let mut table = toml_edit::Table::new();
+    table.insert(
+        "command",
+        toml_edit::value(connector.to_string_lossy().into_owned()),
+    );
+    table.insert(
+        "startup_timeout_sec",
+        toml_edit::value(STARTUP_TIMEOUT_SECS),
+    );
+    table.insert("tool_timeout_sec", toml_edit::value(TOOL_TIMEOUT_SECS));
+    let mut servers = toml_edit::Table::new();
+    servers.set_implicit(true);
+    servers.insert(SERVER_NAME, toml_edit::Item::Table(table));
+    let mut doc = toml_edit::DocumentMut::new();
+    doc.insert("mcp_servers", toml_edit::Item::Table(servers));
+    doc.to_string()
+}
 
-    /// The table under `key`, created when missing. `shown`: with its own
-    /// header even when it only holds other tables.
-    fn table<'a>(
-        parent: &'a mut dyn TableLike,
-        key: &str,
-        shown: bool,
-    ) -> Result<&'a mut dyn TableLike, String> {
-        parent
-            .entry(key)
-            .or_insert_with(|| {
-                let mut new = Table::new();
-                new.set_implicit(!shown);
-                Item::Table(new)
-            })
-            .as_table_like_mut()
-            .ok_or_else(|| format!("`{key}` is not a table"))
+fn codex_state(text: &str, connector: &Path) -> CodexState {
+    let doc: toml_edit::DocumentMut = match text.parse() {
+        Ok(doc) => doc,
+        Err(e) => {
+            let at = e.span().map_or(0, |s| s.start).min(text.len());
+            let line = text.as_bytes()[..at]
+                .iter()
+                .filter(|b| **b == b'\n')
+                .count()
+                + 1;
+            return CodexState::Invalid { line };
+        }
+    };
+    let Some(table) = doc
+        .get("mcp_servers")
+        .and_then(|s| s.get(SERVER_NAME))
+        .and_then(|t| t.as_table_like())
+    else {
+        return CodexState::Missing;
+    };
+    let wanted = connector.to_string_lossy();
+    let mut keys = Vec::new();
+    if table.get("command").and_then(|v| v.as_str()) != Some(&*wanted) {
+        keys.push("command".to_owned());
     }
-
-    let connector = connector
-        .to_str()
-        .ok_or("the path of the connector is not Unicode")?;
-    let mut doc: DocumentMut = existing
-        .parse()
-        .map_err(|e: toml_edit::TomlError| e.to_string())?;
-    let servers = table(doc.as_table_mut(), "mcp_servers", false)?;
-    let server = table(servers, SERVER_NAME, true)?;
-    server.insert("command", value(connector));
-    server.remove("args");
-    server.insert("startup_timeout_sec", value(STARTUP_TIMEOUT_SECS));
-    server.insert("tool_timeout_sec", value(TOOL_TIMEOUT_SECS));
-    Ok(doc.to_string())
+    for (key, value) in [
+        ("startup_timeout_sec", STARTUP_TIMEOUT_SECS),
+        ("tool_timeout_sec", TOOL_TIMEOUT_SECS),
+    ] {
+        if table.get(key).and_then(|v| v.as_integer()) != Some(value) {
+            keys.push(key.to_owned());
+        }
+    }
+    if keys.is_empty() {
+        return CodexState::Configured;
+    }
+    // The table alone, as the user has it.
+    let mut shown = toml_edit::Table::new();
+    for (key, item) in table.iter() {
+        shown.insert(key, item.clone());
+    }
+    let mut servers = toml_edit::Table::new();
+    servers.set_implicit(true);
+    servers.insert(SERVER_NAME, toml_edit::Item::Table(shown));
+    let mut alone = toml_edit::DocumentMut::new();
+    alone.insert("mcp_servers", toml_edit::Item::Table(servers));
+    CodexState::Differs {
+        table: alone.to_string(),
+        keys,
+    }
 }
 
 /// Text for the instructions of a project in Claude or ChatGPT (spec
@@ -318,41 +358,57 @@ mod tests {
     use super::*;
 
     #[test]
-    fn codex_config_adds_only_the_connection() {
-        // What the agent may do on its own stays as the user has it.
-        let own = "# mine\nmodel = \"gpt\"\nsandbox_mode = \"danger-full-access\"\n\
-            default_permissions = \"own\"\n\n[features]\nshell_tool = true\n\n\
-            [mcp_servers.other]\ncommand = \"x\"\n\n[permissions.own]\nextends = \":workspace\"\n";
+    fn codex_block_is_only_the_table_of_the_app() {
+        // Criterion 4: nothing about what the agent may do on its own.
         let connector = Path::new(r"C:\Users\Žaneta\connector\c.exe");
-        for existing in [own, ""] {
-            let text = codex_config(existing, connector).unwrap();
-            let mut new: toml_edit::DocumentMut = text.parse().unwrap();
-            let server = &new["mcp_servers"][SERVER_NAME];
-            assert_eq!(server["command"].as_str(), connector.to_str());
-            assert_eq!(server["startup_timeout_sec"].as_integer(), Some(30));
-            assert_eq!(server["tool_timeout_sec"].as_integer(), Some(240));
-            assert_eq!(codex_config(&text, connector).unwrap(), text);
-            // Without our table nothing else differs.
-            let servers = new["mcp_servers"].as_table_mut().unwrap();
-            servers.remove(SERVER_NAME);
-            assert_eq!(new.to_string().trim_end(), existing.trim_end());
+        let block = codex_block(connector);
+        let doc: toml_edit::DocumentMut = block.parse().unwrap();
+        let server = &doc["mcp_servers"][SERVER_NAME];
+        assert_eq!(server["command"].as_str(), connector.to_str());
+        assert_eq!(server["startup_timeout_sec"].as_integer(), Some(30));
+        assert_eq!(server["tool_timeout_sec"].as_integer(), Some(240));
+        assert!(block.starts_with("[mcp_servers.boxmybot]"), "{block}");
+        for key in [
+            "sandbox_mode",
+            "default_permissions",
+            "permissions",
+            "features",
+        ] {
+            assert!(!block.contains(key), "{block}");
         }
     }
 
     #[test]
-    fn invalid_file_gives_only_our_part_and_is_not_touched() {
+    fn settings_are_only_read_and_compared() {
+        // Criterion 4a: the file is never written.
         let home = tempfile::tempdir().unwrap();
         let file = codex_file(home.path());
+        let c = Path::new("/c");
+        assert_eq!(codex_setup(home.path(), c).state, CodexState::Missing);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        for broken in ["broken =", "mcp_servers = 1"] {
-            let ours = codex_text(&home.path().join("new"), Path::new("/c"));
-            assert_eq!(ours.only_ours, None);
-            std::fs::write(&file, broken).unwrap();
-            let result = codex_text(home.path(), Path::new("/c"));
-            assert!(result.only_ours.is_some(), "{broken}");
-            assert_eq!(result.text, ours.text);
-            assert_eq!(std::fs::read_to_string(&file).unwrap(), broken);
+        let cases = [
+            ("model = \"gpt\"\n", CodexState::Missing),
+            (
+                "model = \"gpt\"\n\n[mcp_servers.boxmybot]\ncommand = \"/c\"\nstartup_timeout_sec = 30\ntool_timeout_sec = 240\nenabled = true\n",
+                CodexState::Configured,
+            ),
+            ("a = 1\nbroken =\n", CodexState::Invalid { line: 2 }),
+        ];
+        for (text, state) in cases {
+            std::fs::write(&file, text).unwrap();
+            assert_eq!(codex_setup(home.path(), c).state, state, "{text}");
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
         }
+        let wrong = "[mcp_servers.boxmybot]\ncommand = \"/old\"\nstartup_timeout_sec = 30\n";
+        std::fs::write(&file, wrong).unwrap();
+        match codex_setup(home.path(), c).state {
+            CodexState::Differs { table, keys } => {
+                assert_eq!(keys, ["command", "tool_timeout_sec"]);
+                assert!(table.contains("/old"), "{table}");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), wrong);
     }
 
     #[test]

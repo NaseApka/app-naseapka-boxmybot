@@ -40,8 +40,10 @@ i jak jej używać. Szczegóły są w podlinkowanych instrukcjach.
   aplikacji. Okno wypisuje, co zostało przerwane. Sprawdzenia „wszystko działa” przy
   wstrzymanej pracy uruchomić się nie da.
 - **Prośby agenta** u góry okna: o projekt, o adres w internecie, o włączenie
-  kopii, o serwer zdalny i o ustawienia z szablonu. Każdą zatwierdzasz lub
-  odrzucasz.
+  kopii, i o serwer zdalny. Każdą zatwierdzasz lub
+  odrzucasz. Prośba o dodatek (na przykład **Przeglądarka**) ma przyciski
+  **Zainstaluj** i **Odrzuć**, a po instalacji pokazuje postęp; odrzuconego
+  dodatku aplikacja więcej nie proponuje, można go zainstalować w Ustawieniach.
 - **Błędy ze wskazówką**: gdy coś przestaje działać (Linux nieoczekiwanie się kończy lub
   nie odpowiada, powtarza się ten sam błąd), okno to zgłasza i proponuje sprawdzenie.
 - **Projekty**: przy każdym widać, czy agent pracuje lub kiedy pracował ostatnio, stan
@@ -55,6 +57,15 @@ i jak jej używać. Szczegóły są w podlinkowanych instrukcjach.
   polecenie, serwer WWW, internet, dozwolony i niedozwolony adres, Twoją
   przeglądarkę i połączenie z agentem. Przy błędzie radzi, co zrobić, i proponuje
   **Kopiuj** tekst dla AI. To samo można uruchomić poleceniem `boxmybot --test`.
+  Gdy dodatek Przeglądarka nie jest zainstalowany, jego sprawdzenie jest pomijane.
+- **Tryb Linuxa** przy rozmiarze dysku Linuxa: „Linux działa z szybką
+  wirtualizacją.” albo „Linux działa w wolnym trybie programowym.”. W Windows
+  przy trybie wolnym jest przycisk **Przyspiesz**: włącza funkcję Windows
+  Hypervisor Platform (Windows zapyta o uprawnienia administratora).
+  Przyspieszenie zacznie działać po ponownym uruchomieniu Windows, które
+  zaplanujesz sam; aplikacja nie uruchamia komputera ponownie. Jeśli
+  wirtualizacja jest wyłączona w ustawieniach BIOS/UEFI komputera, aplikacja
+  to powie.
 - **Kopia na GitHubie**: połączenie konta GitHub, pobranie projektów z GitHuba
   (**Pobierz projekty z GitHuba**) i odłączenie.
 - **Ustawienia** i **O aplikacji** (wersja i co nowego).
@@ -65,9 +76,7 @@ i jak jej używać. Szczegóły są w podlinkowanych instrukcjach.
 
 - **Dozwolone adresy**: do których adresów w internecie projekt ma dostęp poza
   listą domyślną. Adres dodajesz lub usuwasz; **zestawy adresów** (np. GitHub
-  lub npm) dodajesz jednym kliknięciem. W trybie zaawansowanym widać
-  też protokół, port i listę zablokowanych połączeń, na które można zezwolić
-  zaznaczeniem.
+  lub npm) dodajesz jednym kliknięciem. Po rozwinięciu **Szczegóły** widać też protokół, port i listę zablokowanych połączeń, na które można zezwolić zaznaczeniem.
 - **Zmiany i wersje**: agent pracuje w nazwanych zmianach i zapisuje stany.
   Zmianę można **Przyjmij**, **Odłóż** lub **Odrzuć**, pliki **Przywróć
   wcześniejszy stan**, **Utwórz wersję**. Projekt bez gita ma ostrzeżenie
@@ -86,20 +95,31 @@ i jak jej używać. Szczegóły są w podlinkowanych instrukcjach.
 - **Zezwolenia agentów**: kto ma dostęp do projektu, z przyciskiem **Usuń**.
 - **Tekst do instrukcji projektu**: opcjonalny tekst dla Claude lub Codexa
   z przyciskiem Kopiuj; agent wie wtedy sam, że ma pracować przez BoxMyBot.
+- **Zamknij projekt**: kończy polecenia, przeglądarkę i połączenie projektu
+  z Linuxem i pokazuje, co zostało zakończone i które zmiany są niezapisane
+  lub niewysłane. Agent zachowuje dostęp do projektu.
 - **Odnów środowisko** (usuwa katalog domowy projektu w Linuxie, pliki projektu
   zostają) i **Usuń projekt**.
+- **Przeglądarka projektu**: podłączenie profilu przeglądarki z Ustawień
+  (**Podłącz** i **Odłącz**) oraz **Otwórz przeglądarkę**: przeglądarka
+  projektu w karcie zwykłej przeglądarki. Możesz się w niej zalogować do
+  usług; agent pracuje potem z tym zalogowaniem zgodnie z trybem profilu.
 
 <a id="settings"></a>
 
 ## Ustawienia
 
-- **Wygląd** (jasny, ciemny, jak w systemie) i **Tryb okna**: początkujący
-  ukrywa szczegóły techniczne, zaawansowany je pokazuje.
+- **Wygląd** (jasny, ciemny, jak w systemie). Okno ma jeden tryb; szczegóły techniczne są w danej sekcji po rozwinięciu **Szczegóły**.
 - **Uruchamiaj po zalogowaniu**: włączone od instalacji, aby agent mógł się
   połączyć w każdej chwili.
 - **Sprawdzaj aktualizacje.** Automatyczna instalacja nowej wersji: **Jeszcze
   nie działa**; nową wersję zainstalujesz poleceniem z
   [instrukcji](installation.md).
+- **Dodatki**: lista dodatków (na razie **Przeglądarka**) z opisem, stanem
+  i miejscem zajmowanym przez zainstalowany dodatek oraz przyciskami
+  **Zainstaluj** i **Odinstaluj**.
+- **Przyspieszenie Linuksa** (tylko Windows): stan funkcji Windows Hypervisor
+  Platform i przycisk **Przyspiesz**, gdy nie jest włączona.
 - **Pamięć dla Linuxa**: najwyżej połowa pamięci komputera, działa po następnym
   uruchomieniu Linuxa.
 - **Kopia ustawień** i **Kopia haseł**: ustawienia, projekty i hasła na
@@ -108,6 +128,10 @@ i jak jej używać. Szczegóły są w podlinkowanych instrukcjach.
   dla pomocy technicznej lub swojej AI. Nie ma w nich haseł ani treści plików
   ([Instalacja i odinstalowanie](installation.md)).
 - Na Linuxie **Odinstaluj BoxMyBot**.
+- **Profile przeglądarki**: profile z zapisanymi zalogowaniami, ich tryb dla
+  agenta (**Tylko przeglądanie** albo **Pełna kontrola**), projekt, do którego
+  są podłączone, i stan kopii. Profile są kopiowane tylko przy włączonej kopii
+  haseł; inaczej są tylko na tym komputerze.
 
 <a id="tray"></a>
 
@@ -121,10 +145,9 @@ powiadomienie systemowe.
 
 <a id="first-start"></a>
 
-## Ekran powitalny i osobne konto
+## Ekran powitalny
 
-Przy pierwszym uruchomieniu aplikacja pyta, czy używać jej na tym koncie
-komputera, czy na osobnym. Kontynuując, akceptujesz licencję
-(**Pokaż licencję**). Wybór **Chcę osobne konto** przygotowuje tekst dla AI,
-która przeprowadzi Cię przez utworzenie konta ([Osobne konto
-komputera](separate-account.md)).
+Przy pierwszym uruchomieniu aplikacja pokazuje powitanie i informację
+o licencji. Licencję przeczytasz przyciskiem **Pokaż licencję**; przyciskiem
+**Kontynuuj** ją akceptujesz, a aplikacja przechodzi do wyboru folderu na
+projekty.

@@ -142,7 +142,9 @@ fn unpack_image(image: &Path, new: &Path) -> Result<(), String> {
 
 /// Puts the version from `package` (`.tar.xz` on Linux, `.dmg` on macOS) in
 /// place of `dir`; the previous one stays in `<dir>.old` until the new one
-/// starts. On failure `dir` is as before. Returns the new binary.
+/// starts. On failure `dir` is as before. Returns the new binary. An
+/// interruption at any moment leaves a complete version in `dir`
+/// (SPEC.md §Přerušená výměna).
 pub fn replace(dir: &Path, package: &Path) -> Result<PathBuf, String> {
     if cfg!(target_os = "macos") {
         let exe = Path::new("Contents/MacOS").join(crate::APP_NAME);
@@ -169,41 +171,90 @@ fn replace_with(
             Err(format!("{} missing", exe.display()))
         }
     });
-    if let Err(e) = unpacked {
+    if let Err(e) = unpacked.and_then(|()| put_in_place(&new, dir)) {
         let _ = std::fs::remove_dir_all(&new);
         return Err(e);
     }
-    std::fs::rename(dir, &old).map_err(|e| {
-        let _ = std::fs::remove_dir_all(&new);
-        format!("{}: {e}", dir.display())
-    })?;
-    if let Err(e) = std::fs::rename(&new, dir) {
-        let back = std::fs::rename(&old, dir);
-        return Err(format!("{}: {e} (back: {back:?})", dir.display()));
-    }
+    // `new` now holds the previous version; it is complete, so a rename is
+    // safe at any moment.
+    std::fs::rename(&new, &old).map_err(|e| format!("{}: {e}", new.display()))?;
     Ok(dir.join(exe))
 }
 
+/// Writes `new` to disk and puts it at `dir` in one step: swaps them when
+/// `dir` exists (the previous version ends up in `new`), renames otherwise.
+/// A file system that cannot swap fails with `atomic-swap-unsupported` and
+/// leaves both as they were.
+pub fn put_in_place(new: &Path, dir: &Path) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use rustix::fs::{CWD, RenameFlags, renameat_with};
+        rustix::fs::sync();
+        if !dir.exists() {
+            return std::fs::rename(new, dir).map_err(|e| format!("{}: {e}", dir.display()));
+        }
+        renameat_with(CWD, new, CWD, dir, RenameFlags::EXCHANGE).map_err(|e| {
+            if e == rustix::io::Errno::INVAL || e == rustix::io::Errno::NOTSUP {
+                format!("atomic-swap-unsupported: {}: {e}", dir.display())
+            } else {
+                format!("{}: {e}", dir.display())
+            }
+        })?;
+        rustix::fs::sync();
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (new, dir);
+        Err("atomic-swap-unsupported".into())
+    }
+}
+
 /// Puts back the previous version left by `replace` when the new one cannot
-/// be started.
+/// be started; swaps them in one step as well.
 pub fn restore(dir: &Path) -> Result<(), String> {
     let (new, old) = (sibling(dir, "new"), sibling(dir, "old"));
-    let failed = |e: std::io::Error| format!("{}: {e}", dir.display());
-    std::fs::rename(dir, &new).map_err(failed)?;
-    std::fs::rename(&old, dir).map_err(failed)?;
+    put_in_place(&old, dir)?;
+    std::fs::rename(&old, &new).map_err(|e| format!("{}: {e}", old.display()))?;
     remove_dir(&new)
 }
 
-/// Removes the previous version left by `replace`; the new one calls it
-/// right after the update.
+/// Removes what an update or an interrupted one left next to the program
+/// (`<dir>.old`, `<dir>.new`). The installed app calls it at every start once
+/// it is the only running instance.
 pub fn remove_previous() {
-    if let Some(dir) = program_dir()
-        && let Err(e) = remove_dir(&sibling(&dir, "old"))
-    {
-        crate::events::warning("installation", "remove-previous-failed")
-            .detail(e)
-            .send();
+    if let Some(dir) = program_dir() {
+        for suffix in ["old", "new"] {
+            if let Err(e) = remove_dir(&sibling(&dir, suffix)) {
+                crate::events::warning("installation", "remove-previous-failed")
+                    .detail(e)
+                    .send();
+            }
+        }
     }
+}
+
+/// `--swap-installation` for the install script: the binary run from
+/// `<dir>.new` puts its directory at `<dir>` in one step. The previous
+/// version, if any, ends up in `<dir>.new`, which the script deletes.
+pub fn swap_installation() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    // macOS: `<Name>.app.new/Contents/MacOS/<app-id>`.
+    let levels = if cfg!(target_os = "macos") { 3 } else { 1 };
+    let new = exe
+        .ancestors()
+        .nth(levels)
+        .map(Path::to_path_buf)
+        .ok_or_else(|| format!("{}: not in a program directory", exe.display()))?;
+    let dir = staged_target(&new).ok_or_else(|| format!("{}: not <dir>.new", new.display()))?;
+    put_in_place(&new, &dir)
+}
+
+/// `<dir>.new` gives `<dir>`.
+fn staged_target(new: &Path) -> Option<PathBuf> {
+    let name = new.file_name()?.to_str()?;
+    let base = name.strip_suffix(".new").filter(|b| !b.is_empty())?;
+    Some(new.with_file_name(base))
 }
 
 /// Bytes the user's data take on the disk: the directories that `uninstall`
@@ -435,5 +486,41 @@ mod tests {
         assert!(!sibling(&dir, "new").exists());
         assert!(!sibling(&dir, "old").exists());
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn put_in_place_swaps_in_one_step() {
+        let root = std::env::temp_dir().join(format!("swap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (dir, new) = (root.join(APP), root.join(format!("{APP}.new")));
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(new.join(APP), "v1").unwrap();
+        // First install: nothing to swap with.
+        put_in_place(&new, &dir).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join(APP)).unwrap(), "v1");
+        assert!(!new.exists());
+
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(new.join(APP), "v2").unwrap();
+        put_in_place(&new, &dir).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join(APP)).unwrap(), "v2");
+        assert_eq!(std::fs::read_to_string(new.join(APP)).unwrap(), "v1");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn staged_target_is_the_name_without_new() {
+        let p = Path::new("/home/u/.local/lib/app.new");
+        assert_eq!(
+            staged_target(p),
+            Some(PathBuf::from("/home/u/.local/lib/app"))
+        );
+        let b = Path::new("/Users/u/Applications/App.app.new");
+        assert_eq!(
+            staged_target(b),
+            Some(PathBuf::from("/Users/u/Applications/App.app"))
+        );
+        assert_eq!(staged_target(Path::new("/x/app")), None);
+        assert_eq!(staged_target(Path::new("/x/.new")), None);
     }
 }

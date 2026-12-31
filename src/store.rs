@@ -53,6 +53,25 @@ pub fn read_yaml<T: DeserializeOwned + Default>(path: &Path) -> Result<T, String
     }
 }
 
+/// Like `read_yaml` for the files with a format version (`format`,
+/// `crate::data_format`); the version itself is checked at startup.
+pub fn read_versioned<T: DeserializeOwned + Default>(path: &Path) -> Result<T, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => {
+            let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+            crate::data_format::parse(text).map_err(|e| format!("{}: {e}", path.display()))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(T::default()),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
+/// Writes a file with a format version as its first key.
+pub fn write_versioned<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
+    let text = crate::data_format::render(value)?;
+    write_atomic(path, text.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 pub fn write_yaml<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
     let text = serde_yaml_ng::to_string(value).map_err(|e| e.to_string())?;
     write_atomic(path, text.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))
@@ -110,7 +129,7 @@ impl ProjectsFile {
 
     /// Reads the file again after a change on disk.
     pub fn reload(&mut self) {
-        match read_yaml(&self.path).and_then(|c| check_keys(&self.path, c)) {
+        match read_versioned(&self.path).and_then(|c| check_keys(&self.path, c)) {
             Ok(configs) => {
                 self.valid = configs;
                 self.error = None;
@@ -177,7 +196,7 @@ impl ProjectsFile {
             OWN.lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .insert(self.path.clone(), next.clone());
-            write_yaml(&self.path, &next)?;
+            write_versioned(&self.path, &next)?;
             self.valid = next;
         }
         Ok(())
@@ -245,7 +264,7 @@ pub struct ProjectState {
     pub blocked_connections: BlockedList,
     /// Exceptions whose name came from the agent: `request_domain`, also
     /// when confirmed by the user, and a ticked blocked connection.
-    #[serde(default, deserialize_with = "permissions_or_patterns")]
+    #[serde(default)]
     pub agent_originated_domains: Vec<Permission>,
     /// Linux has made the home of the project at least once.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -254,18 +273,16 @@ pub struct ProjectState {
     /// the confirmed settings (`remote/R2`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub remote_confirmed: BTreeMap<String, String>,
-    /// Files the app uploaded to each server; only these may a comparison
-    /// delete (`remote/R5`).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub uploaded_paths: BTreeMap<String, BTreeSet<String>>,
     /// The home was made again empty; cleared by the first successful
     /// `run_command` (`projects/R17`).
     #[serde(default, skip_serializing_if = "is_false")]
     pub home_recreated: bool,
-    /// The project was made from a template (`templates/R1`, `templates/R7`).
-    #[cfg(feature = "mcp")]
+    /// Bytes of the home in Linux at the last measurement (`sandbox/R13`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub template: Option<TemplateOrigin>,
+    pub home_size: Option<u64>,
+    /// When it was measured, seconds since 1970.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_size_measured_at: Option<u64>,
     /// The backup on GitHub (`github/R3`, entities.md §Backup).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup: Option<Backup>,
@@ -277,10 +294,48 @@ pub struct ProjectState {
     /// adds them: path and git object id (`github/R11`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub withheld_files: BTreeMap<String, String>,
-    /// Blocked domains of builds before the protocol and port existed; they
-    /// cannot be converted and are dropped on the next save.
-    #[serde(default, rename = "blocked_domains", skip_serializing)]
-    pub legacy_blocked_domains: Dropped,
+    /// The template the project came from (entities.md
+    /// §ProjectTemplateLink, `templates/R1`, `templates/R13`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<TemplateLink>,
+}
+
+/// `ProjectTemplateLink`: `template_id` and `applied_version` are shared by
+/// the settings backup, the rest belongs to this computer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TemplateLink {
+    pub template_id: String,
+    pub applied_version: String,
+    /// The name of the template when it was last applied, shown after the
+    /// template is removed (`templates/R8`, §Detail projektu).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub template_name: String,
+    /// Versions confirmed for the migration, lowest first; empty: none in
+    /// progress (`templates/R12`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_versions: Vec<String>,
+    /// How many versions were confirmed when the migration began; 0: none
+    /// in progress (§Zapracování, "zapracováno x z n").
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub confirmed_count: usize,
+    /// The user confirmed the protected files of the pending versions.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub protected_confirmed: bool,
+    /// The commit saved before the migration, to return to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_state: Option<String>,
+    /// Protected files not taken because the user changed them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<TemplateNote>,
+}
+
+/// A protected file whose new version was not taken (`templates/R12`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TemplateNote {
+    pub path: String,
+    pub version: String,
 }
 
 /// The repository a project is backed up to (`github/R3`, `github/R9`).
@@ -298,50 +353,12 @@ pub struct Backup {
     pub last_pushed_at: Option<u64>,
 }
 
-/// Where a project came from, and settings of the template waiting for
-/// the user (`templates/R6`).
-#[cfg(feature = "mcp")]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TemplateOrigin {
-    pub template_id: String,
-    pub template_version: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub settings_pending: Option<crate::templates::Settings>,
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 fn is_false(value: &bool) -> bool {
     !value
-}
-
-/// A value of an obsolete key: read and forgotten.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Dropped;
-
-impl<'de> Deserialize<'de> for Dropped {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        serde::de::IgnoredAny::deserialize(d).map(|_| Self)
-    }
-}
-
-/// Reads exceptions written by builds before the protocol and port existed,
-/// when a bare pattern meant `https` on 443.
-fn permissions_or_patterns<'de, D: serde::Deserializer<'de>>(
-    d: D,
-) -> Result<Vec<Permission>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Entry {
-        Pattern(String),
-        Permission(Permission),
-    }
-    Vec::<Entry>::deserialize(d)?
-        .into_iter()
-        .map(|e| match e {
-            Entry::Pattern(p) => Permission::https(&p).map_err(serde::de::Error::custom),
-            Entry::Permission(p) => Ok(p),
-        })
-        .collect()
 }
 
 /// Who chose the name of an exception (entities.md §DomainException).
@@ -359,6 +376,15 @@ pub struct State {
     /// Linux users whose homes are to be removed at the next start of Linux.
     pub pending_home_removals: BTreeSet<String>,
     pub installed_packages: BTreeSet<String>,
+    /// Add-ons installed in the system part (`addons/R3`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub installed_addons: Vec<crate::addons::InstalledAddon>,
+    /// Add-ons the user did not allow; never asked about again (`addons/R2`).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub denied_addons: BTreeSet<String>,
+    /// Id of the image `system.qcow2` was made for (`sandbox/R16`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system_image_id: Option<String>,
     /// Agents that have connected, the last one first.
     #[cfg(feature = "mcp")]
     pub agent_clients: Vec<crate::agents::AgentClient>,
@@ -370,9 +396,10 @@ pub struct State {
     pub project_grants: Vec<ProjectGrant>,
     /// The user stopped all work; holds over a restart (`ui/R14`).
     pub work_stopped: Option<project_access::WorkStopped>,
-    /// Choice of the welcome screen; `None` shows it (`ui/R11`).
+    /// When Pokračovat on the welcome screen accepted the licence; `None`
+    /// shows it (`ui/R11`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub account_choice: Option<AccountChoice>,
+    pub app_license_accepted_at: Option<String>,
     /// The user knows that Linux runs slower without KVM (spec ubuntu.md).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub slow_linux_noted: bool,
@@ -387,13 +414,19 @@ pub struct State {
     /// by folder name (`backup/R5`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub restore_offers: BTreeMap<String, ProjectConfig>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AccountChoice {
-    ThisAccount,
-    Separate,
+    /// Profiles of the browser (`browser/R10`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub browser_profiles: Vec<crate::browser_profiles::BrowserProfile>,
+    /// Deleted profiles whose data wait for Linux: `profile_id` → user.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pending_profile_removals: BTreeMap<String, String>,
+    /// Operations running now; one left over was interrupted (`repair/R1`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_operations: Vec<crate::repair::PendingOperation>,
+    /// Unix seconds since the system part is written without flushing during
+    /// an add-on installation (spec features/app/addons.md §Instalace).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system_disk_unsafe_since: Option<u64>,
 }
 
 /// Whether the user has passed the welcome screen; unreadable state counts
@@ -401,7 +434,7 @@ pub enum AccountChoice {
 pub fn setup_finished() -> bool {
     state_path()
         .and_then(|p| State::load(&p))
-        .is_ok_and(|s| s.account_choice.is_some())
+        .is_ok_and(|s| s.app_license_accepted_at.is_some())
 }
 
 /// `projects.yaml` is with the settings the user may edit (`network/R6`).
@@ -437,7 +470,7 @@ pub fn change_state<T>(
 
 impl State {
     pub fn load(path: &Path) -> Result<Self, String> {
-        let state: Self = read_yaml(path)?;
+        let state: Self = read_versioned(path)?;
         for (i, project) in state.projects.iter().enumerate() {
             let same = |p: &ProjectState| same_folder(&p.path, &project.path);
             if state.projects[..i].iter().any(same) {
@@ -452,7 +485,7 @@ impl State {
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        write_yaml(path, self)
+        write_versioned(path, self)
     }
 
     pub fn project(&self, folder: &Path) -> Option<&ProjectState> {
@@ -474,16 +507,15 @@ impl State {
                     linux_user: None,
                     ports: Vec::new(),
                     blocked_connections: BlockedList::default(),
-                    legacy_blocked_domains: Dropped,
                     home_made: false,
                     home_recreated: false,
+                    home_size: None,
+                    home_size_measured_at: None,
                     agent_originated_domains: Vec::new(),
                     remote_confirmed: BTreeMap::new(),
-                    uploaded_paths: BTreeMap::new(),
-                    #[cfg(feature = "mcp")]
-                    template: None,
                     backup: None,
                     withheld_files: BTreeMap::new(),
+                    template: None,
                     #[cfg(feature = "mcp")]
                     git_view: None,
                 });
@@ -563,6 +595,14 @@ impl State {
 
     /// The folder a valid token belongs to. Drops expired grants. Returns
     /// whether the state changed and needs saving.
+    /// Whether `token` has a valid permission now; only reads.
+    pub fn token_valid(&self, token: &str, now: u64) -> bool {
+        let hash = project_access::token_hash(token);
+        self.project_grants
+            .iter()
+            .any(|g| g.token_sha256 == hash && g.is_valid(now))
+    }
+
     pub fn use_token(&mut self, token: &str, now: u64) -> (Option<PathBuf>, bool) {
         let before = self.project_grants.len();
         self.project_grants.retain(|g| g.is_valid(now));
@@ -1224,6 +1264,22 @@ mod tests {
         assert_eq!(f.state.revoke(&id, "Claude"), None);
     }
 
+    /// U-154: a running call of a revoked token sees it, also when another
+    /// agent keeps its permission for the project.
+    #[test]
+    fn a_revoked_token_is_not_valid_while_another_agent_keeps_the_project() {
+        let mut f = Files::new();
+        let web = f.folder("web");
+        let claude = f.state.grant(&web, "claude-ai", 2).unwrap();
+        let codex = f.state.grant(&web, "codex", 3).unwrap();
+        let id = f.state.project(&web).unwrap().project_id.clone();
+        assert!(f.state.token_valid(&claude, 4));
+        f.state.revoke(&id, "Claude");
+        assert!(!f.state.token_valid(&claude, 4));
+        assert!(f.state.token_valid(&codex, 4));
+        assert!(!f.state.token_valid("unknown", 4));
+    }
+
     #[test]
     fn folder_with_its_own_data_cannot_take_over_another() {
         let mut f = Files::new();
@@ -1295,31 +1351,6 @@ mod tests {
             f.state.missing(&f.dir.path().join("gone")),
             Err(ProjectError::RootUnavailable(_))
         ));
-    }
-
-    #[test]
-    fn state_of_an_earlier_build_is_read() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("state.yaml");
-        std::fs::write(
-            &path,
-            format!(
-                "projects:\n- project_id: x\n  path: {ROOT}/web\n  ports: []\n  \
-                 blocked_domains: [{{domain: evil.org, last_at: 1, count: 2}}]\n  \
-                 agent_originated_domains: [nas.home.cz]\n"
-            ),
-        )
-        .unwrap();
-        let state = State::load(&path).unwrap();
-        let web = state.project(&f("web")).unwrap();
-        assert_eq!(web.agent_originated_domains, vec![d("nas.home.cz")]);
-        assert!(web.blocked_connections.is_empty());
-        state.save(&path).unwrap();
-        assert!(
-            !std::fs::read_to_string(&path)
-                .unwrap()
-                .contains("blocked_domains")
-        );
     }
 
     #[test]

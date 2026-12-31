@@ -40,8 +40,10 @@ a jak se používá. Podrobnosti jsou v odkazovaných návodech.
   appky. Okno vypíše, co se přerušilo. Kontrolu „vše funguje“ při zastavené
   práci spustit nejde.
 - **Žádosti agenta** nahoře v okně: o projekt, o adresu na internetu, o zapnutí
-  zálohy, o vzdálený server a o nastavení ze šablony. Každou povolíte nebo
-  zamítnete.
+  zálohy, a o vzdálený server. Každou povolíte nebo
+  zamítnete. Žádost o doplněk (například **Prohlížeč**) má tlačítka
+  **Nainstalovat** a **Odmítnout** a po instalaci ukazuje průběh; odmítnutý
+  doplněk už appka znovu nenabízí, nainstalovat ho jde v Nastavení.
 - **Chyby s radou**: když něco přestane fungovat (Linux nečekaně skončí nebo
   neodpovídá, opakuje se stejná chyba), okno to řekne a nabídne kontrolu.
 - **Projekty**: u každého je vidět, zda agent pracuje nebo kdy naposledy, stav
@@ -54,7 +56,14 @@ a jak se používá. Podrobnosti jsou v odkazovaných návodech.
 - **Zkontrolovat, že vše funguje**: krok za krokem vyzkouší Linux, soubory,
   příkaz, webový server, internet, povolenou i nepovolenou adresu, váš
   prohlížeč a spojení s agentem. U chyby poradí a nabídne **Zkopírovat** text
-  pro AI. Totéž jde spustit příkazem `boxmybot --test`.
+  pro AI. Totéž jde spustit příkazem `boxmybot --test`. Když doplněk
+  Prohlížeč není nainstalovaný, jeho ověření přeskočí.
+- **Režim Linuxu** u velikosti disku Linuxu: „Linux běží s rychlou
+  virtualizací“, nebo „Linux běží v pomalém softwarovém režimu“. Ve Windows je
+  u pomalého režimu tlačítko **Zrychlit**: zapne funkci Windows Hypervisor
+  Platform (Windows se zeptá na práva správce). Zrychlení začne platit po
+  restartu Windows, který si naplánujete sami; appka počítač nerestartuje.
+  Je-li virtualizace vypnutá v nastavení BIOS/UEFI počítače, appka to řekne.
 - **Záloha na GitHub**: připojení účtu GitHub, stažení projektů z GitHubu
   (**Stáhnout projekty z GitHubu**) a odpojení.
 - **Nastavení** a **O aplikaci** (verze a co je nového).
@@ -65,9 +74,7 @@ a jak se používá. Podrobnosti jsou v odkazovaných návodech.
 
 - **Povolené adresy**: na které adresy na internetu smí projekt kromě
   výchozího seznamu. Adresu přidáte nebo odeberete; **sady adres** (např. GitHub
-  nebo npm) přidáte jedním kliknutím. V pokročilém režimu je
-  i protokol, port a seznam zablokovaných spojení, které jde zaškrtnutím
-  povolit.
+  nebo npm) přidáte jedním kliknutím. Po rozbalení **Podrobnosti** je i protokol, port a seznam zablokovaných spojení, které jde zaškrtnutím povolit.
 - **Změny a verze**: agent pracuje v pojmenovaných změnách a ukládá stavy.
   Změnu **Přijmout**, **Odložit** nebo **Zahodit**, soubory **Vrátit
   k dřívějšímu stavu**, **Vytvořit verzi**. Projekt bez gitu má upozornění
@@ -86,20 +93,31 @@ a jak se používá. Podrobnosti jsou v odkazovaných návodech.
 - **Povolení agentů**: kdo má k projektu přístup, s tlačítkem **Odebrat**.
 - **Text do pokynů projektu**: nepovinný text pro Claude nebo Codex
   s tlačítkem Zkopírovat; agent pak sám ví, že má pracovat přes BoxMyBot.
+- **Uzavřít projekt**: ukončí příkazy, prohlížeč a spojení projektu
+  s Linuxem a ukáže, co se ukončilo a jaké změny zůstaly neuložené nebo
+  neodeslané. Agent k projektu přístup neztratí.
 - **Obnovit prostředí** (smaže domov projektu v Linuxu, soubory projektu
   zůstanou) a **Smazat projekt**.
+- **Prohlížeč projektu**: připojení profilu prohlížeče z Nastavení (tlačítka
+  **Připojit** a **Odpojit**) a **Otevřít prohlížeč**: prohlížeč projektu
+  v záložce vašeho běžného prohlížeče. V něm se můžete přihlásit ke službám;
+  agent pak pracuje s tímto přihlášením podle režimu profilu.
 
 <a id="settings"></a>
 
 ## Nastavení
 
-- **Vzhled** (světlý, tmavý, podle systému) a **Režim okna**: začátečnický
-  skrývá technické podrobnosti, pokročilý je ukazuje.
+- **Vzhled** (světlý, tmavý, podle systému). Okno má jediný režim; technické podrobnosti jsou v příslušném oddílu po rozbalení **Podrobnosti**.
 - **Spouštět po přihlášení**: zapnuté od instalace, aby se agent mohl
   připojit kdykoli.
 - **Kontrolovat aktualizace.** Automatická instalace nové verze: **Zatím
   nefunguje**; novou verzi nainstalujete příkazem z
   [návodu](installation.md).
+- **Doplňky**: seznam doplňků (zatím **Prohlížeč**) s popisem, stavem
+  a místem, které nainstalovaný zabírá, a tlačítky **Nainstalovat**
+  a **Odinstalovat**.
+- **Zrychlení Linuxu** (jen Windows): stav funkce Windows Hypervisor Platform
+  a tlačítko **Zrychlit**, když zapnutá není.
 - **Paměť pro Linux**: nejvýš polovina paměti počítače, projeví se po příštím
   spuštění Linuxu.
 - **Záloha nastavení** a **Záloha hesel**: nastavení, projekty a hesla na
@@ -108,6 +126,10 @@ a jak se používá. Podrobnosti jsou v odkazovaných návodech.
   pro podporu nebo svou AI. Hesla ani obsah souborů v nich nejsou
   ([Instalace a odinstalace](installation.md)).
 - Na Linuxu **Odinstalovat BoxMyBot**.
+- **Profily prohlížeče**: profily s uloženými přihlášeními, jejich režim pro
+  agenta (**Pouze prohlížení** nebo **Plné ovládání**), projekt, ke kterému
+  jsou připojené, a stav zálohy. Profily se zálohují jen se zapnutou zálohou
+  hesel; jinak jsou jen na tomto počítači.
 
 <a id="tray"></a>
 
@@ -121,10 +143,8 @@ upozornění systému.
 
 <a id="first-start"></a>
 
-## Úvodní obrazovka a samostatný účet
+## Úvodní obrazovka
 
-Při prvním spuštění se appka zeptá, zda ji chcete používat v tomto účtu
-počítače, nebo v samostatném. Pokračováním souhlasíte s licencí
-(**Zobrazit licenci**). Volba **Chci samostatný účet** připraví text pro AI,
-která vás provede založením účtu ([Samostatný účet
-počítače](separate-account.md)).
+Při prvním spuštění appka ukáže uvítání a poznámku o licenci. Licenci si
+přečtete tlačítkem **Zobrazit licenci**; tlačítkem **Pokračovat** s ní
+souhlasíte a appka pokračuje výběrem složky pro projekty.

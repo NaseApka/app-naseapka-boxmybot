@@ -41,17 +41,19 @@ Un'estensione preparata su un sistema non funziona su un altro.
 ## ChatGPT/Codex
 
 1. Premi **Collega un agente**, scegli ChatGPT/Codex e continua.
-2. Premi **Copia** e poi **Apri file**. Sostituisci tutto il contenuto del
-   file con il testo copiato e salva. Se Blocco note propone di creare il
-   file, scegli **Sì**. Il testo aggiunge solo il collegamento, le tue scelte
-   attuali restano. L'app non scrive nel file da sola.
+2. Premi **Copia** e poi **Apri file**. Incolla il blocco copiato alla fine
+   del file e salva; se il file manca, il Blocco note propone di crearlo,
+   scegli **Sì**. Il blocco contiene solo il collegamento con BoxMyBot, le altre
+   opzioni restano. L'app non scrive da sé nel file.
 3. Chiudi del tutto Codex e riavvialo.
 
 Il file delle impostazioni è `%USERPROFILE%\.codex\config.toml`, su Mac e
 Linux `~/.codex/config.toml`.
 
-Se il file attuale non si può leggere, l'app lo dice e prepara solo la propria
-parte; aggiungila al file e non cancellare il resto.
+L'app legge soltanto il file. Se il collegamento è già corretto, la finestra dice
+**Già impostato**. Se è diverso, la finestra mostra solo la tabella
+`[mcp_servers.boxmybot]` con le differenze evidenziate e un blocco corretto con cui
+sostituirla. Se il file non è valido, la finestra mostra la riga dell'errore.
 
 <a id="tool-approval"></a>
 

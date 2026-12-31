@@ -620,6 +620,26 @@ impl<'a> Changes<'a> {
         self.answer(json!({"saved": true})).await
     }
 
+    /// Saves the present state as a state to return to, like before a
+    /// return (`github/R14`), here before a migration of a template
+    /// (`templates/R12`); in the change in progress or a new one. Returns
+    /// the commit.
+    pub async fn save_before(&self, message: &str) -> R<String> {
+        let status = self.refuse_unusual().await?;
+        if status.current_change.is_none() {
+            self.born(&status.main_branch).await?;
+            let branch = self
+                .free_branch(&format!("{}-{}", self.today, slug(message)))
+                .await?;
+            self.must(&["switch", "-q", "-c", &branch]).await?;
+            let _ = self.git.describe(&branch, message);
+        }
+        self.must(&["add", "-A"]).await?;
+        self.must(&["commit", "-q", "--allow-empty", "-m", message])
+            .await?;
+        Ok(self.must(&["rev-parse", "HEAD"]).await?.trim().to_owned())
+    }
+
     pub async fn show_diff(&self, against: Option<&str>, include_content: bool) -> R<Value> {
         let status = self.status().await?;
         let base = against.unwrap_or(&status.main_branch).to_owned();

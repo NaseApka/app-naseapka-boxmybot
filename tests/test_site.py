@@ -29,7 +29,8 @@ class SiteTest(unittest.TestCase):
 
     def pages(self, language):
         for path in sorted((self.site / language).glob("*.html")):
-            if path.name != "toc.html":
+            # A removed page only redirects (test below).
+            if path.name != "toc.html" and path.name not in build_site.REMOVED:
                 yield path, path.read_text("utf-8")
 
     def test_home_has_the_commands_of_every_system(self):
@@ -124,7 +125,12 @@ class SiteTest(unittest.TestCase):
             self.assertTrue((self.site / name).is_file(), name)
             for language in build_site.LANGUAGES:
                 text = (self.site / language / name).read_text("utf-8")
-                if anchor:
+                if name in build_site.REMOVED:
+                    # To the start of its replacement in the same language.
+                    target = build_site.REMOVED[name]
+                    self.assertIn(f'url={target}"', text, f"{language}/{name}")
+                    self.assertTrue((self.site / language / target).is_file())
+                elif anchor:
                     self.assertIn(f'id="{anchor}"', text, f"{language}/{address}")
 
     def pick(self, languages, page="index.html"):

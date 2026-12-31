@@ -1,3 +1,5 @@
 [core]
 	fileMode = false
 	symlinks = false
+	# sshfs gives new inode numbers after each connection (files.md §Práva).
+	checkStat = minimal

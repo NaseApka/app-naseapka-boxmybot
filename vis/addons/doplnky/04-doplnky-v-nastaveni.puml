@@ -1,0 +1,14 @@
+' title: Doplňky v nastavení
+' type: wireframe
+' req: addons/R3
+@startsalt
+{
+{^"<b>Nastavení · Doplňky</b>"
+  <b>Doplněk</b> | <b>Stav</b> | <b>Zabírá</b> | <b>Akce</b>
+  <color:#BDC3C7>████████</color> | <b>Prohlížeč</b> | <color:#27AE60>nainstalovaný</color> | cca 120 MB | [Odinstalovat]
+  <color:#BDC3C7>████████</color> | <b>Další doplněk</b> | <color:#7F8C8D>nenainstalovaný</color> | — | [<color:#E67E22><b>Nainstalovat</b></color>]
+  --
+  <color:#7F8C8D>Velikosti jsou jen ilustrační.</color>
+}
+}
+@endsalt

@@ -8,6 +8,9 @@ Voici ce dont il faut tenir compte pour ce qui fonctionne.
 
 ## Sécurité
 
+- **Quiconque obtient la clé privée de l'auteur d'un modèle peut publier une
+  version que l'appli accepte comme authentique.** L'auteur protège sa clé et, en cas
+  de fuite, publie à nouveau le modèle avec un nouvel identifiant.
 - **L'appli ne distingue pas les programmes de votre compte.** Tout programme
   que vous lancez sur l'ordinateur avec votre compte peut accéder aux projets
   par son intermédiaire. N'autorisez pas les programmes dont vous vous méfiez :
@@ -50,13 +53,23 @@ Voici ce dont il faut tenir compte pour ce qui fonctionne.
 - Si vous désactivez le lancement de l'appli dans le Gestionnaire des tâches,
   la fenêtre de l'appli ne l'indique pas.
 - Le dossier des projets ne doit pas se trouver sur un disque réseau.
+- L'apparence « Comme le système » est reprise au démarrage de l'application.
+  Si vous changez le mode clair ou sombre du système pendant qu'elle tourne, la
+  fenêtre ne change qu'après un nouveau démarrage de l'application.
 
 <a id="speed"></a>
 
 ## Vitesse
 
 - **Les commandes sont plus lentes que directement sur l'ordinateur**, car
-  Linux tourne dans un émulateur logiciel.
+  elles tournent dans un ordinateur virtuel.
+- **Sans virtualisation rapide, Linux tourne en mode logiciel lent**, plusieurs
+  fois plus lentement. Sous Windows, la fonctionnalité Windows Hypervisor
+  Platform l'accélère (bouton **Accélérer**, effet après redémarrage de
+  Windows) ; si la virtualisation est désactivée dans les réglages BIOS/UEFI,
+  il faut l'activer là. Sous Ubuntu sans KVM, Linux reste en mode lent.
+  Sous Windows 10, la virtualisation rapide ne fonctionne pas dans l'isolation de l'appli ; Linux y tourne toujours en mode lent.
+- **Sous Windows, la lecture de gros fichiers du projet est plus lente** : depuis Linux, environ 9 fois plus lente que directement sous Windows (autour de 45 Mo/s) ; l'écriture environ 1,5 fois plus lente. La conversion de vidéos n'en est pas freinée, c'est le processeur qui décide ; les opérations sans conversion sur de gros fichiers (copie, découpe) le sont. `git status` sur un projet de milliers de fichiers prend plusieurs secondes sous Windows.
 - **L'écriture de nombreux petits fichiers dans le projet est lente**, des
   dizaines de millisecondes par fichier. L'agent a pour consigne de garder les
   paquets téléchargés et les fichiers annexes dans le dossier personnel du
@@ -65,19 +78,21 @@ Voici ce dont il faut tenir compte pour ce qui fonctionne.
   si l'antivirus analyse les nouveaux fichiers.
 - Linux s'éteint après 30 minutes sans activité et la commande suivante attend
   un peu son démarrage. Les commandes en arrière-plan empêchent l'extinction.
+- **Au plus un navigateur fonctionne à la fois dans Linux** (capture,
+  fenêtre ou navigateur de l'agent). Un autre projet l'attend au plus 30 s,
+  puis reçoit la réponse de réessayer dans un moment.
 
 <a id="agent-work"></a>
 
 ## Travail de l'agent
 
 - **Les commandes n'ont accès à Internet que pour les adresses autorisées.**
-  Sans demande, uniquement les paquets Python (PyPI) et Alpine Linux. GitHub et
+  Sans demande, uniquement les paquets Python (PyPI) et Debian. GitHub et
   npm doivent être autorisés. L'appli coupe aussitôt une connexion vers une
   adresse non autorisée et l'agent en est informé, avec la raison.
 - **Vous autorisez les adresses dans le détail du projet** (en cliquant sur le
   projet dans la fenêtre), en confirmant une demande de l'agent ou en les
-  écrivant dans le fichier `projects.yaml`. Le protocole, le port et les
-  connexions bloquées ne s'affichent qu'en mode de fenêtre avancé (Réglages).
+  écrivant dans le fichier `projects.yaml`. Le protocole, le port et les connexions bloquées se trouvent dans le détail du projet, après avoir déplié **Détails**.
 - **Un site lancé dans Linux n'est visible que sur cet ordinateur.** L'agent le
   rend accessible à l'adresse `http://localhost:<numéro>/` ; il ne s'ouvre ni
   depuis un téléphone ni depuis un autre ordinateur du réseau. L'accès prend
@@ -100,6 +115,12 @@ Voici ce dont il faut tenir compte pour ce qui fonctionne.
   détecté en moins d'une seconde.
 - **Quand Linux s'éteint, les commandes en arrière-plan et leur sortie sont
   oubliées.**
+- **Les programmes ajoutés par l'agent disparaissent après une mise à jour de
+  l'appli qui apporte un nouveau Linux.** Ils survivent à un redémarrage de
+  Linux ; après la mise à jour, l'agent les redemande. Les dossiers personnels
+  des projets sont conservés.
+- **Le module Navigateur se télécharge depuis Internet** et occupe environ
+  750 Mo. Sans Internet, il ne peut pas être installé.
 - L'attente maximale pour une commande est de 200 secondes. Les travaux plus
   longs doivent tourner en arrière-plan.
 - Dans la minute, l'appli détecte un dossier renommé ou déplacé comme manquant

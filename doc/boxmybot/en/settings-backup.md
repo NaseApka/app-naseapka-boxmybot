@@ -14,18 +14,20 @@ its own repository (the **GitHub backup** window).
 
 | Backed up | Not backed up |
 |---|---|
-| app settings and the projects folder | project files (they have their own backup) |
+| app settings (appearance, language, memory for Linux, checking for new versions) | project files (they have their own backup) |
 | projects: folder name and link to their backup | GitHub access (connect it again after restoring) |
 | allowed internet addresses and address sets | agent connections, Claude or Codex |
 | remote servers, without passwords | nothing from the projects' Linux |
-| added project templates and agreements to their licenses | |
+| added project templates (last version), for projects their template and applied version | |
 | names of project secrets | |
-| **only with a recovery code:** remote server passwords and keys and project secret values, encrypted | |
+| for each computer: its name, its projects folder and which projects are on it | |
+| **only with a recovery code:** remote server passwords and keys, project secret values, template links and browser profiles, encrypted | |
 
 The app creates and manages the repository itself; the agent has no access to it. It isn't
 shown among repositories that can be downloaded as a project. After each change the backup
-is updated within 30 seconds. If that fails (e.g. without internet), Settings
-shows it with the time of the last success, and the app tries again by itself.
+is updated within 30 seconds. Settings shows "Backed up" with the time, "Waiting to be sent",
+or an error. If sending fails (e.g. without internet), the app tries again by itself after
+1, 5 and then every 30 minutes, and with every further change.
 
 <a id="turn-on"></a>
 
@@ -74,59 +76,75 @@ In **Settings → Password backup**:
 - **Replace lost code**: a new code is created, which you keep and confirm
   the same way as the first one. Further backups are encrypted only with the new code.
 - **Code leaked**: in addition, the window lists all passwords and secrets that were
-  in any earlier backup. Change them: older backups stay in the repository
-  history and the old code opens them.
+  in any earlier backup, and all browser profiles that were ever in it. Change the
+  passwords and sign out of services in the profiles: older backups stay in the
+  repository history and the old code opens them.
 
-Backups from other computers (see below) stay encrypted with the old code until
-they back up again; the window lists them. After the code changes, another computer
-stops backing up passwords and asks for the new code.
+The app re-encrypts the passwords and profiles in the backup with the new code right away.
+Your other computers then stop backing up passwords and profiles and ask for the new code
+in Settings; they keep synchronizing the other settings.
 
 <a id="restore"></a>
 
 ## Restoring on a new computer
 
-1. Install BoxMyBot and connect GitHub in the **GitHub backup** window.
-2. The app offers **Restore from backup**. If there are several backups, choose which one.
-3. Enter the recovery code: type it, paste it, or choose **Load QR
-   picture** and select a photo of the printed page. Without a code, choose **Continue without
-   code**.
-4. The app offers the projects folder that the backup used
-   (**Use this folder**), or you choose another one.
+1. Install BoxMyBot, choose the projects folder and connect GitHub in the
+   **GitHub backup** window.
+2. The app offers **Restore from backup** with the list of projects in the backup.
+   Tick the ones to download to this computer; all are ticked at first.
+3. Enter the recovery code: type it, paste it, or choose **Load QR picture**
+   and select a photo of the printed page. Without the code choose **Continue without code**.
 
 What happens:
 
-- The app settings are taken over.
-- Projects with a GitHub backup are downloaded. An existing folder isn't overwritten.
-  Projects without a backup are restored only if their folder is on the computer;
-  the window lists the others.
-- Allowed addresses and remote servers **don't apply until you confirm them**
-  in the project detail (all at once or selected ones).
-- With the code, passwords and secrets are restored. **Without the code** (or with a wrong code)
-  the window lists the passwords and secrets to enter again manually in the project
-  detail.
-- Project templates and agreements to their licenses are restored too.
+- The shared app settings and project templates are taken over. The projects folder
+  stays the one you chose; settings of other computers are not taken over.
+- Ticked projects with a backup on GitHub are downloaded. An existing folder isn't
+  overwritten. Projects without a backup are only connected to a folder of the same
+  name that is already on the computer; the window lists the others.
+- Projects you didn't tick stay in the backup. Download them later with
+  **Download project from backup** in the list of projects.
+- Allowed addresses and remote servers of restored projects **don't apply until you
+  confirm them** in the project detail (all at once or selected ones).
+- With the code, passwords, secrets and browser profiles are restored (not attached to a
+  project; services may ask you to sign in again). **Without the code** (or with a wrong
+  code) the window lists the passwords and secrets to enter again by hand in the project
+  detail, and profiles aren't restored.
 
-The restored computer then backs up to the backup it was restored from.
+The restored computer then joins the backup as another computer (see below).
 
 <a id="more"></a>
 
-## Several backups and computers
+## More computers
 
-By default there is one backup, **Main backup**, which all your
-computers back up to. The state of the computer that backed up last always applies; older states
-stay in the repository history.
+The backup has three parts:
 
-If you want each computer separately, in **Settings → Settings backup** choose
-**Create another backup**, enter a name (at most 60 characters, different from the others)
-and choose **Create**. This computer then backs up to it. In the **Back up
-to** list you can switch the computer to another backup.
+- **computer settings**: the name of the computer, its projects folder, which projects are
+  downloaded on it and which projects browser profiles are attached to. Only this computer
+  writes them; the others only show its name and time;
+- **shared app settings**: app settings, templates and browser profiles;
+- **shared project settings**: allowed addresses and sets, remote servers, names and values
+  of secrets, the link to the project's backup and the project template with the applied version. A project downloaded on another computer thus gets offers of further template versions. A move to a new version in progress belongs only to the computer where it started.
 
-When you turn on backup on another computer and a backup already exists, the app:
+The shared settings are the same on all your computers. The app reads them at start, then
+every minute and before every write, and merges them item by item: if you add an address on
+one computer and a template on another, both stay. When the same item changes on two
+computers, the newer change wins and the other computer shows a notice, for example: "The
+item Appearance was changed on the computer Notebook. Your value (dark) was overwritten."
+For passwords and secrets the value isn't shown. A deleted item doesn't come back from
+another computer's older state.
 
-- uses it if there is one backup, and asks which one if there are several;
-- warns that another computer has already backed up to it and the backups will
-  overwrite each other; it turns backup on only after you confirm;
-- for password backup, asks for the **existing** recovery code and doesn't create a new one.
+A template from a link is restored without the recovery code only with its zip; the window then asks you to paste the link again.
+
+Allowed addresses and servers that come from another computer apply at once. Synchronizing
+never downloads or deletes projects and never changes the projects folder. A project that
+isn't on this computer stays in the backup for download.
+
+When you turn the backup on on another computer and a backup already exists, the app uses it
+and merges the computer's settings with it; for items already in the backup, the backup wins.
+For the password backup the app wants the **existing** recovery code and doesn't create a new
+one. In **Settings → Settings backup** you see all computers backing up into the backup and
+when they last did.
 
 <a id="turn-off"></a>
 

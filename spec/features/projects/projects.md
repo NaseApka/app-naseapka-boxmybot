@@ -6,7 +6,7 @@
 
 ## Obnova prostředí (`projects/R7`)
 
-Po potvrzení, které vyjmenuje, co se smaže (domov, prostředí Pythonu, dočasné soubory) a že se ukončí běžící příkazy. Složka projektu se před mazáním domova odpojí; nejde-li odpojit, obnova skončí chybou a nic nesmaže. Vyžaduje běžící Linux, okno ho spustí a ukáže průběh.
+Po potvrzení, které vyjmenuje, co se smaže (domov, prostředí Pythonu, dočasné soubory), a že se ukončí běžící příkazy a prohlížeč. Připojený profil prohlížeče se nemaže ani neodpojí (`browser/R13`). Složka projektu se před mazáním domova odpojí; nejde-li odpojit, obnova skončí chybou a nic nesmaže. Vyžaduje běžící Linux, okno ho spustí a ukáže průběh.
 
 ## Smazání projektu (`projects/R8`)
 
@@ -15,13 +15,14 @@ Potvrzení uvede název a vyjmenuje:
 - do koše jde složka projektu;
 - natrvalo se smaže domov v Linuxu, tajemství, povolené adresy a zablokovaná spojení, vzdálené servery s hesly a klíči (`remote/R2`), nastavení a porty; ze zálohy nastavení projekt zmizí při její další aktualizaci, starší stav zůstává v historii servisního repozitáře (`projects/R8`, `backup/R1`);
 - repozitář na GitHubu zůstane;
-- má-li zálohovaný projekt neodeslané změny, upozorní na ně (`features/github/backup.md` §Stav).
+- má-li zálohovaný projekt neodeslané změny, upozorní na ně (`features/github/backup.md` §Stav);
+- je-li připojený profil prohlížeče, že zůstane v nastavení a odpojí se, se zaškrtávacím polem „Smazat i profil prohlížeče <název>“ (výchozí nezaškrtnuté); smazaný profil zmizí ze zálohy nastavení při její další aktualizaci (`projects/R8`, `browser/R10`). Totéž platí pro Smazat data chybějícího projektu.
 
-Pořadí: ukončit příkazy, odpojit složku, přesunout ji do koše, smazat data projektu v appce, smazat domov a uživatele v Linuxu. Nejde-li složka do koše, nic dalšího se neprovede a nikdy se nemaže natrvalo. Neběží-li Linux nebo úklid v něm selže, uživatel se zapíše do `pending_home_removals` a uklidí se při příštím startu Linuxu. Složka obnovená z koše je nový projekt.
+Pořadí: ukončit příkazy a prohlížeč, uložit profil do zálohy a odpojit ho (případně smazat), odpojit složku, přesunout ji do koše, smazat data projektu v appce, smazat domov a uživatele v Linuxu. Nejde-li složka do koše, nic dalšího se neprovede a nikdy se nemaže natrvalo. Neběží-li Linux nebo úklid v něm selže, uživatel se zapíše do `pending_home_removals` a uklidí se při příštím startu Linuxu. Složka obnovená z koše je nový projekt.
 
 ## Soulad složek, dat a domovů (`projects/R17`)
 
-Jádro porovná složky v kořenovém adresáři, záznamy v `state.yaml` a domovy v Linuxu při spuštění, pak jednou za minutu a vždy před požadavkem agenta na konkrétní projekt. Domovy se porovnávají jen při běžícím Linuxu (seznam uživatelů řídicím spojením); jinak při jeho příštím startu.
+Jádro porovná složky v kořenovém adresáři, záznamy v `state.yaml` a domovy v Linuxu při spuštění a pak jednou za minutu. Před každým požadavkem agenta ověří jen dotčený projekt: platnost povolení (`mcp/R22`), že jeho složka je na zaznamenaném místě a patří k jeho `project_id`, a jen u požadavku, který potřebuje Linux (`features/mcp/interface.md` §Spuštění Linuxu na požadavek), i jeho domov (`projects/R17`). Domovy se porovnávají jen při běžícím Linuxu (seznam uživatelů řídicím spojením); jinak při jeho příštím startu.
 
 - **Chybí domov** u projektu, jehož složka i data existují: vytvoří se prázdný při první práci agenta (stejně jako `projects/R2`). Odpověď prvního volání a `get_environment` nesou `home_recreated: true` a pravidla prostředí v `instructions` (`mcp/R16`) agentovi říkají, ať si v tom případě prostředí nainstaluje znovu. Příznak se smaže prvním úspěšným `run_command` v projektu.
 - **Domov nebo uživatel v Linuxu bez projektu v appce** (žádný záznam v `state.yaml`): jádro ho smaže samo, bez ptaní, a zapíše to do záznamů (`features/app/logging.md`). Domovy projektů z jiného kořenového adresáře záznam mají, a proto se nemažou.

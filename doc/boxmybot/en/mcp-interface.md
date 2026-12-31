@@ -83,6 +83,7 @@ one under another. An error is a response with the `isError` flag and an explana
 | Error | Cause and next step |
 |---|---|
 | `project_access_required: …` | the token is missing, belongs elsewhere, was removed or expired; ask again with the `request_project` tool |
+| `project_closing: …` | the project is being closed; wait for the user, then repeat the call |
 | `the folder of project … was not found …` | the allowed project's folder disappeared; the user attaches it to another folder in the window |
 | `the folder for projects is not chosen yet …` | no folder is chosen in the app window yet; the user chooses it |
 | `the projects folder is not available: …` | the projects folder disappeared or isn't accessible; the user fixes it in the window |
@@ -134,7 +135,7 @@ or Deny. The call waits for the decision at most 60 s.
 |---|---|---|---|
 | `name` | text | yes | project name |
 | `create` | yes/no | no | `true` creates a new project; default `false` |
-| `template` | text | no | template `id` from `list_templates` for the new project (only with `create: true`) |
+| `template` | text | no | `template_id` or name of a template from `list_templates` for the new project (only with `create: true`) |
 | `reason` | text | no | why the agent needs the project, for the user; at most 500 characters |
 
 **Returns:** `{"status": "granted", "project": "web", "token": "bmb_…", …}` after
@@ -149,9 +150,7 @@ parameters; this continues the same request.
 the template isn't added; `template needs create: true`.
 
 **Limits:** the new project's folder is created only after it's allowed. A project from a template
-gets the template's files and license, git and a first saved state; settings from the
-template apply only after the user confirms them in the window (`get_environment` shows
-`settings_pending`). After a denial
+gets the content of the template's zip, git and a first saved state. After a denial
 the app refuses further requests for the same project from the same agent for 10 minutes without
 asking. Letter case in the name doesn't matter.
 
@@ -319,7 +318,7 @@ and Linux.
 
 **Limits:**
 
-- internet only to allowed addresses (default: packages for Python and Alpine),
+- internet only to allowed addresses (default: packages for Python and Debian),
 - no administrator rights and no way to ask anything while running,
 - when time runs out, the command ends with everything it started,
 - from long output the beginning and end arrive; the whole output, at most 10 MB, is in a file
@@ -486,13 +485,28 @@ with the `read_file` tool. If the page was still loading after 30 s, the respons
 `still_loading`. A longer page is cut and `cut_at_px` is given. Blocked connections
 are in `blocked_connections`.
 
-**Errors:** disallowed values of `device`, `width`, `height` and `path`; the common
-errors about the project and Linux. If the server isn't running, the response has `navigation_error`.
+**Browser add-on.** The browser (Chromium) is not part of the installation, it is an
+add-on. If it is missing, the app shows a request in its window with the Install
+and Decline buttons and the call waits at most 30 s. If the add-on is ready by
+then, the call goes ahead. Otherwise it returns a normal result, not an error:
+`{"status": "addon_preparing", "message": …}`. The agent then repeats the call
+right away and keeps trying for at least 5 minutes. The browser runs only in
+Linux, in the project's network and under its own user, never directly on the
+computer.
+
+**Errors:** disallowed values of `device`, `width`, `height` and `path`;
+`addon_denied` when the user declined installing the add-on (the agent doesn't
+retry and tells the user that the add-on can be installed in the app's Settings;
+the app doesn't offer a declined add-on again); `addon_install_failed` with the
+reason `no_internet` (no internet), `repository_error` (the Debian repository
+didn't provide the packages), `disk_full` (not enough disk space) or
+`check_failed` (the add-on didn't work after installation); the common errors
+about the project and Linux. If the server isn't running, the response has
+`navigation_error`.
 
 **Limits:** the page can reach only servers of this project (the address
 `localhost`) and domains allowed for the project; another project, another computer port,
-local files and downloads aren't possible. Each call starts a new browser
-with an empty profile, which ends after the result. Simultaneous calls wait for each other.
+local files and downloads aren't possible. Each call starts a new browser with the profile attached to the project, or without one with an empty temporary profile, which ends after the result. At most one browser runs in Linux at a time ([browser tools](#browser-tools)).
 
 <a id="get-page-status"></a>
 
@@ -514,9 +528,221 @@ on it. Doesn't take a screenshot.
 and rejected Promises with source and line, failed requests
 (`failed_requests`) and blocked connections (`blocked_connections`).
 
-**Errors:** the same as for `take_screenshot`.
+**Browser add-on:** the same as for `take_screenshot`, including the
+`addon_preparing` result.
+
+**Errors:** the same as for `take_screenshot`, including `addon_denied`
+and `addon_install_failed`.
 
 **Limits:** the same as for `take_screenshot`.
+
+<a id="browser-tools"></a>
+
+## browser_open, browser_snapshot and other browser tools
+
+A browser of the project that stays open between calls. It uses the browser
+profile the user attached to the project in the project detail, and its mode
+for the agent. Without a profile it runs with an empty temporary profile and
+the agent has full control. All tools take `token` and need the Browser
+add-on like `take_screenshot`.
+
+| Tool | Other parameters | Mode | What it does |
+|---|---|---|---|
+| `browser_open` | `url` | view | opens an `http` or `https` address (`localhost:<port>` is a server of the project) and returns the same as `browser_snapshot` |
+| `browser_snapshot` | – | view | address, title and text of the page; links and controls have refs `e<N>` |
+| `browser_screenshot` | `full_page` | view | a screenshot of the page to `~/tmp/screenshots/` |
+| `browser_page_status` | – | view | address and title of the page and blocked connections |
+| `browser_back` | – | view | back in the history |
+| `browser_click` | `ref` | full control | clicks the element `e<N>` from the last `browser_snapshot` |
+| `browser_fill` | `ref`, `value`, `submit` | full control | clears the field and types the text; `submit: true` then presses Enter |
+| `browser_select` | `ref`, `option` | full control | chooses an item of a list by its value or text |
+| `browser_download` | `ref` | full control | downloads a file from a link to `~/tmp/downloads/`, at most 1 GB and 5 minutes; returns the path and size |
+| `browser_close` | – | – | ends the browser |
+
+**Mode:** in “view only” the full control tools return `browser/view_only`
+and the page gets no input. The user turns on full control in Settings at the
+profile. Even opening a page does not guarantee that nothing changes on a
+service.
+
+**Errors:** `browser/stale_ref` (the page changed since the last
+`browser_snapshot`; call it again), `browser/in_use_by_user` (the user is
+using the browser of the project in its window), `browser/out_of_memory` (Linux does not have enough memory for the browser; the user raises it to at least 1024 MB in Settings), `browser/busy` (another
+project uses the browser; try again in a while; while the browser session of this project runs, `take_screenshot` and `get_page_status` return `browser/busy` at once – take the screenshot in the session with `browser_screenshot`, or end it with `browser_close`), `browser/bad_url` (a scheme
+other than `http` and `https`), download errors with the size, and the common
+errors.
+
+**Limits:** addresses are limited only by the network rules of the project;
+a domain that is not allowed ends with a blocked connection. After 10 minutes
+without a call the browser ends. At most one browser runs in Linux at a time.
+
+<a id="browser-open"></a>
+
+## browser_open
+
+Opens an address in the browser of the project. See [browser tools](#browser-tools).
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `token` | text | yes | project token from `request_project` |
+| `url` | text | yes | an `http` or `https` address; `localhost:<port>` is a server of the project |
+
+**Returns:** address, title and text of the page with refs like `browser_snapshot`, and blocked connections.
+
+**Errors:** `browser/bad_url` for a scheme other than `http` and `https`; otherwise as the other browser tools.
+
+**Limits:** A domain that is not allowed ends with a blocked connection. Even opening a page does not guarantee that nothing changes on a service.
+
+<a id="browser-snapshot"></a>
+
+## browser_snapshot
+
+Describes the current page of the browser of the project. See [browser tools](#browser-tools).
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `token` | text | yes | project token from `request_project` |
+
+**Returns:** address, title and text of the page from the accessibility tree; links and controls have refs `e<N>`.
+
+**Errors:** `browser/in_use_by_user`, `browser/busy` and the common errors.
+
+**Limits:** Refs hold only until the page changes.
+
+<a id="browser-screenshot"></a>
+
+## browser_screenshot
+
+Saves a screenshot of the current page of the browser of the project to `~/tmp/screenshots/`. See [browser tools](#browser-tools).
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `token` | text | yes | project token from `request_project` |
+| `full_page` | yes/no | no | the whole length of the page, at most 16,000 px |
+
+**Returns:** the path of the screenshot, width and height; the agent looks at it with `read_file`.
+
+**Errors:** `browser/in_use_by_user`, `browser/busy` and the common errors.
+
+**Limits:** A longer page is cut at 16,000 px with `cut_at_px`.
+
+<a id="browser-page-status"></a>
+
+## browser_page_status
+
+Tells which page the browser of the project is on. See [browser tools](#browser-tools).
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `token` | text | yes | project token from `request_project` |
+
+**Returns:** address and title of the page and connections blocked since the last call.
+
+**Errors:** `browser/in_use_by_user`, `browser/busy` and the common errors.
+
+**Limits:** Does not load the page again.
+
+<a id="browser-back"></a>
+
+## browser_back
+
+Goes back one page in the history of the browser of the project. See [browser tools](#browser-tools).
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `token` | text | yes | project token from `request_project` |
+
+**Returns:** address and title of the previous page.
+
+**Errors:** `browser/in_use_by_user`, `browser/busy` and the common errors.
+
+**Limits:** Without a previous page returns `browser/no_history`.
+
+<a id="browser-click"></a>
+
+## browser_click
+
+Clicks the middle of an element from the last `browser_snapshot`. See [browser tools](#browser-tools).
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `token` | text | yes | project token from `request_project` |
+| `ref` | text | yes | the ref `e<N>` of an element from the last `browser_snapshot` |
+
+**Returns:** address and title of the page after the click.
+
+**Errors:** `browser/view_only` in view only mode, `browser/stale_ref`, `browser/in_use_by_user`, `browser/busy` and the common errors.
+
+**Limits:** Needs full control in the profile of the project; without a profile the agent always has it.
+
+<a id="browser-fill"></a>
+
+## browser_fill
+
+Fills in a field from the last `browser_snapshot`. See [browser tools](#browser-tools).
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `token` | text | yes | project token from `request_project` |
+| `ref` | text | yes | the ref `e<N>` of an element from the last `browser_snapshot` |
+| `value` | text | yes | the text typed into the field; the field is cleared first |
+| `submit` | yes/no | no | presses Enter afterwards |
+
+**Returns:** address and title of the page afterwards.
+
+**Errors:** `browser/view_only` in view only mode, `browser/stale_ref`, `browser/in_use_by_user`, `browser/busy` and the common errors.
+
+**Limits:** Needs full control in the profile of the project; without a profile the agent always has it.
+
+<a id="browser-select"></a>
+
+## browser_select
+
+Chooses an item of a list from the last `browser_snapshot`. See [browser tools](#browser-tools).
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `token` | text | yes | project token from `request_project` |
+| `ref` | text | yes | the ref `e<N>` of an element from the last `browser_snapshot` |
+| `option` | text | yes | the value or visible text of an item of the list |
+
+**Returns:** address and title of the page afterwards.
+
+**Errors:** `browser/view_only` in view only mode, `browser/stale_ref`, `browser/in_use_by_user`, `browser/busy` and the common errors; `browser/no_option` when the list has no such item.
+
+**Limits:** Needs full control in the profile of the project; without a profile the agent always has it.
+
+<a id="browser-download"></a>
+
+## browser_download
+
+Clicks a link and waits for the download of a file. See [browser tools](#browser-tools).
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `token` | text | yes | project token from `request_project` |
+| `ref` | text | yes | the ref `e<N>` of an element from the last `browser_snapshot` |
+
+**Returns:** the path of the file in `~/tmp/downloads/` and its size.
+
+**Errors:** `browser/view_only` in view only mode, `browser/stale_ref`, `browser/in_use_by_user`, `browser/busy` and the common errors; an error with the size when the file does not fit into `~/tmp`, is larger than 1 GB or does not download within 5 minutes.
+
+**Limits:** Needs full control in the profile of the project; without a profile the agent always has it.
+
+<a id="browser-close"></a>
+
+## browser_close
+
+Ends the browser of the project opened by the browser tools. See [browser tools](#browser-tools).
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `token` | text | yes | project token from `request_project` |
+
+**Returns:** `closed`: whether the browser ran.
+
+**Errors:** the common errors about the project.
+
+**Limits:** Data of a browser without a profile are gone; an attached profile is saved with the backup on.
 
 <a id="init-git"></a>
 
@@ -561,6 +787,35 @@ and the default `.gitignore`, saves the first state and sends it. Every further 
 of the project goes to the backup; rewriting history, deleting a branch and changing a tag are
 refused. The GitHub token is never in Linux.
 
+<a id="close-project"></a>
+
+## close_project
+
+Closes the project, for example when the user says “we are done for today”.
+Ends its commands including background ones, the browser, the published
+servers and the connection with Linux, and disconnects the project folder.
+Saves and pushes nothing.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `token` | text | yes | project token from `request_project` |
+
+**Returns:** `status: "closed"`, the ended commands (`ended_commands`),
+ports of ended published servers (`ended_published_servers`), whether the
+browser closed (`browser_ended`), what happened to the browser profile
+(`profile`) and the state of git (`git`: the number of unsaved files
+`unsaved_files` and of states not pushed to GitHub `unpushed_states`). With
+unsaved or unpushed changes, `git.note` says the app does not save or push them.
+
+**Errors:** common project errors; `project_closing` while the project is
+being closed.
+
+**Limits:** does not start Linux. Save work you want to keep before the call.
+Access stays: the next call with the same token uses the project again. When
+the project does not run, the state of git is the last one known to the window.
+
+The last known state of git has the time it was found out (`last_known_at`); when there is none, the answer has `git_status: "unknown"` and the state is found out at the next work in the project. Linux does not start for closing, the profile is only detached.
+
 <a id="get-environment"></a>
 
 ## get_environment
@@ -579,6 +834,8 @@ domains (`allowed_domains`: default, project exceptions, sets); secret names
 (`tools`); running background commands; published servers;
 backup status; `home_recreated` when the home was recreated empty.
 
+It also returns the project template (`template`) with the applied version and the same status as `check_template_update`; nothing for a project without a template.
+
 **Errors:** the common errors about the project.
 
 **Limits:** the backup status (`backup`) gives whether it's on, the repository,
@@ -588,13 +845,13 @@ the remote repository in git, the time of the last upload and whether the user t
 
 ## install_package
 
-Installs an Alpine Linux system package (for example `ffmpeg`)
-from the official repository. The package is shared by all projects.
+Installs a Debian package (for example `ffmpeg`) from the official Debian
+repository into the system part of Linux. The package is shared by all projects.
 
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
 | `token` | text | yes | project token from `request_project` |
-| `name` | text | yes | package name: lowercase letters, digits and `+ _ . -` |
+| `name` | text | yes | Debian package name: lowercase letters, digits and `+ _ . -`, starting with a letter or digit; no options, versions or addresses |
 
 **Returns:** `{"installed": "ffmpeg"}`; an already installed package is also
 a success.
@@ -602,8 +859,9 @@ a success.
 **Errors:** refuses a name with an option, address or other characters; `Linux refused
 …` when the package doesn't exist. Otherwise the common errors about the project and Linux.
 
-**Limits:** after a Linux update, additionally installed packages are reinstalled in the background
-when it starts; whatever fails is tried again at the next start.
+**Limits:** an installed package survives a restart of Linux. After an app update
+that brings a new Linux, the system part is replaced and packages from
+`install_package` disappear; the agent installs them again. Project homes stay.
 
 <a id="get-git-status"></a>
 
@@ -843,14 +1101,13 @@ Syncs a folder on the server with a project folder: uploads only changed files (
 | `local_dir` | text | no | project folder; empty is the whole project |
 | `version` | text | no | version `v<N>` instead of `local_dir`; the project folder doesn't change; needs Linux |
 | `remote_dir` | text | no | folder relative to the server folder |
-| `delete` | yes/no | no | delete files the app uploaded earlier that are no longer local |
 | `dry_run` | yes/no | no | only say what would happen |
 
-**Returns:** The project, server, folder on the server (`remote_dir`) and local folder (`local_dir`) and `result`: uploaded, number skipped, deleted, other people's files not deleted, errors and bytes.
+**Returns:** The project, server, folder on the server (`remote_dir`) and local folder (`local_dir`) and `result`: uploaded, number skipped, deleted (files and empty folders), errors and bytes.
 
 **Errors:** `unknown_server` when the project has no server with that name (another project's server can't be used); a server waiting for user confirmation; `unknown_host_key` with a fingerprint that only the user can confirm in the window; unreachable server, rejected login, invalid FTPS certificate; a path outside the server or project folder; insufficient server permissions. Otherwise the common errors about the project.
 
-**Limits:** never deletes files the app didn't upload to the server; deletes only with a server where the user allowed it; the next call finishes an interrupted sync; `local_dir` and `version` together are an error; with `version`, a file's content decides when sizes are equal; the app does the transfer outside Linux directly from the computer's network; the Linux allowed-address rules don't apply to it, only the configured server sets the scope. The agent never gets the password or key.
+**Limits:** only with a server with permission to read and upload (`read_write`); with `read` it ends with `permission_denied` before transferring anything; after uploading, it deletes in the target folder on the server all files and empty folders that are not in the source, no matter who created them; `dry_run` only lists them; the next call finishes an interrupted sync; `local_dir` and `version` together are an error; with `version`, a file's content decides when sizes are equal; the app does the transfer outside Linux directly from the computer's network; the Linux allowed-address rules don't apply to it, only the configured server sets the scope. The agent never gets the password or key.
 
 <a id="remote-delete"></a>
 
@@ -868,7 +1125,7 @@ Deletes a file on the remote server.
 
 **Errors:** `unknown_server` when the project has no server with that name (another project's server can't be used); a server waiting for user confirmation; `unknown_host_key` with a fingerprint that only the user can confirm in the window; unreachable server, rejected login, invalid FTPS certificate; a path outside the server or project folder; insufficient server permissions. Otherwise the common errors about the project.
 
-**Limits:** only with a server where the user allowed deleting; the app does the transfer outside Linux directly from the computer's network; the Linux allowed-address rules don't apply to it, only the configured server sets the scope. The agent never gets the password or key.
+**Limits:** only with a server with the `read_write` permission; the app does the transfer outside Linux directly from the computer's network; the Linux allowed-address rules don't apply to it, only the configured server sets the scope. The agent never gets the password or key.
 
 <a id="propose-remote-server"></a>
 
@@ -886,7 +1143,7 @@ Suggests a remote server for the project without a password. The user adds the p
 | `username` | text | yes | user on the server |
 | `auth` | text | no | `password` (default) or `key` (SFTP only) |
 | `remote_dir` | text | yes | absolute folder on the server that the agent can't get outside of |
-| `permission` | text | no | `read`, `read_write` (default), `read_write_delete` |
+| `permission` | text | no | `read` or `read_write` (default; uploading, overwriting and deleting) |
 
 **Returns:** `{"status": "pending"}` with advice to ask the user to confirm.
 
@@ -904,32 +1161,103 @@ Lists the project templates the user added in the window.
 |---|---|---|---|
 | – | | | |
 
-**Returns:** `templates` with `id`, name, description and version.
+**Returns:** `templates` with `template_id`, name, last version, source (`file` or `url`; never the link itself), size in bytes and time added.
 
 **Errors:** none in particular.
 
-**Limits:** only the user adds a template in the window; the agent can't add it or
-agree to its license.
+**Limits:** only the user adds a template in the window; the agent can't add it.
 
-<a id="get-template-prompt"></a>
+<a id="check-template-update"></a>
 
-## get_template_prompt
+## check_template_update
 
-Returns the template's starting prompt and instructions for the agent: by the token of a project from
-a template, or by the template `id`.
+Checks whether the project template has a newer version. For a template from a link the app downloads the list of versions, for a template from a file it compares the accepted versions.
 
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
-| `token` | text | no | token of a project from a template |
-| `template` | text | no | `id` of an added template |
+| `token` | text | yes | project token from `request_project` |
 
-**Returns:** `template`, `prompt` and a note that the prompt adds no
-permissions.
+**Returns:** the status (`status`):
 
-**Errors:** the project wasn't created from a template; the template is no longer added; both
-`token` and `template` are missing, or both are given.
+| Status | Meaning and next step |
+|---|---|
+| `up_to_date` | the project has the newest version |
+| `awaiting_user` | a new version waits for the user to confirm it in the window; the agent doesn't get the content of the changes yet, wait for the user |
+| `migration_pending` | the user confirmed, a version is due to be applied; continue with `get_template_update` |
+| `invalid_link` | the link of the template is no longer valid; the project doesn't change, the user pastes a new link |
+| `unavailable` | the template source isn't answering right now; try later |
+| `no_template` | the project wasn't created from a template |
+| `template_removed` | the user removed the template from the list; there will be no further versions |
 
-**Limits:** the prompt only advises.
+**Errors:** the common errors about the project.
+
+**Limits:** the check also runs by itself every time the project is allowed. The agent never gets the link of the template.
+
+<a id="get-template-update"></a>
+
+## get_template_update
+
+Returns the version of the template due to be applied. Works only after the user's confirmation (status `migration_pending`).
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `token` | text | yes | project token from `request_project` |
+
+**Returns:** the template, the applied version, the version due, its instructions (`boxmybot-migration.md`) and the files changed between the previous and this version, each with one kind:
+
+| Kind | What to do with it |
+|---|---|
+| `added` | new in the template; create it |
+| `removed` | dropped from the template; remove it unless the instructions or the user want otherwise |
+| `unchanged_by_user` | the user hasn't changed it since the previous version; replace it with the new content |
+| `changed_by_user` | the user changed it or it's missing; merge so that the user's changes aren't lost, and ask the user if unsure |
+| `protected` | a protected file (for example `.vscode`); the app writes it itself after `complete_template_version`, only if the user confirmed it |
+
+**Errors:** the common errors about the project; nothing to apply until the user confirms.
+
+**Limits:** versions are applied one by one, always the lowest pending one.
+
+<a id="read-template-file"></a>
+
+## read_template_file
+
+Reads a file of a stored version of the template, for example to merge it with the user's file.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `token` | text | yes | project token from `request_project` |
+| `version` | text | yes | version of the template, also the previous (applied) one |
+| `path` | text | yes | path of the file in the template |
+
+**Returns:** the content of the file with the same rules as `read_file`.
+
+**Errors:** the common errors about the project; unknown version or path.
+
+**Limits:** only stored versions of the project's template; template description files and files outside the template are not returned.
+
+<a id="complete-template-version"></a>
+
+## complete_template_version
+
+Reports that the version due is applied.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `token` | text | yes | project token from `request_project` |
+| `version` | text | yes | the version due |
+
+**Returns:** the new applied version and what remains. The app writes the confirmed protected files of this version; a file the user changed stays unchanged and the user sees the difference in the project detail.
+
+**Errors:** the common errors about the project; only the version due can be reported; the error says which one it is.
+
+**Limits:** after the last version the project template is up to date. An application in progress survives a restart of the app and the removal of the permission.
+
+<a id="get-template-prompt"></a>
+
+## get_template_prompt (removed)
+
+This tool no longer exists. A template is just a zip with the project files; instructions
+for the agent are usually in the `AGENTS.md` file of a project from a template.
 
 <a id="typical-tasks"></a>
 
@@ -942,7 +1270,7 @@ name and parameters, with the response below.
 
 ### Finding out the environment
 
-There's no separate tool for this yet; the agent asks with a command.
+There's no dedicated tool for this yet; the agent asks with a command.
 
 ```text
 list_projects {}
@@ -961,9 +1289,9 @@ run_command {"token": "bmb_…", "command": "python3 --version; uv --version; gi
 
 {"duration_seconds": 1.3, "exit_code": 0}
 stdout:
-Python 3.14.11
-uv 0.13.10 (x86_64-alpine-linux-musl)
-git version 2.56.1
+Python 3.13.5
+uv 0.14.0
+git version 2.47.3
 ```
 
 On the first command the response arrives only after Linux starts, usually in 10 to 25 seconds.
@@ -1070,7 +1398,8 @@ Stopped.
 ```
 
 The agent finds out what the page looks like with the `take_screenshot` tool, and errors on it
-with the `get_page_status` tool.
+with the `get_page_status` tool. The first time, the app offers to install the
+Browser add-on for this.
 
 <a id="task-save-version"></a>
 

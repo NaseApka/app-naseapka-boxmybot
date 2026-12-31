@@ -1,0 +1,94 @@
+#!/bin/sh
+# system-apt install|install-addon|purge <package>...: installs or removes Debian packages
+# of the system part in the namespace `system` (spec features/sandbox/linux.md
+# §Systémové balíčky, features/app/addons.md). Names are checked by the core.
+# install prints "ADDED <package> <version> <installed size in KiB>" for each
+# package the installation added; install-addon also for packages of the add-on and their
+# dependencies that were in the system part already but are not in the image
+# (after an interrupted purge, U-164). A failure ends with
+# "BOXMYBOT-APT <reason>": no_internet, repository_error, disk_full.
+# system-apt repair finishes or undoes an interrupted installation.
+export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+command=$1; shift
+log=$(mktemp)
+trap 'rm -f "$log" "$log.before" "$log.after" "$log.guarded" "$log.new" "$log.closure"' EXIT
+apt() { ip netns exec system apt-get -q -y -o Dpkg::Use-Pty=0 "$@" >> "$log" 2>&1; }
+fail() {
+    if grep -q "No space left on device" "$log"; then reason=disk_full
+    elif grep -qE "Temporary failure resolving|Could not connect|Failed to fetch|Connection failed|Could not resolve" "$log"; then reason=no_internet
+    else reason=repository_error; fi
+    grep -E "^(dpkg: |E: )" "$log" | tail -20 >&2
+    tail -20 "$log" >&2
+    echo "BOXMYBOT-APT $reason" >&2
+    exit 1
+}
+installed() { dpkg-query -W -f '${db:Status-Abbrev} ${Package} ${Version} ${Installed-Size}\n' | awk '$1 == "ii" {print $2, $3, $4}' | sort; }
+# Installed packages apt refuses to remove (Essential or Protected); they are
+# neither reported as added nor purged.
+guarded() { dpkg-query -W -f '${db:Status-Abbrev} ${Package} ${Essential}${Protected}\n' | awk '$1 == "ii" && $3 ~ /yes/ {print $2}'; }
+# Folders the image leaves out to be small; apt and dpkg write there.
+mkdir -p /var/log/apt /var/cache/apt/archives/partial /var/lib/dpkg/updates
+dpkg --configure -a >> "$log" 2>&1 || fail
+case $command in
+    repair)
+        apt install -f || fail
+        # Damage left after the clean-up (features/app/repair.md).
+        dpkg --audit >> "$log" 2>&1 || fail
+        [ -z "$(dpkg --audit 2>&1)" ] || fail
+        ;;
+    install|install-addon)
+        /usr/lib/boxmybot/system-net
+        installed > "$log.before"
+        apt update || fail
+        # Update reports unreachable mirrors only as warnings.
+        grep -qE "^(W|E): Failed to fetch" "$log" && fail
+        # No fsync after each file, one sync before the add-on is reported
+        # installed; an interrupted run is undone by repair (addons.md).
+        apt install --no-install-recommends -o Dpkg::Options::=--force-unsafe-io -- "$@" || fail
+        sync
+        installed > "$log.after"
+        guarded > "$log.guarded"
+        comm -13 "$log.before" "$log.after" > "$log.new"
+        # Already there before, but not from the image: the add-on's too.
+        if [ "$command" = install-addon ]; then
+            apt-cache depends --recurse --installed --no-recommends --no-suggests \
+                --no-conflicts --no-breaks --no-replaces --no-enhances -- "$@" 2>/dev/null |
+                grep -v '^[ <]' | sort -u > "$log.closure"
+            awk 'NR == FNR {c[$1]; next} $1 in c' "$log.closure" "$log.after" |
+                awk 'NR == FNR {i[$1]; next} !($1 in i)' /usr/lib/boxmybot/image-packages - >> "$log.new"
+        fi
+        sort -u "$log.new" | awk 'NR == FNR {g[$1]; next} !($1 in g)' "$log.guarded" - | sed 's/^/ADDED /'
+        # The downloaded packages would take the space twice.
+        apt clean
+        ;;
+    purge)
+        # Only installed packages apt may remove; the rest is skipped.
+        guarded > "$log.guarded"
+        keep=""
+        for p in "$@"; do
+            dpkg-query -W -f '${db:Status-Abbrev}' "$p" 2>/dev/null | grep -q '^ii' || continue
+            grep -qxF "$p" "$log.guarded" && continue
+            keep="$keep $p"
+        done
+        # A package that stays (e.g. one the agent asked for) keeps what it
+        # depends on: purging that would take it too (addons.md AK 14).
+        if [ -n "$keep" ]; then
+            printf '%s\n' $keep | sort -u > "$log.new"
+            installed | cut -d' ' -f1 | grep -vxF -f "$log.new" > "$log.closure" || true
+            # shellcheck disable=SC2046
+            apt-cache depends --recurse --installed --no-recommends --no-suggests \
+                --no-conflicts --no-breaks --no-replaces --no-enhances -- $(cat "$log.closure") 2>/dev/null |
+                grep -v '^[ <]' | sort -u > "$log.before"
+            keep=$(grep -vxF -f "$log.before" "$log.new" | tr '\n' ' ')
+        fi
+        # shellcheck disable=SC2086
+        [ -z "$keep" ] || apt purge -- $keep || fail
+        # What only the add-on needed goes, also what another package only
+        # recommends or suggests (features/app/addons.md §Doplňky v Nastavení).
+        apt -o APT::AutoRemove::RecommendsImportant=false \
+            -o APT::AutoRemove::SuggestsImportant=false autoremove --purge || fail
+        apt clean
+        ;;
+    *) echo "usage: system-apt install|install-addon|purge|repair <package>..." >&2; exit 2 ;;
+esac

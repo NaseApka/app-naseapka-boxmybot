@@ -19,17 +19,20 @@
 - Le bouton **Arrêter le travail** de la fenêtre ou du menu de l'icône arrête
   immédiatement tout ce que font les agents et éteint Linux. Les agents ne
   lancent alors plus rien jusqu'à ce que vous cliquiez sur **Reprendre**.
-- Elle lance les commandes de l'agent dans un Linux séparé. Il contient
+- Elle lance les commandes de l'agent dans un Linux séparé (Debian). Il contient
   Python, uv (gestion des environnements Python), git, curl, ripgrep, jq,
   xmlstarlet, ImageMagick (conversion, réduction et rotation d'images, y
   compris HEIC, JPEG, PNG et WebP), exiftool et les outils Linux courants.
+  L'agent peut ajouter d'autres programmes de Debian.
 - Sur demande, elle lance une commande en arrière-plan, par exemple un serveur
   web, et permet de lire sa sortie et de l'arrêter.
 - Elle crée git dans le projet pour pouvoir enregistrer des versions. Le
   détail du projet affiche aussi les modifications et les versions.
-- Elle ouvre la page du serveur du projet dans un navigateur intégré sans
-  fenêtre, fait une capture pour ordinateur ou mobile et relève les erreurs de
-  la page.
+- Elle ouvre la page du serveur du projet dans un navigateur sans fenêtre,
+  fait une capture pour ordinateur ou mobile et relève les erreurs de la page.
+  Le navigateur (Chromium) ne fait pas partie de l'installation : c'est le
+  module **Navigateur**, que l'appli installe quand l'agent en a besoin pour la
+  première fois et que vous l'autorisez.
 - Elle sauvegarde les projets dans des dépôts privés sur votre GitHub, les
   télécharge sur un autre ordinateur et sauvegarde aussi les réglages de
   l'appli.
@@ -58,17 +61,13 @@
   l'environnement (supprime le dossier personnel dans Linux) ou supprime le
   projet : le dossier va à la corbeille, les données du projet dans l'appli
   sont supprimées.
-- Modèles de projets : vous ajoutez un fichier zip (avec licence, seulement
-  après acceptation) et créez un projet à partir de lui dans la fenêtre ou à
-  la demande de l'agent. Le projet reçoit les fichiers, git et un prompt de
-  départ pour l'agent ; les réglages du modèle ne s'appliquent qu'après votre
-  confirmation.
+- Modèles de projets : vous ajoutez un fichier zip et créez un projet à partir de lui dans la fenêtre ou à la demande de l'agent. Le projet reçoit le contenu du zip et git ; un modèle du même nom remplace le précédent.
 - L'agent enregistre le travail en cours sous forme de modifications, les
   accepte, revient à un état antérieur et, sur votre demande, publie des
   versions, le tout uniquement sur cet ordinateur.
-- Au premier lancement, elle demande si vous voulez l'utiliser dans ce compte
-  d'ordinateur ou dans un compte distinct (séparation plus sûre des données et
-  de l'agent) ; aucun agent ne se connecte avant ce choix.
+- Au premier lancement, elle affiche un message de bienvenue et une note sur
+  la licence ; aucun agent ne se connecte avant que vous cliquiez sur
+  **Continuer**.
 - Le bouton « Vérifier que tout fonctionne » (ou `--test` en ligne de
   commande) teste Linux, les fichiers, les commandes, le serveur web,
   Internet, les adresses autorisées et non autorisées, le navigateur habituel
@@ -88,9 +87,11 @@
 - **Les commandes tournent à part.** Linux n'a pas de carte réseau et ne voit
   que les fichiers de l'ordinateur que l'appli lui transmet : les dossiers des
   projets autorisés sur lesquels l'agent travaille à ce moment.
-  Si la séparation ne peut pas être garantie, Linux ne démarre pas.
+  Si la séparation ne peut pas être garantie, Linux ne démarre pas. Le module
+  Navigateur tourne lui aussi uniquement dans Linux, dans le réseau du projet
+  et sous son propre utilisateur, jamais directement sur l'ordinateur.
 - **Les commandes n'accèdent qu'aux adresses autorisées.** Sans demande,
-  uniquement aux paquets Python et Alpine Linux. Toute autre adresse, c'est
+  uniquement aux paquets Python et Debian. Toute autre adresse, c'est
   vous qui l'autorisez, pour un projet : domaine, protocole (par exemple
   `https` ou `ssh`) et port. L'agent peut la demander ; seul un humain peut
   l'autoriser dans la fenêtre de l'appli. Les commandes n'accèdent ni au

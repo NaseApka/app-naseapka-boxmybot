@@ -12,8 +12,13 @@ use crate::update::UpdateStatus;
 /// Things the core reacts to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
+    /// A repair of the diagnostics ended (`repair/R3`).
+    Repaired,
     /// Icon, menu, notification or the first start without `--background`.
     OpenRequested,
+    /// The window process started before the slow start of the core
+    /// (`ui/R17`); it connects once the core listens.
+    WindowSpawned,
     /// "Ukončit" in the icon menu.
     /// Without a question, e.g. the icon cannot be shown.
     QuitRequested,
@@ -24,11 +29,19 @@ pub enum Event {
     /// The window process ended (also before it managed to connect).
     WindowExited,
     UpdateChanged(UpdateStatus),
+    /// The app's quit check for a `ShutdownConfirm` from this connection:
+    /// a description of its running work, or `None`.
+    QuitChecked(ConnId, Option<String>),
     /// The open requests of agents for a domain changed.
     DomainRequests(Vec<View>),
     ProjectRequests(Vec<crate::project_requests::View>),
+    /// Requests for add-ons and their state changed.
+    Addons(crate::addons::Info),
     /// Projects whose agent asks to turn on the backup (`github/R10`).
     BackupRequests(Vec<std::path::PathBuf>),
+    /// New versions of templates waiting for the user (`templates/R11`).
+    #[cfg(feature = "mcp")]
+    TemplateRequests(Vec<crate::template_updates::UpdateRequest>),
     /// Progress of Stáhnout projekty (`github/R6`).
     #[cfg(feature = "mcp")]
     Downloads(Vec<crate::downloads::Progress>),
@@ -54,6 +67,15 @@ pub enum Event {
     RemoteTested(crate::remote_service::TestResult),
     /// A change of a secret failed (U-82).
     SecretFailed(crate::project_secrets::SecretFailed),
+    /// A project was closed, or could not be (`projects/R19`).
+    #[cfg(feature = "mcp")]
+    ProjectClosed(Result<crate::closing::Closed, (std::path::PathBuf, String)>),
+    /// The result of a choice about profiles.
+    #[cfg(feature = "mcp")]
+    ProfileDone(Result<Option<String>, String>),
+    /// The core read a pasted link for the preview (`templates/R10`).
+    #[cfg(feature = "mcp")]
+    TemplatePreview(Result<crate::template_updates::LinkPreview, String>),
     /// Parts of the app that failed (`logging/R5`).
     #[cfg(feature = "mcp")]
     Problems(Vec<Problem>),
@@ -75,6 +97,10 @@ pub enum Notice {
     LinuxBlocked(String),
     /// An agent asks to back up a project with its own git.
     BackupRequest(String),
+    /// A new version of a template for a project: project, template.
+    TemplateRequest(String, String),
+    /// An agent needs an add-on: client, project, add-on.
+    AddonRequest(String, String, String),
     #[cfg(feature = "mcp")]
     Problem(Problem),
 }
@@ -109,6 +135,20 @@ impl Notice {
                 "notice-backup-request",
                 &[("project", project.as_str().into())],
             ),
+            Notice::TemplateRequest(project, template) => tr_args(
+                "notice-template-request",
+                &[
+                    ("project", project.as_str().into()),
+                    ("template", template.as_str().into()),
+                ],
+            ),
+            Notice::AddonRequest(client, project, addon) => tr_args(
+                "notice-addon-request",
+                &[(
+                    "request",
+                    crate::addons::request_title(client, project, addon).into(),
+                )],
+            ),
         }
     }
 }
@@ -121,11 +161,17 @@ pub enum Effect {
     Notify(Notice),
     ReloadSettings,
     InstallUpdate,
+    RepairApp,
     /// Save and pass on the user's decision about a domain.
     DecideDomain(Decision),
     ChangeNetwork(std::path::PathBuf, crate::store::NetworkChange),
     Unpublish(std::path::PathBuf, u16),
     DecideProject(crate::project_requests::Decision),
+    DecideAddon(crate::addons::Decision),
+    InstallAddon(String),
+    RepairSystem,
+    RepairAddon(String),
+    UninstallAddon(String),
     /// Project id and the agent's name in the window.
     RevokeGrants(String, String),
     ChangeSecret(std::path::PathBuf, crate::project_secrets::SecretChange),
@@ -142,19 +188,29 @@ pub enum Effect {
     GitView(std::path::PathBuf, Option<crate::git_changes::Op>),
     AddWithheld(std::path::PathBuf, String, String),
     StopLinux,
-    SaveAccountChoice(crate::store::AccountChoice),
+    AcceptLicense,
     SaveSlowLinuxNoted,
     #[cfg(feature = "mcp")]
     ChangeRemote(std::path::PathBuf, crate::remote_service::RemoteChange),
     #[cfg(feature = "mcp")]
     Template(crate::templates_ui::TemplateAction),
     #[cfg(feature = "mcp")]
-    ProjectOp(std::path::PathBuf, bool),
+    ProjectOp(std::path::PathBuf, bool, bool),
+    #[cfg(feature = "mcp")]
+    Profile(crate::browser_profiles::ProfileAction),
+    #[cfg(feature = "mcp")]
+    MeasureHome(std::path::PathBuf),
+    #[cfg(feature = "mcp")]
+    CloseProject(std::path::PathBuf),
     StopWork,
     ResumeWork,
     /// End commands and servers of a project whose folder disappeared.
     EndProject(std::path::PathBuf),
     ResolveMissing(crate::missing::Resolve),
+    /// Ask the app's quit check, then report `Event::QuitChecked`.
+    CheckQuit(ConnId),
+    /// The core quits for an update: tell the connectors (SPEC.md §Místní MCP server).
+    MarkUpdating,
     /// Wait for the window process to end (kill it when it hangs) and exit.
     ShutDown,
 }
@@ -175,9 +231,15 @@ pub struct Core {
     quitting: bool,
     update: UpdateStatus,
     announced: Option<String>,
+    /// A `--quit --confirm` waiting for the user: its connection and the
+    /// question.
+    confirming: Option<(ConnId, String)>,
     requests: Vec<View>,
     project_requests: Vec<crate::project_requests::View>,
+    addons: crate::addons::Info,
     backup_requests: Vec<std::path::PathBuf>,
+    #[cfg(feature = "mcp")]
+    template_requests: Vec<crate::template_updates::UpdateRequest>,
     #[cfg(feature = "mcp")]
     downloads: Vec<crate::downloads::Progress>,
     /// The user stopped all work (`ui/R14`).
@@ -212,9 +274,14 @@ impl Core {
             Event::Message(conn, message) => self.message(conn, message),
             Event::Closed(conn) => {
                 self.diagnostics_watchers.retain(|c| *c != conn);
+                if self.confirming.as_ref().is_some_and(|(c, _)| *c == conn) {
+                    self.confirming = None;
+                }
                 if self.window == Window::Open(conn) {
                     self.window = Window::Closed;
-                    return self.stop_diagnostics();
+                    let mut effects = self.stop_diagnostics();
+                    effects.extend(self.cancel_quit());
+                    return effects;
                 }
                 vec![]
             }
@@ -223,15 +290,22 @@ impl Core {
                 if self.window == Window::Starting {
                     self.window = Window::Closed;
                 }
-                if failed {
-                    vec![Effect::Notify(Notice::WindowFailed)]
+                // Without a window nobody can confirm: the app keeps running.
+                let mut effects = if self.window == Window::Closed {
+                    self.cancel_quit()
                 } else {
                     vec![]
+                };
+                if failed {
+                    effects.push(Effect::Notify(Notice::WindowFailed));
                 }
+                effects
             }
             Event::UpdateChanged(status) => self.update_changed(status),
+            Event::QuitChecked(conn, running) => self.quit_checked(conn, running),
             Event::DomainRequests(requests) => self.requests_changed(requests),
             Event::ProjectRequests(requests) => self.project_requests_changed(requests),
+            Event::Addons(info) => self.addons_changed(info),
             #[cfg(feature = "mcp")]
             Event::Downloads(list) => {
                 self.downloads = list;
@@ -244,6 +318,32 @@ impl Core {
                     }
                     _ => vec![],
                 }
+            }
+            #[cfg(feature = "mcp")]
+            Event::TemplateRequests(requests) => {
+                let mut effects: Vec<Effect> = requests
+                    .iter()
+                    .filter(|r| {
+                        !self
+                            .template_requests
+                            .iter()
+                            .any(|o| o.folder == r.folder && o.newest == r.newest)
+                    })
+                    .map(|r| {
+                        Effect::Notify(Notice::TemplateRequest(
+                            r.project.clone(),
+                            r.template.clone(),
+                        ))
+                    })
+                    .collect();
+                self.template_requests = requests;
+                if let Window::Open(conn) = self.window {
+                    effects.push(Effect::Send(
+                        conn,
+                        Message::TemplateRequests(self.template_requests.clone()),
+                    ));
+                }
+                effects
             }
             Event::BackupRequests(requests) => {
                 let mut effects: Vec<Effect> = requests
@@ -291,6 +391,21 @@ impl Core {
                 _ => vec![],
             },
             #[cfg(feature = "mcp")]
+            Event::ProjectClosed(closed) => match self.window {
+                Window::Open(conn) => vec![Effect::Send(conn, Message::ProjectClosed(closed))],
+                _ => vec![],
+            },
+            #[cfg(feature = "mcp")]
+            Event::TemplatePreview(got) => match self.window {
+                Window::Open(conn) => vec![Effect::Send(conn, Message::TemplatePreview(got))],
+                _ => vec![],
+            },
+            #[cfg(feature = "mcp")]
+            Event::ProfileDone(done) => match self.window {
+                Window::Open(conn) => vec![Effect::Send(conn, Message::ProfileDone(done))],
+                _ => vec![],
+            },
+            #[cfg(feature = "mcp")]
             Event::RemoteTested(result) => match self.window {
                 Window::Open(conn) => vec![Effect::Send(conn, Message::RemoteTested(result))],
                 _ => vec![],
@@ -305,13 +420,33 @@ impl Core {
                     _ => vec![],
                 }
             }
-            Event::StopLinuxRequested if self.commands_run() => self.confirm(Confirm::StopLinux),
+            Event::StopLinuxRequested if self.stop_needs_confirm() => {
+                self.confirm(Confirm::StopLinux)
+            }
             Event::StopLinuxRequested => vec![Effect::StopLinux],
             Event::QuitFromMenu if self.commands_run() => self.confirm(Confirm::Quit),
             Event::QuitFromMenu => self.quit(),
             Event::Onboarding(waiting) => {
                 self.onboarding = waiting;
                 vec![]
+            }
+            Event::WindowSpawned => {
+                if self.window == Window::Closed {
+                    self.window = Window::Starting;
+                }
+                vec![]
+            }
+            // A repair ended: the diagnostics runs again (`repair/R3`).
+            Event::Repaired if self.stopped || self.onboarding => vec![],
+            Event::Repaired if self.diagnostics_stopping => {
+                self.diagnostics_again = true;
+                vec![]
+            }
+            Event::Repaired if self.diagnostics_active => vec![],
+            Event::Repaired => {
+                self.diagnostics_active = true;
+                self.diagnostics = crate::diagnostics::Report::default();
+                vec![Effect::RunDiagnostics(true)]
             }
             Event::Diagnostics(report) if self.diagnostics_stopping => {
                 if report.finished.is_none() {
@@ -399,6 +534,25 @@ impl Core {
         effects
     }
 
+    fn addons_changed(&mut self, info: crate::addons::Info) -> Vec<Effect> {
+        let mut effects = vec![];
+        for new in info.requests.iter().filter(|r| {
+            r.state == crate::addons::RequestState::Pending
+                && !self.addons.requests.iter().any(|o| o.id == r.id)
+        }) {
+            effects.push(Effect::Notify(Notice::AddonRequest(
+                new.client.clone(),
+                new.project.clone(),
+                new.addon.clone(),
+            )));
+        }
+        self.addons = info;
+        if let Window::Open(conn) = self.window {
+            effects.push(Effect::Send(conn, Message::Addons(self.addons.clone())));
+        }
+        effects
+    }
+
     fn project_requests_changed(
         &mut self,
         requests: Vec<crate::project_requests::View>,
@@ -454,7 +608,18 @@ impl Core {
         !self.requests.is_empty()
             || !self.project_requests.is_empty()
             || !self.backup_requests.is_empty()
+            || self.template_requests_open()
             || self.onboarding
+    }
+
+    #[cfg(feature = "mcp")]
+    fn template_requests_open(&self) -> bool {
+        !self.template_requests.is_empty()
+    }
+
+    #[cfg(not(feature = "mcp"))]
+    fn template_requests_open(&self) -> bool {
+        false
     }
 
     pub fn window_closed(&self) -> bool {
@@ -516,6 +681,11 @@ impl Core {
         false
     }
 
+    /// Vypnout Linux asks also during an installation of an add-on.
+    fn stop_needs_confirm(&self) -> bool {
+        self.commands_run() || crate::addons::installing(&self.addons.views).is_some()
+    }
+
     /// Asks in the window, opened for it when needed.
     fn confirm(&mut self, confirm: Confirm) -> Vec<Effect> {
         let mut effects = self.open();
@@ -548,6 +718,9 @@ impl Core {
         }
         self.quitting = true;
         let mut effects = vec![];
+        if let Some((conn, _)) = self.confirming.take() {
+            effects.push(Effect::Send(conn, Message::Quit));
+        }
         if let Window::Open(conn) = self.window {
             effects.push(Effect::Send(conn, Message::Quit));
         }
@@ -567,6 +740,19 @@ impl Core {
                 effects
             }
             Message::Shutdown => self.quit(),
+            Message::ShutdownConfirm if self.quitting => vec![],
+            Message::ShutdownConfirm => {
+                let mut effects = self.cancel_quit();
+                effects.push(Effect::CheckQuit(conn));
+                effects
+            }
+            Message::QuitAnswer { confirmed } if from_window && self.confirming.is_some() => {
+                if confirmed {
+                    self.quit()
+                } else {
+                    self.cancel_quit()
+                }
+            }
             Message::WindowReady if self.quitting => vec![Effect::Send(conn, Message::Quit)],
             Message::WindowReady => {
                 if matches!(self.window, Window::Open(_)) {
@@ -582,6 +768,12 @@ impl Core {
                         Message::ProjectRequests(self.project_requests.clone()),
                     ),
                     Effect::Send(conn, Message::BackupRequests(self.backup_requests.clone())),
+                    #[cfg(feature = "mcp")]
+                    Effect::Send(
+                        conn,
+                        Message::TemplateRequests(self.template_requests.clone()),
+                    ),
+                    Effect::Send(conn, Message::Addons(self.addons.clone())),
                     Effect::Send(conn, Message::WorkStopped(self.stopped)),
                     Effect::Send(conn, Message::Published(self.published.clone())),
                     Effect::Send(conn, Message::LinuxBlocked(self.blocked.clone())),
@@ -597,10 +789,17 @@ impl Core {
                 if let Some(confirm) = self.confirm.take() {
                     effects.push(Effect::Send(conn, Message::Confirm(confirm)));
                 }
+                if let Some((_, text)) = &self.confirming {
+                    effects.push(Effect::Send(
+                        conn,
+                        Message::ConfirmQuit { text: text.clone() },
+                    ));
+                }
                 effects
             }
             Message::SettingsChanged if from_window => vec![Effect::ReloadSettings],
             Message::InstallUpdate if from_window => vec![Effect::InstallUpdate],
+            Message::RepairApp if from_window => vec![Effect::RepairApp],
             Message::CloseHint if from_window => vec![Effect::Notify(Notice::StillRunning)],
             // Only the window decides, never a connector or another program.
             Message::DecideDomain(decision) if from_window => vec![Effect::DecideDomain(decision)],
@@ -613,6 +812,14 @@ impl Core {
             Message::DecideProject(decision) if from_window => {
                 vec![Effect::DecideProject(decision)]
             }
+            Message::DecideAddon(decision) if from_window => vec![Effect::DecideAddon(decision)],
+            Message::InstallAddon(id) if from_window => vec![Effect::InstallAddon(id)],
+            // Inactive while work is stopped, like the diagnostics (`ui/R14`).
+            Message::RepairSystem if from_window && !self.stopped => vec![Effect::RepairSystem],
+            Message::RepairAddon(id) if from_window && !self.stopped => {
+                vec![Effect::RepairAddon(id)]
+            }
+            Message::UninstallAddon(id) if from_window => vec![Effect::UninstallAddon(id)],
             Message::StopWork if from_window => self.set_stopped(true),
             Message::ResumeWork if from_window => self.set_stopped(false),
             Message::RevokeGrants { project_id, agent } if from_window => {
@@ -635,15 +842,25 @@ impl Core {
             }
             Message::StopLinux if from_window => vec![Effect::StopLinux],
             Message::SlowLinuxNoted if from_window => vec![Effect::SaveSlowLinuxNoted],
-            Message::AccountChoice(choice) if from_window => {
-                vec![Effect::SaveAccountChoice(choice)]
+            Message::AcceptLicense if from_window => {
+                vec![Effect::AcceptLicense]
             }
             #[cfg(feature = "mcp")]
             Message::Template(action) if from_window => vec![Effect::Template(action)],
             #[cfg(feature = "mcp")]
-            Message::ProjectOp { folder, delete } if from_window => {
-                vec![Effect::ProjectOp(folder, delete)]
+            Message::ProjectOp {
+                folder,
+                delete,
+                delete_profile,
+            } if from_window => {
+                vec![Effect::ProjectOp(folder, delete, delete_profile)]
             }
+            #[cfg(feature = "mcp")]
+            Message::Profile(action) if from_window => vec![Effect::Profile(action)],
+            #[cfg(feature = "mcp")]
+            Message::MeasureHome { folder } if from_window => vec![Effect::MeasureHome(folder)],
+            #[cfg(feature = "mcp")]
+            Message::CloseProject { folder } if from_window => vec![Effect::CloseProject(folder)],
             #[cfg(feature = "mcp")]
             Message::ChangeRemote { folder, change } if from_window => {
                 vec![Effect::ChangeRemote(folder, change)]
@@ -659,7 +876,16 @@ impl Core {
                 if !from_window && !self.diagnostics_watchers.contains(&conn) {
                     self.diagnostics_watchers.push(conn);
                 }
-                if self.stopped {
+                if self.onboarding {
+                    // Before Pokračovat on the welcome screen nothing starts
+                    // Linux or makes a folder (`ui/R11`, U-160).
+                    self.diagnostics_watchers.retain(|c| *c != conn);
+                    let report = crate::diagnostics::Report {
+                        finished: Some(false),
+                        ..Default::default()
+                    };
+                    vec![Effect::Send(conn, Message::Diagnostics(report))]
+                } else if self.stopped {
                     // Linux does not start until Pokračovat (diagnostics.md
                     // §Zastavená práce); `--test` is told so.
                     let report = crate::diagnostics::Report {
@@ -693,6 +919,35 @@ impl Core {
         }
     }
 
+    /// The user is not asked any more: the `--quit` gets its answer.
+    fn cancel_quit(&mut self) -> Vec<Effect> {
+        match self.confirming.take() {
+            Some((conn, _)) => vec![Effect::Send(conn, Message::QuitCancelled)],
+            None => vec![],
+        }
+    }
+
+    fn quit_checked(&mut self, conn: ConnId, running: Option<String>) -> Vec<Effect> {
+        let Some(text) = running else {
+            return self.quit();
+        };
+        if self.quitting {
+            return vec![];
+        }
+        self.confirming = Some((conn, text.clone()));
+        let mut effects = vec![Effect::Send(conn, Message::QuitAsked)];
+        match self.window {
+            Window::Open(window) => {
+                effects.push(Effect::Send(window, Message::ConfirmQuit { text }));
+                effects.push(Effect::Send(window, Message::Focus));
+            }
+            // The question goes to the window once it connects.
+            Window::Starting => {}
+            Window::Closed => effects.extend(self.open()),
+        }
+        effects
+    }
+
     fn update_changed(&mut self, status: UpdateStatus) -> Vec<Effect> {
         self.update = status.clone();
         let mut effects = vec![];
@@ -706,7 +961,8 @@ impl Core {
         if let Window::Open(conn) = self.window {
             effects.push(Effect::Send(conn, Message::Update(status.clone())));
         }
-        if status.installer_started {
+        if status.installer_started && !self.quitting {
+            effects.push(Effect::MarkUpdating);
             effects.extend(self.quit());
         }
         effects
@@ -763,10 +1019,13 @@ pub mod system {
         send: SendSignal,
         #[cfg(feature = "mcp")]
         mcp: Arc<std::sync::OnceLock<Arc<crate::mcp::Host>>>,
+        quit_check: Arc<std::sync::Mutex<Option<QuitCheck>>>,
         #[cfg(feature = "mcp")]
         domains: Arc<std::sync::OnceLock<Domains>>,
         #[cfg(feature = "mcp")]
         access: Arc<std::sync::OnceLock<crate::access::Access>>,
+        #[cfg(feature = "mcp")]
+        addons: Arc<std::sync::OnceLock<crate::addon_service::AddonService>>,
         /// Compares the folders now.
         #[cfg(feature = "mcp")]
         compare_missing: Arc<std::sync::OnceLock<std::sync::mpsc::Sender<()>>>,
@@ -794,6 +1053,10 @@ pub mod system {
         state: std::path::PathBuf,
     }
 
+    /// Describes the app's running work for the user, or `None` when nothing
+    /// runs (SPEC.md §Instalátor pro Windows). Must not block.
+    pub type QuitCheck = Box<dyn Fn() -> Option<String> + Send>;
+
     impl CoreHandle {
         fn send(&self, signal: Signal) {
             (self.send)(signal);
@@ -816,6 +1079,12 @@ pub mod system {
                 .detail(text)
                 .log();
             self.notify(text);
+        }
+
+        /// Before a manual install or uninstall (`--quit --confirm`) the core
+        /// asks this check and lets the user confirm the running work.
+        pub fn set_quit_check(&self, check: QuitCheck) {
+            *self.quit_check.lock().unwrap() = Some(check);
         }
 
         /// Hands connectors over to the MCP server. Call it before `work`
@@ -966,6 +1235,15 @@ pub mod system {
             });
         }
 
+        /// Shows requests and the state of add-ons in the window and carries
+        /// out the user's decisions (`addons/R2`, `addons/R3`).
+        #[cfg(feature = "mcp")]
+        pub fn serve_addons(&self, addons: crate::addon_service::AddonService) {
+            let handle = self.clone();
+            addons.set_listener(move |info| handle.send(Signal::Core(Event::Addons(info))));
+            let _ = self.addons.set(addons);
+        }
+
         #[cfg(feature = "mcp")]
         pub fn serve_project_access(&self, access: crate::access::Access) {
             let handle = self.clone();
@@ -975,6 +1253,19 @@ pub mod system {
             let backup = self.clone();
             access.backup_requests.set_listener(move |open| {
                 backup.send(Signal::Core(Event::BackupRequests(open)));
+            });
+            let templates = self.clone();
+            crate::template_updates::TemplateUpdates::global().set_listener(move |open| {
+                templates.send(Signal::Core(Event::TemplateRequests(open)));
+            });
+            // Zips no project needs go at the start (§Uložené verze); new
+            // versions from a file are offered again, the requests live only
+            // in memory (`templates/R11`, U-128).
+            std::thread::spawn(|| {
+                if let Ok(ctx) = crate::template_updates::Ctx::real() {
+                    crate::template_updates::clean_at_start(&ctx);
+                    crate::template_updates::check_all(&ctx);
+                }
             });
             access.clone().watch_expiry();
             self.send(Signal::Core(Event::WorkStopped(access.is_stopped())));
@@ -1048,6 +1339,7 @@ pub mod system {
         primary: Primary,
         settings: &Settings,
         open_window: bool,
+        early_window: Option<Child>,
         work: impl FnOnce(CoreHandle) -> StopWork,
     ) -> Result<(), String> {
         event_loop::run(|send| {
@@ -1055,10 +1347,13 @@ pub mod system {
                 send,
                 #[cfg(feature = "mcp")]
                 mcp: Arc::default(),
+                quit_check: Arc::default(),
                 #[cfg(feature = "mcp")]
                 domains: Arc::default(),
                 #[cfg(feature = "mcp")]
                 access: Arc::default(),
+                #[cfg(feature = "mcp")]
+                addons: Arc::default(),
                 #[cfg(feature = "mcp")]
                 compare_missing: Arc::default(),
                 #[cfg(feature = "mcp")]
@@ -1082,8 +1377,20 @@ pub mod system {
             let updater = Updater::start(settings.update_check, move |status| {
                 h.send(Signal::Core(Event::UpdateChanged(status)));
             });
-            if open_window {
+            if early_window.is_some() {
+                handle.send(Signal::Core(Event::WindowSpawned));
+            } else if open_window {
                 handle.send(Signal::Core(Event::OpenRequested));
+            }
+            // The new core is here: connectors stop answering "updating".
+            #[cfg(feature = "mcp")]
+            if let Err(e) = crate::paths::dir(crate::paths::Kind::Cache)
+                .map_err(|e| e.to_string())
+                .and_then(|dir| crate::mcp::updating::clear(&dir).map_err(|e| e.to_string()))
+            {
+                crate::events::warning("core", "updating-clear-failed")
+                    .detail(&e)
+                    .send();
             }
             let stop_work = work(handle.clone());
             Ok(Runtime {
@@ -1091,7 +1398,7 @@ pub mod system {
                 handle,
                 updater,
                 conns: HashMap::new(),
-                child: None,
+                child: early_window,
                 state: TrayState::default(),
                 icon_ready: false,
                 icon_given_up: false,
@@ -1212,6 +1519,41 @@ pub mod system {
                     }
                 },
                 Effect::InstallUpdate => self.updater.install(),
+                Effect::RepairApp => self.updater.repair(),
+                Effect::CheckQuit(conn) => {
+                    let running = self
+                        .handle
+                        .quit_check
+                        .lock()
+                        .unwrap()
+                        .as_ref()
+                        .and_then(|check| check());
+                    self.core_event(Event::QuitChecked(conn, running));
+                }
+                Effect::MarkUpdating => {
+                    // New calls are refused and waiting requests denied
+                    // before the files change (runtime.md §Ukončení bod 1).
+                    #[cfg(feature = "mcp")]
+                    {
+                        crate::tools::set_updating();
+                        if let Some(addons) = self.handle.addons.get() {
+                            crate::addon_service::linux_ending(
+                                crate::addons::Interruption::AppEnded,
+                                false,
+                            );
+                            addons.stop_work();
+                        }
+                    }
+                    #[cfg(feature = "mcp")]
+                    if let Err(e) = crate::paths::dir(crate::paths::Kind::Cache)
+                        .map_err(|e| e.to_string())
+                        .and_then(|dir| crate::mcp::updating::mark(&dir).map_err(|e| e.to_string()))
+                    {
+                        crate::events::warning("core", "updating-mark-failed")
+                            .detail(&e)
+                            .send();
+                    }
+                }
                 Effect::DecideDomain(decision) => {
                     #[cfg(feature = "mcp")]
                     if let Some(d) = self.handle.domains.get() {
@@ -1251,6 +1593,52 @@ pub mod system {
                     }
                     #[cfg(not(feature = "mcp"))]
                     let _ = (folder, linux_port);
+                }
+                Effect::DecideAddon(decision) => {
+                    #[cfg(feature = "mcp")]
+                    if let Some(addons) = self.handle.addons.get() {
+                        addons.decide(decision);
+                    }
+                    #[cfg(not(feature = "mcp"))]
+                    let _ = decision;
+                }
+                Effect::InstallAddon(id) => {
+                    #[cfg(feature = "mcp")]
+                    if let Some(addons) = self.handle.addons.get() {
+                        addons.install(&id);
+                    }
+                    #[cfg(not(feature = "mcp"))]
+                    let _ = id;
+                }
+                Effect::RepairSystem =>
+                {
+                    #[cfg(feature = "mcp")]
+                    if let Some(addons) = self.handle.addons.get() {
+                        let handle = self.handle.clone();
+                        addons.repair_system(Box::new(move || {
+                            handle.send(Signal::Core(Event::Repaired));
+                        }));
+                    }
+                }
+                Effect::RepairAddon(id) => {
+                    #[cfg(feature = "mcp")]
+                    if let Some(addons) = self.handle.addons.get() {
+                        let handle = self.handle.clone();
+                        addons.repair(
+                            &id,
+                            Box::new(move || handle.send(Signal::Core(Event::Repaired))),
+                        );
+                    }
+                    #[cfg(not(feature = "mcp"))]
+                    let _ = id;
+                }
+                Effect::UninstallAddon(id) => {
+                    #[cfg(feature = "mcp")]
+                    if let Some(addons) = self.handle.addons.get() {
+                        addons.uninstall(&id);
+                    }
+                    #[cfg(not(feature = "mcp"))]
+                    let _ = id;
                 }
                 Effect::DecideProject(decision) => {
                     #[cfg(feature = "mcp")]
@@ -1312,7 +1700,23 @@ pub mod system {
                     let _ = (folder, change);
                 }
                 #[cfg(feature = "mcp")]
-                Effect::ProjectOp(folder, delete) => {
+                #[cfg(feature = "mcp")]
+                Effect::Profile(action) => {
+                    if let Some(access) = self.handle.access.get() {
+                        let access = access.clone();
+                        let handle = self.handle.clone();
+                        access.clone().runtime.spawn(async move {
+                            let done = crate::browser_profile_ops::apply(
+                                &access.linux,
+                                &access.state,
+                                action,
+                            )
+                            .await;
+                            handle.send(Signal::Core(Event::ProfileDone(done)));
+                        });
+                    }
+                }
+                Effect::ProjectOp(folder, delete, delete_profile) => {
                     if let (Some(access), Some(d)) =
                         (self.handle.access.get(), self.handle.domains.get())
                     {
@@ -1320,7 +1724,9 @@ pub mod system {
                         let handle = self.handle.clone();
                         access.clone().runtime.spawn(async move {
                             let result = if delete {
-                                access.delete_project(&folder, &projects).await
+                                access
+                                    .delete_project(&folder, &projects, delete_profile)
+                                    .await
                             } else {
                                 access.reset_environment(&folder).await
                             };
@@ -1340,17 +1746,62 @@ pub mod system {
                     }
                 }
                 #[cfg(feature = "mcp")]
+                Effect::CloseProject(folder) => {
+                    if let Some(access) = self.handle.access.get() {
+                        let access = access.clone();
+                        let handle = self.handle.clone();
+                        access.clone().runtime.spawn(async move {
+                            let closed = crate::closing::close(
+                                &access.linux,
+                                &access.published,
+                                &access.state,
+                                &folder,
+                            )
+                            .await
+                            .map_err(|e| (folder, e));
+                            handle.send(Signal::Core(Event::ProjectClosed(closed)));
+                        });
+                    }
+                }
+                #[cfg(feature = "mcp")]
+                Effect::MeasureHome(folder) => {
+                    if let Some(access) = self.handle.access.get() {
+                        let access = access.clone();
+                        access.clone().runtime.spawn(async move {
+                            if let Err(e) = access.measure_home(&folder).await {
+                                crate::logbook::warning(
+                                    Component::Linux,
+                                    "home_not_measured",
+                                    "linux/measure_home",
+                                )
+                                .detail(&e)
+                                .log();
+                            }
+                        });
+                    }
+                }
+                #[cfg(feature = "mcp")]
                 Effect::Template(action) => {
-                    if let (Some(access), Some(d)) =
-                        (self.handle.access.get(), self.handle.domains.get())
-                    {
-                        let (access, projects, state) =
-                            (access.clone(), d.projects.clone(), d.state.clone());
+                    if let Some(access) = self.handle.access.get() {
+                        let access = access.clone();
                         let handle = self.handle.clone();
                         std::thread::spawn(move || {
-                            if let Err(e) = crate::background::template_action(
-                                &access, &projects, &state, action,
-                            ) {
+                            // The core reads the link; the window gets the
+                            // preview without it (`templates/R10`).
+                            if let crate::templates_ui::TemplateAction::PreviewLink { link } =
+                                &action
+                            {
+                                let got = crate::template_updates::Ctx::real().and_then(|c| {
+                                    crate::template_updates::preview_link(
+                                        &c,
+                                        crate::template_updates::preview_slot(),
+                                        &link.0,
+                                    )
+                                });
+                                handle.send(Signal::Core(Event::TemplatePreview(got)));
+                                return;
+                            }
+                            if let Err(e) = crate::background::template_action(&access, action) {
                                 handle.notify_error(Component::Templates, "templates/action", &e);
                             }
                         });
@@ -1386,6 +1837,10 @@ pub mod system {
                     #[cfg(feature = "mcp")]
                     if let Some(access) = self.handle.access.get() {
                         let linux = access.linux.clone();
+                        crate::addon_service::linux_ending(
+                            crate::addons::Interruption::TurnedOff,
+                            false,
+                        );
                         access.runtime.spawn(async move {
                             linux.stop(std::time::Duration::from_secs(20)).await;
                         });
@@ -1402,10 +1857,10 @@ pub mod system {
                         self.notify_error(Component::App, "app/state_write", &e);
                     }
                 }
-                Effect::SaveAccountChoice(choice) => {
+                Effect::AcceptLicense => {
                     let saved = crate::store::state_path().and_then(|path| {
                         crate::store::change_state(&path, |s| {
-                            s.account_choice = Some(choice);
+                            s.app_license_accepted_at = Some(jiff::Timestamp::now().to_string());
                             Ok(())
                         })
                     });
@@ -1551,6 +2006,14 @@ pub mod system {
                 Effect::StopWork | Effect::ResumeWork => {
                     let stop = effect == Effect::StopWork;
                     #[cfg(feature = "mcp")]
+                    if stop && let Some(addons) = self.handle.addons.get() {
+                        crate::addon_service::linux_ending(
+                            crate::addons::Interruption::StoppedWork,
+                            false,
+                        );
+                        addons.stop_work();
+                    }
+                    #[cfg(feature = "mcp")]
                     if let Some(access) = self.handle.access.get() {
                         let done = if stop {
                             access.stop_work()
@@ -1565,6 +2028,18 @@ pub mod system {
                     let _ = stop;
                 }
                 Effect::ShutDown => {
+                    // Before anything ends (runtime.md §Ukončení bod 1).
+                    #[cfg(feature = "mcp")]
+                    {
+                        crate::tools::set_updating();
+                        if let Some(addons) = self.handle.addons.get() {
+                            crate::addon_service::linux_ending(
+                                crate::addons::Interruption::AppEnded,
+                                false,
+                            );
+                            addons.stop_work();
+                        }
+                    }
                     self.quit_deadline = Some(Instant::now() + QUIT_TIMEOUT);
                     self.stopping = self.stop_work.take().map(std::thread::spawn);
                 }
@@ -1816,82 +2291,126 @@ pub mod system {
 #[cfg(feature = "mcp")]
 pub fn template_action(
     access: &crate::access::Access,
-    projects: &std::path::Path,
-    state: &std::path::Path,
     action: crate::templates_ui::TemplateAction,
 ) -> Result<(), String> {
+    use crate::template_updates::{self as updates, TemplateUpdates};
     use crate::templates_ui::TemplateAction;
-    let templates = crate::templates::Templates {
-        dir: crate::access::templates_dir()?,
-    };
-    match action {
+    let ctx = updates::Ctx::real()?;
+    let templates = ctx.templates();
+    let now = crate::agents::now();
+    let offer = offers_after(&action);
+    let result = match action {
         TemplateAction::Add {
             zip,
-            agreed,
             protected,
+            anyway,
         } => templates
-            .add(&zip, agreed, protected, crate::agents::now())
+            .accept_file(&zip, protected, anyway, now)
             .map(drop),
-        TemplateAction::Remove { id } => templates.remove(&id),
+        TemplateAction::NewVersion {
+            id,
+            zip,
+            protected,
+            anyway,
+        } => templates
+            .new_version(&id, &zip, protected, anyway, now)
+            .map(drop),
+        TemplateAction::PreviewLink { link } => {
+            updates::preview_link(&ctx, updates::preview_slot(), &link.0).map(drop)
+        }
+        TemplateAction::AddLink { protected } => {
+            updates::add_previewed(&ctx, updates::preview_slot(), protected, now).map(drop)
+        }
+        TemplateAction::DropLinkPreview => {
+            updates::drop_preview(updates::preview_slot());
+            Ok(())
+        }
+        TemplateAction::ReplaceLink { id, link } => updates::replace_link(&ctx, &id, &link.0),
+        TemplateAction::Remove { id } => {
+            templates.remove(&id, ctx.vault.as_deref())?;
+            updates::removed(&ctx, &id)
+        }
         TemplateAction::NewProject { name, id } => {
             let root = crate::settings::load()?
                 .root_dir
                 .ok_or_else(|| crate::tools::ROOT_NOT_CHOSEN.to_owned())?;
             let folder = crate::projects::create(&root, &name).map_err(|e| e.to_string())?;
-            access.from_template(&folder, &id)
+            access.from_template(&folder, &id, || {})
         }
-        TemplateAction::ApplySettings { folder, chosen } => {
-            let packages = crate::templates_ui::apply_settings(projects, state, &folder, &chosen)?;
-            if !packages.is_empty() {
-                let (linux, state) = (access.linux.clone(), state.to_owned());
-                access.runtime.spawn(async move {
-                    let started = std::time::Instant::now();
-                    let call = loop {
-                        match linux.ready() {
-                            Ok(call) => break call,
-                            Err(crate::linux::NotReady::Starting)
-                                if started.elapsed().as_secs() < 180 =>
-                            {
-                                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-                            }
-                            Err(e) => {
-                                return crate::logbook::failure(
-                                    crate::logbook::Component::Templates,
-                                    "packages_not_installed",
-                                    "templates/linux_not_ready",
-                                )
-                                .detail(format!("{e:?}"))
-                                .log();
-                            }
-                        }
-                    };
-                    for name in packages {
-                        match call.install_package(&name).await {
-                            Ok(_) => {
-                                let _ = crate::store::change_state(&state, |s| {
-                                    s.installed_packages.insert(name.clone());
-                                    Ok(())
-                                });
-                            }
-                            Err(e) => crate::logbook::failure(
+        TemplateAction::Check { .. }
+        | TemplateAction::Deny { .. }
+        | TemplateAction::Confirm { .. } => {
+            return request_decision(
+                &ctx,
+                TemplateUpdates::global(),
+                action,
+                |folder, protected, anyway| {
+                    access.confirm_template(&folder.clone(), protected, anyway, move |result| {
+                        if let Err(e) = result {
+                            TemplateUpdates::global().fail(&folder, &e);
+                            crate::logbook::failure(
                                 crate::logbook::Component::Templates,
-                                "packages_not_installed",
-                                "templates/package_install",
+                                "migration_not_started",
+                                "templates/confirm",
                             )
-                            .detail(format!("{name}: {e}"))
-                            .log(),
+                            .detail(&e)
+                            .log();
                         }
-                    }
-                });
-            }
+                    });
+                },
+            );
+        }
+    };
+    // A new version from a file is offered to the projects at once
+    // (`templates/R5`, `templates/R11`).
+    if result.is_ok() && offer {
+        updates::check_all(&ctx);
+    }
+    result
+}
+
+/// Only a version accepted from a file is offered to the projects at once
+/// after the action (`templates/R5`); a check after Odmítnout or Potvrdit
+/// brought the request back (U-127).
+#[cfg(feature = "mcp")]
+pub fn offers_after(action: &crate::templates_ui::TemplateAction) -> bool {
+    use crate::templates_ui::TemplateAction;
+    matches!(
+        action,
+        TemplateAction::Add { .. } | TemplateAction::NewVersion { .. }
+    )
+}
+
+/// Zkontrolovat, Odmítnout and Potvrdit of a request for a new version
+/// (`templates/R11`, `templates/R12`). Nothing checks again after them:
+/// a check right after Odmítnout made the request again and one beside
+/// Potvrdit put it back after the migration started (U-127).
+#[cfg(feature = "mcp")]
+pub fn request_decision(
+    ctx: &crate::template_updates::Ctx,
+    updates: &crate::template_updates::TemplateUpdates,
+    action: crate::templates_ui::TemplateAction,
+    confirm: impl FnOnce(std::path::PathBuf, bool, bool),
+) -> Result<(), String> {
+    use crate::templates_ui::TemplateAction;
+    match action {
+        TemplateAction::Check { folder } => {
+            updates.check(ctx, &folder);
             Ok(())
         }
-        TemplateAction::DropSettings { folder } => crate::store::change_state(state, |s| {
-            if let Some(t) = &mut s.project_mut(&folder)?.template {
-                t.settings_pending = None;
-            }
+        TemplateAction::Deny { folder } => {
+            updates.deny(&folder);
             Ok(())
-        }),
+        }
+        TemplateAction::Confirm {
+            folder,
+            protected,
+            anyway,
+        } => {
+            confirm(folder, protected, anyway);
+            Ok(())
+        }
+        other => Err(format!("not a decision about a request: {other:?}")),
     }
 }
 
@@ -1929,6 +2448,183 @@ mod tests {
             }),
             ..Default::default()
         }
+    }
+
+    /// A request for a new version of a template changes the icon and
+    /// tells once (criterion 7 of features/templates/templates.md, `ui/R6`).
+    #[cfg(feature = "mcp")]
+    #[test]
+    fn a_template_request_needs_attention_and_is_told_once() {
+        let request = crate::template_updates::UpdateRequest {
+            folder: "/r/web".into(),
+            project: "web".into(),
+            template_id: "t".into(),
+            template: "Web".into(),
+            host: None,
+            applied: "1".into(),
+            newest: "2".into(),
+            missing: vec!["2".into()],
+            changes: Vec::new(),
+            protected: Vec::new(),
+            error: None,
+            no_git: false,
+        };
+        let mut core = Core::default();
+        let effects = core.handle(Event::TemplateRequests(vec![request.clone()]));
+        assert_eq!(
+            effects,
+            [Effect::Notify(Notice::TemplateRequest(
+                "web".into(),
+                "Web".into()
+            ))]
+        );
+        assert!(core.needs_attention());
+        assert!(
+            core.handle(Event::TemplateRequests(vec![request]))
+                .is_empty()
+        );
+        core.handle(Event::TemplateRequests(Vec::new()));
+        assert!(!core.needs_attention());
+    }
+
+    /// Clicks `text` in the requests of the main window and returns what
+    /// the window decided.
+    #[cfg(feature = "mcp")]
+    fn click_request(
+        requests: &[crate::template_updates::UpdateRequest],
+        text: &str,
+    ) -> Vec<crate::templates_ui::RequestChoice> {
+        use eframe::egui;
+        let ctx = egui::Context::default();
+        let mut panel = crate::templates_ui::TemplatesPanel::default();
+        let mut choices = Vec::new();
+        let mut at = None;
+        for frame in 0..5 {
+            let mut input = egui::RawInput::default();
+            let press = |pressed| egui::Event::PointerButton {
+                pos: at.unwrap_or_default(),
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            if let Some(pos) = at {
+                input.events = match frame {
+                    2 => vec![egui::Event::PointerMoved(pos), press(true)],
+                    3 => vec![press(false)],
+                    _ => vec![],
+                };
+            }
+            let output = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    panel.requests(ui, requests, &mut choices);
+                });
+            });
+            for shape in output.shapes {
+                if let egui::epaint::Shape::Text(t) = shape.shape
+                    && t.galley.text() == text
+                {
+                    at = Some(t.visual_bounding_rect().center());
+                }
+            }
+        }
+        assert!(at.is_some(), "{text} is not shown");
+        choices
+    }
+
+    /// U-127: Odmítnout and Potvrdit of a request for a new version from a
+    /// file go from the window through the core to the request: Odmítnout
+    /// closes it without changing the project, Potvrdit saves the state and
+    /// starts the migration; nothing checks again behind them.
+    #[cfg(feature = "mcp")]
+    #[test]
+    fn template_request_decisions_go_from_the_window_to_the_core() {
+        use crate::template_updates::tests::{HostGit, World};
+        use crate::templates::{Source, testing};
+        use crate::templates_ui::{RequestChoice, TemplateAction};
+        crate::i18n::apply(Some("cs"));
+        let w = World::new(Source::File, &[("a.txt", "1")]);
+        let v12 = testing::template_zip(w.dir.path(), testing::ID, "1.2", &[("a.txt", "2")]);
+        w.ctx
+            .templates()
+            .new_version(testing::ID, &v12, vec![], false, 2)
+            .unwrap();
+        crate::template_updates::check_all_in(&w.ctx, &w.updates);
+        let through_core = |text: &str| {
+            let requests = w.updates.open();
+            assert_eq!(requests.len(), 1, "{requests:?}");
+            let [RequestChoice::Template(action)] = &click_request(&requests, text)[..] else {
+                panic!("{text} decided nothing");
+            };
+            // The window sends it, the core takes it from the window.
+            let sent = serde_json::to_string(&Message::Template(action.clone())).unwrap();
+            let mut core = with_window(1);
+            let effects = core.handle(Event::Message(1, serde_json::from_str(&sent).unwrap()));
+            let [Effect::Template(action)] = &effects[..] else {
+                panic!("{effects:?}");
+            };
+            let mut confirmed = None;
+            request_decision(
+                &w.ctx,
+                &w.updates,
+                action.clone(),
+                |folder, protected, anyway| {
+                    confirmed = Some((folder, protected, anyway));
+                },
+            )
+            .unwrap();
+            // What template_action does after it.
+            if offers_after(action) {
+                crate::template_updates::check_all_in(&w.ctx, &w.updates);
+            }
+            (action.clone(), confirmed)
+        };
+        let before = std::fs::read(&w.ctx.state).unwrap();
+        let (action, _) = through_core(&crate::i18n::tr("request-deny"));
+        assert_eq!(
+            action,
+            TemplateAction::Deny {
+                folder: w.project.clone()
+            }
+        );
+        assert!(w.updates.open().is_empty());
+        assert_eq!(std::fs::read(&w.ctx.state).unwrap(), before);
+        assert!(offers_after(&TemplateAction::NewVersion {
+            id: testing::ID.into(),
+            zip: v12.clone(),
+            protected: vec![],
+            anyway: false,
+        }));
+        // The next check asks again.
+        crate::template_updates::check_all_in(&w.ctx, &w.updates);
+        let (_, confirmed) = through_core(&crate::i18n::tr("template-request-confirm"));
+        let (folder, protected, anyway) = confirmed.expect("Potvrdit reached the confirmation");
+        assert_eq!((folder.as_path(), anyway), (w.project.as_path(), false));
+        let git = HostGit(w.project.clone());
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(w.updates.confirm(
+                &w.ctx,
+                &folder,
+                protected,
+                anyway,
+                &git,
+                ("2026-12-30".into(), "1200".into()),
+            ))
+            .unwrap();
+        // A later check does not bring it back while the migration waits.
+        crate::template_updates::check_all_in(&w.ctx, &w.updates);
+        assert!(w.updates.open().is_empty());
+        let link = w.link();
+        assert_eq!(link.pending_versions, ["1.2"]);
+        assert_eq!(link.applied_version, "1.0");
+        assert!(link.saved_state.is_some());
+        let log = crate::template_updates::tests::host_git(
+            &w.project,
+            &["log".into(), "--format=%s".into()],
+        )
+        .stdout;
+        assert!(log.contains("Před zapracováním šablony Web 1.2"), "{log}");
     }
 
     #[test]
@@ -2072,6 +2768,26 @@ mod tests {
         assert_eq!(core.handle(stop()), []);
     }
 
+    /// U-160, `ui/R11`: before Pokračovat on the welcome screen the check
+    /// does not run, so it starts no Linux and makes no folder.
+    #[test]
+    fn the_check_does_not_run_before_the_welcome_screen_is_passed() {
+        let mut core = with_window(1);
+        core.handle(Event::Onboarding(true));
+        let told = core.handle(Event::Message(1, Message::RunDiagnostics));
+        assert!(
+            !told.iter().any(|e| matches!(e, Effect::RunDiagnostics(_))),
+            "{told:?}"
+        );
+        assert!(told.iter().any(
+            |e| matches!(e, Effect::Send(1, Message::Diagnostics(r)) if r.finished == Some(false))
+        ));
+        assert_eq!(core.handle(Event::Repaired), []);
+        core.handle(Event::Onboarding(false));
+        let told = core.handle(Event::Message(1, Message::RunDiagnostics));
+        assert!(told.contains(&Effect::RunDiagnostics(true)), "{told:?}");
+    }
+
     /// U-41: the notice says the same as the window.
     #[test]
     fn notice_says_that_the_project_is_to_be_created() {
@@ -2185,6 +2901,11 @@ mod tests {
             [Effect::Notify(Notice::StillRunning)]
         );
         assert_eq!(core.handle(Event::Message(2, Message::InstallUpdate)), []);
+        assert_eq!(core.handle(Event::Message(2, Message::RepairApp)), []);
+        assert_eq!(
+            core.handle(Event::Message(1, Message::RepairApp)),
+            [Effect::RepairApp]
+        );
     }
 
     #[test]
@@ -2211,7 +2932,92 @@ mod tests {
         };
         assert_eq!(
             core.handle(Event::UpdateChanged(status)),
-            [Effect::ShutDown]
+            [Effect::MarkUpdating, Effect::ShutDown]
         );
+    }
+
+    #[test]
+    fn confirmed_quit_without_running_work_quits_at_once() {
+        let mut core = Core::default();
+        assert_eq!(
+            core.handle(Event::Message(5, Message::ShutdownConfirm)),
+            [Effect::CheckQuit(5)]
+        );
+        assert_eq!(core.handle(Event::QuitChecked(5, None)), [Effect::ShutDown]);
+    }
+
+    #[test]
+    fn running_work_is_confirmed_in_the_window() {
+        let mut core = with_window(1);
+        core.handle(Event::Message(5, Message::ShutdownConfirm));
+        let text = "Běží 2 příkazy.".to_string();
+        assert_eq!(
+            core.handle(Event::QuitChecked(5, Some(text.clone()))),
+            [
+                Effect::Send(5, Message::QuitAsked),
+                Effect::Send(1, Message::ConfirmQuit { text: text.clone() }),
+                Effect::Send(1, Message::Focus),
+            ]
+        );
+        // Only the window answers.
+        assert_eq!(
+            core.handle(Event::Message(5, Message::QuitAnswer { confirmed: true })),
+            []
+        );
+        assert_eq!(
+            core.handle(Event::Message(1, Message::QuitAnswer { confirmed: true })),
+            [
+                Effect::Send(5, Message::Quit),
+                Effect::Send(1, Message::Quit),
+                Effect::ShutDown
+            ]
+        );
+    }
+
+    #[test]
+    fn refused_or_unanswerable_quit_keeps_the_app_running() {
+        let mut core = with_window(1);
+        core.handle(Event::QuitChecked(5, Some("x".into())));
+        assert_eq!(
+            core.handle(Event::Message(1, Message::QuitAnswer { confirmed: false })),
+            [Effect::Send(5, Message::QuitCancelled)]
+        );
+        // The window closes before answering.
+        core.handle(Event::QuitChecked(5, Some("x".into())));
+        assert_eq!(
+            core.handle(Event::Closed(1)),
+            [Effect::Send(5, Message::QuitCancelled)]
+        );
+        // No window: it is opened and gets the question when it connects; one
+        // that fails to start cancels.
+        assert_eq!(
+            core.handle(Event::QuitChecked(5, Some("x".into()))),
+            [Effect::Send(5, Message::QuitAsked), Effect::SpawnWindow]
+        );
+        let ready = core.handle(Event::Message(2, Message::WindowReady));
+        assert_eq!(
+            ready.last(),
+            Some(&Effect::Send(2, Message::ConfirmQuit { text: "x".into() }))
+        );
+        core.handle(Event::Closed(2));
+        core.handle(Event::QuitChecked(5, Some("x".into())));
+        assert_eq!(
+            core.handle(Event::WindowExited),
+            [
+                Effect::Send(5, Message::QuitCancelled),
+                Effect::Notify(Notice::WindowFailed)
+            ]
+        );
+    }
+    /// ui/R17: a window opened before the slow start is accepted once the
+    /// core listens, and no second one is started.
+    #[test]
+    fn a_window_spawned_early_is_accepted_without_another() {
+        let mut core = Core::default();
+        assert!(core.handle(Event::WindowSpawned).is_empty());
+        assert!(core.window_starting());
+        assert!(core.handle(Event::OpenRequested).is_empty());
+        let effects = core.handle(Event::Message(1, Message::WindowReady));
+        assert_eq!(effects[0], Effect::Send(1, Message::Accepted));
     }
 }

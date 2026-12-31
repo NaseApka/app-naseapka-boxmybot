@@ -81,7 +81,6 @@ fn server_record(
     let permission = match s.permission {
         Access::Read => "read",
         Access::ReadWrite => "read_write",
-        Access::ReadWriteDelete => "read_write_delete",
     };
     logbook::security(Component::Remote, name, actor)
         .project(project)

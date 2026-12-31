@@ -14,18 +14,20 @@ su propio repositorio (ventana **Copia en GitHub**).
 
 | Se copia | No se copia |
 |---|---|
-| ajustes de la app y carpeta para los proyectos | archivos de los proyectos (tienen su propia copia) |
+| ajustes de la app (apariencia, idioma, memoria para Linux, comprobación de nuevas versiones) | archivos de los proyectos (tienen su propia copia) |
 | proyectos: nombre de la carpeta y vínculo con su copia | acceso a GitHub (después de restaurar lo vuelves a conectar) |
 | direcciones y conjuntos de direcciones de internet permitidos | conexión de agentes, Claude ni Codex |
 | servidores remotos, sin contraseñas | nada del Linux de los proyectos |
-| plantillas de proyecto añadidas y aceptaciones de sus licencias | |
+| plantillas de proyecto añadidas (última versión), en los proyectos su plantilla y la versión aplicada | |
 | nombres de los secretos de los proyectos | |
-| **solo con código de recuperación:** contraseñas y claves de servidores remotos y valores de los secretos de los proyectos, cifrados | |
+| de cada equipo: su nombre, su carpeta para los proyectos y qué proyectos tiene | |
+| **solo con código de recuperación:** contraseñas y claves de servidores remotos, valores de los secretos de los proyectos, enlaces de plantillas y perfiles del navegador, cifrados | |
 
-La app crea y gestiona el repositorio por sí sola; el agente no tiene acceso a él. No aparece
-entre los repositorios que puedes descargar como proyecto. Después de cada cambio, la copia se
-actualiza en menos de 30 segundos. Si no se consigue (por ejemplo, sin internet), Ajustes
-lo muestra con la hora del último éxito y la app lo vuelve a intentar sola.
+La app crea y gestiona el repositorio ella misma; el agente no tiene acceso a él. No aparece
+entre los repositorios que se pueden descargar como proyecto. Después de cada cambio la copia
+se actualiza en 30 segundos. Ajustes muestra «Copia guardada» con la hora, «Pendiente de
+enviar» o un error. Si el envío falla (por ejemplo, sin internet), la app lo vuelve a intentar
+sola al cabo de 1, 5 y luego cada 30 minutos, y con cada cambio nuevo.
 
 <a id="turn-on"></a>
 
@@ -74,59 +76,73 @@ En **Ajustes → Copia de contraseñas**:
 - **Reemplazar código perdido**: se crea un código nuevo que guardas y confirmas
   igual que el primero. Las copias siguientes se cifran ya solo con el código nuevo.
 - **El código se ha filtrado**: además, la ventana muestra todas las contraseñas y secretos que estaban
-  en cualquier copia anterior. Cámbialos: las copias antiguas se quedan en el historial del
-  repositorio y el código antiguo las abre.
+  en cualquier copia anterior y todos los perfiles del navegador que estuvieron en ella. Cambia las
+  contraseñas y cierra la sesión de los servicios en los perfiles: las copias antiguas se quedan en el
+  historial del repositorio y el código antiguo las abre.
 
-Las copias de otros equipos (ver más abajo) siguen cifradas con el código antiguo hasta que
-vuelvas a hacer copia desde ellos; la ventana te las muestra. Después del cambio de código, el otro equipo
-deja de copiar las contraseñas y te pide el código nuevo.
+La app vuelve a cifrar enseguida las contraseñas y los perfiles de la copia con el código nuevo. Tus otros
+equipos dejan entonces de copiar contraseñas y perfiles y te piden el código nuevo en Ajustes; el resto de
+la configuración la siguen sincronizando.
 
 <a id="restore"></a>
 
 ## Restaurar en un equipo nuevo
 
-1. Instala BoxMyBot y conecta GitHub en la ventana **Copia en GitHub**.
-2. La app te ofrece **Restaurar desde la copia**. Si hay varias copias, elige de cuál.
+1. Instala BoxMyBot, elige la carpeta para los proyectos y conecta GitHub en la ventana **Copia en GitHub**.
+2. La app te ofrece **Restaurar desde la copia** con la lista de proyectos de la copia. Marca los que
+   quieres descargar en este equipo; al principio están todos marcados.
 3. Escribe el código de recuperación: cópialo a mano, pégalo o elige **Cargar imagen
    con QR** y selecciona una foto de la página impresa. Sin código, elige **Continuar sin
    código**.
-4. La app te propone la carpeta para los proyectos que usaba la copia
-   (**Usar esta carpeta**), o puedes elegir otra.
 
 Qué pasa:
 
-- Se aplican los ajustes de la app.
-- Se descargan los proyectos con copia en GitHub. Una carpeta existente no se sobrescribe.
-  Los proyectos sin copia solo se restauran si su carpeta está en el equipo;
+- Se aplican los ajustes compartidos de la app y las plantillas de proyecto. La carpeta para los
+  proyectos sigue siendo la que elegiste; los ajustes de otros equipos no se toman.
+- Se descargan los proyectos marcados con copia en GitHub. Una carpeta existente no se sobrescribe.
+  Los proyectos sin copia solo se conectan a una carpeta con el mismo nombre que ya esté en el equipo;
   los demás te los muestra la ventana.
-- Las direcciones permitidas y los servidores remotos **no se aplican hasta que los confirmes**
-  en el detalle del proyecto (todos a la vez o los que elijas).
-- Con el código se restauran las contraseñas y los secretos. **Sin código** (o con un código incorrecto),
-  la ventana te muestra las contraseñas y los secretos, que vuelves a escribir a mano en el detalle del
-  proyecto.
-- También se restauran las plantillas de proyecto y las aceptaciones de sus licencias.
+- Los proyectos no marcados se quedan en la copia. Descárgalos más tarde con **Descargar proyecto de la
+  copia** en la lista de proyectos.
+- Las direcciones permitidas y los servidores remotos de los proyectos restaurados **no se aplican hasta
+  que los confirmes** en el detalle del proyecto (todos a la vez o los que elijas).
+- Con el código se restauran las contraseñas, los secretos y los perfiles del navegador (sin conectar a
+  ningún proyecto; los servicios pueden pedirte que vuelvas a iniciar sesión). **Sin código** (o con un
+  código incorrecto), la ventana te muestra las contraseñas y los secretos, que vuelves a escribir a mano
+  en el detalle del proyecto, y los perfiles no se restauran.
 
-Después, el equipo restaurado hace copia en la misma copia desde la que se restauró.
+Después, el equipo restaurado se suma a la copia como un equipo más (ver más abajo).
 
 <a id="more"></a>
 
-## Varias copias y equipos
+## Varios equipos
 
-Por defecto hay una sola copia, **Copia principal**, en la que hacen copia todos tus
-equipos. Vale siempre el estado del equipo que hizo la última copia; los estados anteriores
-se quedan en el historial del repositorio.
+La copia tiene tres partes:
 
-Si quieres tener cada equipo por separado, en **Ajustes → Copia de los ajustes** elige
-**Crear otra copia**, escribe un nombre (como máximo 60 caracteres, distinto de los demás)
-y elige **Crear**. A partir de entonces, este equipo hace copia en ella. En la lista **Copiar
-en** puedes cambiar el equipo a otra copia.
+- **ajustes del equipo**: su nombre, su carpeta para los proyectos, qué proyectos tiene descargados y a qué
+  proyectos están conectados los perfiles del navegador. Solo los escribe ese equipo; los demás muestran
+  de ellos solo el nombre y la hora;
+- **ajustes compartidos de la app**: ajustes de la app, plantillas y perfiles del navegador;
+- **ajustes compartidos de los proyectos**: direcciones y conjuntos permitidos, servidores remotos, nombres
+  y valores de los secretos, el vínculo con la copia del proyecto y la plantilla del proyecto con la versión aplicada. Así, un proyecto descargado en otro equipo recibe ofertas de las siguientes versiones de la plantilla. Un paso a una nueva versión en curso pertenece solo al equipo donde empezó.
 
-Si activas la copia en otro equipo y ya existe una copia, la app:
+Los ajustes compartidos son iguales en todos tus equipos. La app los lee al iniciarse, luego cada minuto y
+antes de cada escritura, y los combina elemento por elemento: si añades una dirección en un equipo y una
+plantilla en otro, se quedan las dos. Cuando el mismo elemento cambia en dos equipos, gana el cambio más
+reciente y el otro equipo muestra un aviso, por ejemplo: «El elemento Apariencia se cambió en el ordenador
+Notebook. Su valor (oscuro) se ha sobrescrito.» En contraseñas y secretos el valor no se muestra. Un
+elemento eliminado no vuelve con el estado antiguo de otro equipo.
 
-- si hay una sola copia, la usa; si hay varias, te pregunta cuál;
-- te avisa de que otro equipo ya hizo copia en ella y de que las copias se
-  sobrescribirán; solo la activa cuando lo confirmas;
-- para la copia de contraseñas pide el código de recuperación **actual**; no crea uno nuevo.
+Una plantilla de un enlace se restaura sin código de recuperación solo con su zip; la ventana pide entonces volver a pegar el enlace.
+
+Las direcciones permitidas y los servidores que llegan de otro equipo se aplican enseguida. La
+sincronización nunca descarga ni elimina proyectos y no cambia la carpeta para los proyectos. Un proyecto
+que no está en este equipo se queda en la copia para descargarlo.
+
+Si activas la copia en otro equipo y ya existe una, la app la usa y combina con ella los ajustes del
+equipo; en los elementos que ya están en la copia, gana la copia. Para la copia de contraseñas, la app
+pide el código de recuperación **existente** y no crea uno nuevo. En **Ajustes → Copia de los ajustes**
+ves todos los equipos que guardan en la copia y cuándo lo hicieron por última vez.
 
 <a id="turn-off"></a>
 

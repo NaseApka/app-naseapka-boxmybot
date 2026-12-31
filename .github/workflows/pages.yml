@@ -16,10 +16,12 @@ concurrency:
 
 jobs:
   build:
-    if: ${{ !startsWith(github.repository, 'NaseApka/template-') }}
+    # Never from a release candidate (template SPEC.md §Kandidát na vydání).
+    if: ${{ !startsWith(github.repository, 'NaseApka/template-') && (github.event_name == 'workflow_dispatch' || !github.event.release.prerelease) }}
     runs-on: ubuntu-24.04
     steps:
-      # Always the newest published release, never the state of main.
+      # Always the newest published release (never a prerelease), never the
+      # state of main.
       - name: Nejnovější vydání
         id: release
         env:

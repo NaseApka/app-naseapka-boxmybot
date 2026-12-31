@@ -59,9 +59,16 @@ fn take_page_opened() -> Option<Instant> {
 /// The server works and only the built-in browser does not: local addresses
 /// are not the cause (U-36).
 fn browser_failure(detail: String) -> Failure {
+    // Linux ended it for lack of memory: the advice says so (U-109).
+    let advice = if detail.contains("browser/out_of_memory") {
+        crate::i18n::tr("diag-advice-browser-memory")
+    } else {
+        crate::i18n::tr("diag-advice-built-in-browser")
+    };
     Failure {
-        advice: crate::i18n::tr("diag-advice-built-in-browser"),
+        advice,
         detail,
+        addon: Some("browser".into()),
     }
 }
 
@@ -194,6 +201,13 @@ impl Real {
     }
 
     async fn web_server(&self) -> Result<(), Failure> {
+        // Not waited for (spec features/app/addons.md §Diagnostika, U-156).
+        if crate::addon_service::installing("browser") {
+            return Err(fail(
+                Step::WebServer,
+                crate::diagnostics::BROWSER_INSTALLING,
+            ));
+        }
         let page = format!(
             "<!doctype html><meta charset=utf-8><title>BoxMyBot</title><p>{}<script>fetch('/hello-{}')</script>",
             crate::i18n::tr("diag-test-page"),
@@ -257,20 +271,39 @@ impl Real {
             Ok(_) => return Err(fail(Step::WebServer, "another page answered")),
             Err(e) => return Err(fail(Step::WebServer, e)),
         }
-        // The built-in browser takes a screenshot of it (diagnostics.md).
+        // The built-in browser takes a screenshot of it (diagnostics.md),
+        // only with the add-on; a failed add-on is an error with advice.
+        let browser = State::load(&self.state)
+            .ok()
+            .and_then(|s| s.installed_addons.into_iter().find(|a| a.id == "browser"));
+        let failed =
+            crate::addon_service::shown_failure("browser").map(crate::addons::Status::Failed);
+        match browser.map(|a| a.status).or(failed) {
+            None => {
+                (self.on_url)(url);
+                return Err(fail(
+                    Step::WebServer,
+                    crate::diagnostics::BROWSER_NOT_INSTALLED,
+                ));
+            }
+            Some(crate::addons::Status::Failed(reason)) => {
+                return Err(Failure {
+                    advice: crate::i18n::tr("diag-advice-addon-failed"),
+                    detail: format!(
+                        "the browser add-on failed ({}); install it again in the settings",
+                        reason.code()
+                    ),
+                    addon: Some("browser".into()),
+                });
+            }
+            Some(crate::addons::Status::Installed) => {}
+        }
         let viewport =
             crate::browser::Viewport::of(None, None, None).map_err(|e| fail(Step::WebServer, e))?;
-        let (report, shot) = crate::browser::visit_project(
-            &self.linux,
-            &project,
-            None,
-            PORT,
-            "/",
-            viewport,
-            Some(false),
-        )
-        .await
-        .map_err(|e| browser_failure(format!("built-in browser: {e}")))?;
+        let (report, shot) =
+            crate::browser::visit_project(&call, &project, PORT, "/", viewport, Some(false))
+                .await
+                .map_err(|e| browser_failure(format!("built-in browser: {e}")))?;
         match (&report.navigation_error, shot) {
             (None, Some(shot)) if !shot.png.is_empty() => {}
             (error, _) => {
@@ -284,6 +317,12 @@ impl Real {
     }
 
     async fn user_browser(&self) -> Result<(), Failure> {
+        if crate::addon_service::installing("browser") {
+            return Err(fail(
+                Step::UserBrowser,
+                crate::diagnostics::BROWSER_INSTALLING,
+            ));
+        }
         let call = self.call()?;
         let project = self.project()?;
         let id = { self.server.lock().unwrap().clone() }.unwrap_or_default();
@@ -590,6 +629,14 @@ fn user_browser_answered(clicked: bool, logged_since_start: &str, wanted: &str) 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_browser_out_of_memory_is_told_in_the_advice() {
+        let f = super::browser_failure("built-in browser: browser/out_of_memory: x".into());
+        assert_eq!(f.advice, crate::i18n::tr("diag-advice-browser-memory"));
+        let f = super::browser_failure("built-in browser: browser/exited_early: x".into());
+        assert_eq!(f.advice, crate::i18n::tr("diag-advice-built-in-browser"));
+    }
+
     #[test]
     fn user_browser_needs_click_and_new_request() {
         let wanted = "/hello-abc";

@@ -64,12 +64,14 @@ impl MissingDialog {
             self.recheck = None;
         }
         if self.open.is_none()
-            && let Some(next) = list.iter().find(|m| !self.later.contains(&m.folder))
+            && let Some(next) = list
+                .iter()
+                .find(|m| !m.downloading && !self.later.contains(&m.folder))
         {
             self.open = Some((next.folder.clone(), Step::Buttons));
         }
         let (folder, mut step) = self.open.clone()?;
-        let missing = list.iter().find(|m| m.folder == folder)?;
+        let missing = list.iter().find(|m| m.folder == folder && !m.downloading)?;
         let still_gone = self.recheck.is_some_and(|at| at.elapsed() >= RECHECK);
         if self.recheck.is_some() && !still_gone {
             ctx.request_repaint_after(RECHECK);
@@ -211,6 +213,13 @@ impl MissingDialog {
 pub fn rows<'a>(ui: &mut egui::Ui, list: &'a [Missing], root: &Path) -> Option<&'a Missing> {
     let mut picked = None;
     for missing in list.iter().filter(|m| m.folder.parent() == Some(root)) {
+        if missing.downloading {
+            ui.label(tr_args(
+                "missing-row-downloading",
+                &[("project", name(&missing.folder).into())],
+            ));
+            continue;
+        }
         ui.horizontal_wrapped(|ui| {
             ui.colored_label(
                 ui.visuals().error_fg_color,
@@ -286,7 +295,21 @@ mod tests {
             folder: PathBuf::from("/root/web"),
             suggested: Some(PathBuf::from("/root/web2")),
             free: vec![PathBuf::from("/root/web2"), PathBuf::from("/root/other")],
+            downloading: false,
         }
+    }
+
+    #[test]
+    fn a_folder_being_downloaded_asks_nothing() {
+        let mut dialog = MissingDialog::default();
+        let downloading = Missing {
+            downloading: true,
+            ..missing()
+        };
+        let (texts, decided) = draw(&mut dialog, &[downloading]);
+        assert!(decided.is_none());
+        assert!(!texts.contains(&tr("missing-deleted")), "{texts}");
+        assert!(dialog.open.is_none());
     }
 
     #[test]

@@ -19,6 +19,10 @@ pub struct Missing {
     pub suggested: Option<PathBuf>,
     /// Folders of the root without their own data.
     pub free: Vec<PathBuf>,
+    /// The folder is being downloaded from the backup: not asked about,
+    /// the row says so (U-134).
+    #[serde(default)]
+    pub downloading: bool,
 }
 
 /// What the user chose in the warning.
@@ -72,6 +76,7 @@ impl Watch {
                 self.suggested.insert(folder.clone(), newest.clone());
             }
             list.push(Missing {
+                downloading: crate::downloads::is_downloading(&folder),
                 suggested: self.suggested.get(&folder).cloned(),
                 folder,
                 free: free.clone(),
@@ -89,7 +94,10 @@ pub fn resolve(projects_path: &Path, state_path: &Path, choice: &Resolve) -> Res
     match choice {
         Resolve::Recheck { .. } => Ok(()),
         Resolve::Attach { folder, to } => {
-            store::attach(&mut projects, &mut state, state_path, folder, to)
+            store::attach(&mut projects, &mut state, state_path, folder, to)?;
+            #[cfg(feature = "mcp")]
+            crate::template_updates::TemplateUpdates::global().moved(folder, to);
+            Ok(())
         }
         Resolve::Deleted { folder } => {
             if !state

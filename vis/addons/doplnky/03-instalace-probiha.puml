@@ -1,0 +1,24 @@
+' title: Průběh instalace doplňku
+' type: wireframe
+' req: addons/R2
+@startsalt
+{
+{^"<b>1 · Pracuji na tom</b>"
+  <b>Instalace doplňku Prohlížeč</b>
+  <color:#BDC3C7>▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬</color><color:#ECF0F1>▬▬▬▬▬▬▬▬</color>
+  Pracuji na tom. Chvilku počkejte,
+  agent počká, až bude doplněk připravený.
+}
+{^"<b>2 · Hotovo</b>"
+  <b>Instalace doplňku Prohlížeč</b>
+  <color:#27AE60><b>Hotovo: doplněk je nainstalovaný.</b></color>
+  <color:#27AE60>Agent může pokračovat v práci.</color>
+}
+{^"<b>3 · Instalace selhala</b>"
+  <b>Instalace doplňku Prohlížeč</b>
+  <color:#C0392B><b>Instalace se nepodařila.</b></color>
+  <color:#C0392B>Důvod: počítač nemá připojení k internetu.</color>
+  { [<color:#E67E22><b>Zkusit znovu</b></color>] }
+}
+}
+@endsalt

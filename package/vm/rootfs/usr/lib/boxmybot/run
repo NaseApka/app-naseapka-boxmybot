@@ -3,6 +3,11 @@
 # Its own control group lets `stop` find everything the command started.
 group=/run/cgroup/$USER/$1
 mkdir "$group" && echo $$ > "$group/cgroup.procs" || exit 126
+# Without the connection of the folder nothing runs; the core connects it
+# again (U-97).
+mountpoint -q ~/project || { echo "boxmybot: project_folder_lost" >&2; exit 125; }
 cd ~/project || exit 126
 export LANG=C.UTF-8 PATH="$HOME/venv/bin:$PATH"
+# git in ~/project keeps the settings of files.md §Práva (bin/git).
+export PATH="/usr/lib/boxmybot/bin:$PATH"
 exec bash -c "$2"

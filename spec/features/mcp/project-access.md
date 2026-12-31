@@ -19,7 +19,7 @@ Po povolení vrátí `granted` a `token`. Agent smí mít povolených víc proje
 
 - 32 náhodných bajtů z generátoru systému, zakódované base64url s předponou `bmb_` (`bmb_…`). Jádro ukládá jen SHA-256 tokenu v `state.yaml` (`ProjectGrant`, `entities.md`), samotný token nikam.
 - Platí jen pro svůj projekt (podle `project_id`, ne podle názvu nebo cesty), přežije restart appky i počítače a zanikne po 7 dnech bez volání s ním (`last_used_at`; kontrola při každém volání a jednou za hodinu).
-- Každý nástroj kromě `list_projects`, `request_project` a `list_templates` má povinný parametr `token` místo dřívějšího `project`. Neplatný, prošlý, odebraný nebo chybějící token vrátí chybu `project_access_required`: „This project token is not valid (missing, expired or revoked). Call request_project again to ask the user for access.“ Chyba neprozradí, ke kterému projektu token patřil.
+- Každý nástroj kromě `list_projects`, `request_project` a `list_templates` má povinný parametr `token`. Neplatný, prošlý, odebraný nebo chybějící token vrátí chybu `project_access_required`: „This project token is not valid (missing, expired or revoked). Call request_project again to ask the user for access.“ Chyba neprozradí, ke kterému projektu token patřil.
 - Smazání projektu (`projects/R17`) jeho povolení zruší. Připojení projektu k jiné složce (`projects/R17`) povolení zachová, protože jde o tentýž projekt v appce.
 
 Popisy nástrojů a odpověď `request_project` agentovi řeknou: požádat o projekt na začátku chatu, token si pamatovat pro každý projekt zvlášť a posílat ho s každým voláním (`mcp/R6`). Totéž stojí v návodu k propojení (`features/mcp/connection.md`).
@@ -34,14 +34,16 @@ Odebrat odebere najednou všechna povolení, která má projekt s tímto agentem
 
 ## Odebrání a vypršení
 
-Projekt, který po odebrání nebo vypršení nemá žádné platné povolení, jádro z Linuxu odpojí: ukončí jeho příkazy včetně příkazů na pozadí, vypne jeho zpřístupněné servery a přenosy na vzdálené servery, odpojí `~/project` a ukončí spojení projektu (`runtime.md` §Spojení jádra s Linuxem). Rozpracovaná volání s tímto tokenem skončí chybou `project_access_required`. Domov projektu v Linuxu zůstává.
+Projekt, který po odebrání nebo vypršení nemá žádné platné povolení, jádro z Linuxu odpojí: ukončí jeho příkazy včetně příkazů na pozadí, vypne jeho zpřístupněné servery a přenosy na vzdálené servery, odpojí `~/project` a ukončí spojení projektu (`runtime.md` §Spojení jádra s Linuxem). Domov projektu v Linuxu zůstává.
+
+Rozpracovaná volání s odebraným nebo prošlým tokenem skončí chybou `project_access_required` vždy, i když projekt má dál povolení jiného agenta: jádro ukončí příkazy spuštěné těmito voláními, příkazy ostatních agentů běží dál (`mcp/R22`).
 
 Linux dostane spojení projektu (a tím jeho soubory) jen pro projekty s platným povolením (`sandbox/R8`).
 
 ## Akceptační kritéria
 
 1. Automatické testy: každé volání nástroje s tokenem jiného projektu, s odebraným tokenem, s tokenem po 7 dnech nečinnosti a bez tokenu selže s `project_access_required` a nic neprovede (`mcp/R22`).
-2. Token po restartu appky i počítače platí; po odebrání v okně přestane platit do 1 s a příkazy projektu skončí (`mcp/R22`).
+2. Token po restartu appky i počítače platí; po odebrání v okně přestane platit do 1 s a rozpracovaná volání s ním skončí `project_access_required`; má-li projekt povolení jiného agenta, jeho volání a příkazy běží dál, jinak skončí všechny příkazy projektu (`mcp/R22`).
 3. Bez povolení agent z `list_projects` zjistí jen názvy; Linux nemá spojení projektu, který povolený není (`mcp/R1`, `mcp/R6`, `sandbox/R8`).
 4. Zamítnutá žádost vrátí `denied` a projekt zůstane nedostupný; žádost založení bez povolení složku nezaloží (`mcp/R6`).
 5. Jeden agent se dvěma povolenými projekty pracuje v obou souběžně, každým tokenem jen ve svém (`mcp/R6`, `mcp/R9`).

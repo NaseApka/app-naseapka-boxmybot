@@ -293,6 +293,10 @@ impl RemoteFs for Sftp {
                 .map_err(text)
         })
     }
+
+    fn rmdir<'a>(&'a mut self, path: &'a str) -> Pending<'a, ()> {
+        Box::pin(async move { self.session.remove_dir(path.to_owned()).await.map_err(text) })
+    }
 }
 
 /// FTPS with explicit TLS, passive mode only, the certificate checked by
@@ -490,6 +494,11 @@ impl RemoteFs for Ftps {
     fn remove<'a>(&'a mut self, path: &'a str) -> Pending<'a, ()> {
         let path = path.to_owned();
         Box::pin(async move { self.with(move |ftp| ftp.rm(&path)).await })
+    }
+
+    fn rmdir<'a>(&'a mut self, path: &'a str) -> Pending<'a, ()> {
+        let path = path.to_owned();
+        Box::pin(async move { self.with(move |ftp| ftp.rmdir(&path)).await })
     }
 }
 

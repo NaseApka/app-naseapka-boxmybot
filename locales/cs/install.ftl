@@ -71,6 +71,7 @@ uninstaller-size-small = méně než 1 kB
 uninstaller-size-kb = { $whole } kB
 uninstaller-size-mb = { $whole },{ $tenths } MB
 uninstaller-size-gb = { $whole },{ $tenths } GB
+uninstaller-cancelled = Odinstalace zrušena, { $app } dál běží.
 uninstaller-not-started = nespuštěno
 uninstaller-exit-code = kód { $number }
 uninstaller-cleanup-failed = Úklid před odinstalací se nepovedl: { $reason }

@@ -1,0 +1,76 @@
+' title: Průběh aktualizace šablony
+' type: sequence
+' req: templates/R11, templates/R12, templates/R13, templates/R14, projects/R16, github/R12, github/R14
+@startuml
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+skinparam defaultFontName sans-serif
+
+participant "Uživatel" as U
+participant "Appka" as A
+participant "Zdroj šablony" as Z
+participant "Agent (přes MCP)" as G
+
+note over A
+  Kontrola: otevření projektu,
+  pokyn uživatele nebo agenta
+end note
+
+A -> Z: Je novější verze?
+
+alt Odkaz neplatí
+  Z --> A: Neplatný odkaz
+  A -> U: Hláška, projekt beze změny
+else Zdroj nedostupný
+  Z --> A: Nedostupný zdroj
+  A -> U: Hláška, zkusí se při další kontrole
+else Nová verze
+  Z --> A: Nová verze (ověří se identifikátor)
+  A -> U: Dotaz: původ, verze, obsah změn
+
+  alt Potvrzení
+    U -> A: Potvrdit (chráněné soubory jen po potvrzení)
+    A -> Z: Stáhni chybějící verze po jedné
+    note right
+      Mimo složku projektu
+    end note
+    A -> A: Má projekt git?
+    alt Projekt nemá git
+      A -> U: Zapracování nezačne, nabídka zapnout git
+      opt Uživatel git zapne
+        U -> A: Zapnout git
+        A -> A: Založí git
+      end
+    end
+    A -> A: Ulož stav projektu pro návrat
+    loop pro každou chybějící verzi
+      G -> A: Přečti verzi a migrační pokyny
+      G -> G: Zapracuj podle pokynů
+      note right
+        Soubor beze změn uživatele nahradí,
+        změněný sloučí; při nejistotě se zeptá
+      end note
+      opt si není jistý
+        G -> U: Dotaz na rozhodnutí
+        U --> G: Odpověď
+      end
+      G -> A: Ohlas zapracovanou verzi
+      A -> A: Zapíše chráněné soubory (agent je nezapisuje)
+      opt Uživatel chráněný soubor změnil
+        A -> U: Nová verze tohoto souboru nepřevzata, ukázána k porovnání
+        note right
+          Soubor zůstane beze změny
+        end note
+      end
+      A -> A: Zapamatuj zapracovanou verzi
+      note right
+        Zapamatovaná verze je ve sdíleném
+        nastavení projektu (platí i na jiném počítači)
+      end note
+    end
+  else Odmítnutí
+    U -> A: Odmítnout
+    A -> A: Nabídne znovu při další kontrole
+  end
+end
+@enduml

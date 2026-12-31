@@ -39,3 +39,15 @@
 ## 2026-12-17 10:56
 
 - Schváleno člověkem
+
+## 2026-12-23 22:36
+
+- Oprava: sada ui/prvni-spusteni: nová stránka 03 Zrychlení ve Windows (nabídka zapnutí rychlé virtualizace, Windows Hypervisor Platform, podle sandbox/R14; stavy: nabídka, zapnuto a čeká na restart, nejde zapnout s důvodem). Zařazeno za výběr složky a před volbu agenta. Stránky 03–06 přejmenovány na 04–07 bez změny obsahu. Úvod _sada.md doplněn o zmínku o kroku zrychlení ve Windows.
+
+## 2026-12-23 22:38
+
+- Oprava: sada ui/prvni-spusteni, stránka 01 Úvodní obrazovka: podle změněného ui/R11 odstraněna volba samostatného účtu počítače (mimo rozsah, non-goals/R4), radio volby, hláška „Bez volby nejde pokračovat“ a druhý rámeček „2 · Samostatný účet: text pro AI“ na téže stránce. Obrazovka má jediný stav: text o souhlasu s licencí, odkaz „Zobrazit licenci“, tlačítko Pokračovat a šedá poznámka, že dokud uživatel nepokračuje, appka nezpřístupní složky ani nepřijme agenta. Úvod _sada.md: místo úvodní volby samostatného účtu počítače „úvodní souhlas s licencí“.
+
+## 2026-12-23 23:38
+
+- Schváleno člověkem

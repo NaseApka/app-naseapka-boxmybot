@@ -1,6 +1,6 @@
 #!/bin/sh
 # First program of the virtual machine: mounts the read-only image with
-# a temporary layer over it and starts the real init.
+# the writable system layer over it and starts the real init.
 export PATH=/bin
 /bin/busybox --install -s /bin
 mount -t proc proc /proc
@@ -11,9 +11,31 @@ while read -r module; do
 done < /modules/order
 mkdir -p /image /layer /root
 mount -t squashfs -o ro /dev/vda /image || { echo "BOXMYBOT-FAIL image"; poweroff -f; }
-mount -t tmpfs -o mode=755 layer /layer
-mkdir /layer/upper /layer/work
+# The writable layer of the system part is the disk with the serial
+# "system" (system.qcow2, spec features/sandbox/linux.md §Disky); without it
+# (Mac) the layer lives in memory.
+system=
+for disk in /sys/block/vd*; do
+    [ "$(cat "$disk/serial" 2>/dev/null)" = system ] && system=/dev/${disk##*/}
+done
+if [ -n "$system" ]; then
+    if ! blkid "$system" | grep -q ext4; then
+        mount --bind /dev /image/dev
+        chroot /image /sbin/mkfs.ext4 -q -E discard,lazy_itable_init=1,lazy_journal_init=1 "$system" ||
+            { echo "BOXMYBOT-FAIL system disk"; poweroff -f; }
+        umount /image/dev
+    fi
+    mount -t ext4 -o discard,noatime,noinit_itable "$system" /layer || { echo "BOXMYBOT-FAIL system disk"; poweroff -f; }
+else
+    mount -t tmpfs -o mode=755 layer /layer
+fi
+mkdir -p /layer/upper /layer/work
 mount -t overlay -o lowerdir=/image,upperdir=/layer/upper,workdir=/layer/work overlay /root
 mount --move /dev /root/dev
+# Visible in Linux for fstrim before switching off (sandbox/R13).
+if [ -n "$system" ]; then
+    mkdir -p /root/mnt/system
+    mount --move /layer /root/mnt/system
+fi
 umount /sys /proc
 exec switch_root /root /usr/lib/boxmybot/init

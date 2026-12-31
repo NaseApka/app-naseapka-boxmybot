@@ -15,7 +15,7 @@ V Linuxu složku připojí `sshfs` (režim `passive`, spuštěný jádrem přes 
 - **Pevné odkazy** se nevytvářejí (chyba „nepodporováno“); obešly by ochranu chráněných cest. Nástroje místo nich kopírují.
 - **Velikost písmen** (`projects/R13`): vytvoření nebo přejmenování na název lišící se od existujícího jen velikostí písmen selže s uvedením existujícího názvu. Samotná změna velikosti písmen téhož souboru je povolená.
 - **Názvy neplatné ve Windows** (`<>:"|?*\`, rezervovaná jména, tečka nebo mezera na konci) se odmítnou. Dvojtečka tím vylučuje i alternativní datové proudy.
-- **Práva:** soubory i složky se v Linuxu ukazují s právy 755, takže skripty jdou spustit. `chmod` a změna vlastníka uspějí bez účinku; git má proto `core.fileMode=false`.
+- **Práva:** soubory i složky se v Linuxu ukazují s právy 755, takže skripty jdou spustit. `chmod` a změna vlastníka uspějí bez účinku; git má proto `core.fileMode=false`. Čísla inode se po každém připojení mění, proto má git v projektu i `core.checkStat=minimal` (`features/github/backup.md`).
 - Přejmenování nahradí existující cíl atomicky, pokud ho Windows nedrží otevřený; jinak skončí chybou „soubor používá jiný program“.
 
 ## Chráněné cesty (`projects/R16`)

@@ -15,16 +15,18 @@
 - Mit **Arbeit anhalten** im Fenster oder im Menü des Symbols beenden Sie sofort
   alles, was Agenten tun, und schalten Linux aus. Agenten starten dann nichts, bis
   Sie **Fortsetzen** drücken.
-- Sie führt Befehle des Agenten in einem getrennten Linux aus. Darin sind Python, uv (Verwaltung
+- Sie führt Befehle des Agenten in einem getrennten Linux (Debian) aus. Darin sind Python, uv (Verwaltung
   von Python-Umgebungen), git, curl, ripgrep, jq, xmlstarlet, ImageMagick (Umwandeln,
   Verkleinern und Drehen von Bildern inkl. HEIC, JPEG, PNG und WebP), exiftool und übliche
-  Linux-Werkzeuge.
+  Linux-Werkzeuge. Weitere Programme aus Debian kann der Agent nachinstallieren.
 - Auf Wunsch startet sie einen Befehl im Hintergrund, z. B. einen Webserver, und erlaubt, seine
   Ausgabe zu lesen und ihn zu stoppen.
 - Sie legt im Projekt Git an, damit sich Versionen speichern lassen. Änderungen und Versionen zeigt
   auch das Projektdetail.
-- Sie öffnet die Seite des Projektservers im eingebauten Browser ohne Fenster, macht ein
-  Bildschirmfoto für Computer oder Handy und ermittelt Fehler auf der Seite.
+- Sie öffnet die Seite des Projektservers in einem Browser ohne Fenster, macht ein
+  Bildschirmfoto für Computer oder Handy und ermittelt Fehler auf der Seite. Der Browser
+  (Chromium) gehört nicht zur Installation: Er ist das Add-on **Browser**, das die App
+  installiert, sobald der Agent es zum ersten Mal braucht und Sie es erlauben.
 - Sie sichert Projekte in private Repositorys auf Ihrem GitHub, lädt sie auf einem
   anderen Computer herunter und sichert auch die Einstellungen der App.
 - Verschwindet ein Projektordner (umbenannt, verschoben oder gelöscht), öffnet sie binnen
@@ -44,15 +46,11 @@
   löscht der Abgleich nie.
 - Im Projektdetail setzt sie nach Bestätigung die Umgebung zurück (löscht das Home in Linux)
   oder löscht das Projekt: Der Ordner kommt in den Papierkorb, die Projektdaten in der App werden gelöscht.
-- Projektvorlagen: Sie fügen eine Zip-Datei hinzu (mit Lizenz nur nach Zustimmung) und legen
-  daraus ein Projekt an, im Fenster oder auf Anfrage des Agenten. Das Projekt erhält Dateien, Git
-  und einen Start-Prompt für den Agenten; Einstellungen aus der Vorlage gelten erst nach Ihrer
-  Bestätigung.
+- Projektvorlagen: Sie fügen eine Zip-Datei hinzu und legen daraus ein Projekt an, im Fenster oder auf Anfrage des Agenten. Das Projekt erhält den Inhalt der Zip-Datei und Git; eine Vorlage mit demselben Namen ersetzt die bisherige.
 - Der Agent speichert laufende Arbeit als Änderungen, nimmt sie an, kehrt zu früheren
   Ständen zurück und erstellt auf Ihre Anweisung Versionen, alles nur auf diesem Computer.
-- Beim ersten Start fragt sie, ob Sie sie in diesem Benutzerkonto nutzen wollen
-  oder in einem eigenen Konto (bessere Trennung der Daten vom Agenten); bis zur Wahl verbindet sich
-  kein Agent.
+- Beim ersten Start zeigt sie eine Begrüßung und einen Hinweis zur Lizenz; bis Sie
+  **Weiter** drücken, verbindet sich kein Agent.
 - Mit „Prüfen, ob alles funktioniert“ (oder `--test` in der Befehlszeile)
   prüft sie Linux, Dateien, Befehle, Webserver, Internet, erlaubte
   und nicht erlaubte Adressen, den normalen Browser und die Verbindung des Agenten. Bei Fehlern sagt sie, was
@@ -69,9 +67,11 @@
 - **Befehle laufen getrennt.** Linux hat keine Netzwerkkarte und sieht von den Dateien des Computers
   nur die, die die App ihm gibt: Ordner erlaubter Projekte, in denen der Agent
   gerade arbeitet.
-  Lässt sich die Trennung nicht sicherstellen, startet Linux nicht.
+  Lässt sich die Trennung nicht sicherstellen, startet Linux nicht. Auch das Add-on Browser
+  läuft nur in Linux, im Netz des Projekts und unter einem eigenen Benutzer, nie direkt auf
+  dem Computer.
 - **Befehle erreichen nur erlaubte Adressen.** Ohne Nachfrage nur Pakete für
-  Python und Alpine Linux. Jede weitere Adresse erlauben Sie, und zwar für ein
+  Python und für Debian. Jede weitere Adresse erlauben Sie, und zwar für ein
   Projekt: Domain, Protokoll (z. B. `https` oder `ssh`) und Port. Der Agent kann darum
   bitten; erlauben kann sie nur ein Mensch im App-Fenster. Ins lokale Netz
   und auf diesen Computer kommen Befehle nicht, außer Sie geben eine Adresse im lokalen Netz

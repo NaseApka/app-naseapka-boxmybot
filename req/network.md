@@ -1,7 +1,7 @@
 # Síť
 
 ## R1 · funkční · zákazník
-Agent přes MCP ([[mcp/R1]]) požádá o zpřístupnění serveru, který ve zvoleném projektu běží v Linuxu ([[mcp/R15]]); appka ho bez dotazu na uživatele zpřístupní na tomto počítači ([[R13]]) a vrátí adresu pro běžný prohlížeč. Každý projekt má vlastní stálé číslo portu, přidělené od 6020 výš, které se nemění ani po restartu nebo aktualizaci appky; pro další souběžný server téhož projektu appka přidělí a zapamatuje další. Je-li port na počítači zrovna obsazený, appka dočasně použije jiný a agentovi to řekne. V detailu projektu ukáže, že je stálý port obsazený, a pokud to jde zjistit, i kterým programem; po jeho uvolnění se při dalším zpřístupnění vrátí ke stálému portu. Detail projektu ([[ui/R3]]) zpřístupněné adresy ukazuje, uživatel je z něj otevře nebo vypne. Funguje to i pro server, který v Linuxu poslouchá jen na `127.0.0.1`, a appka sama neukončuje dlouho otevřená spojení, např. WebSocket. Adresa jde otevřít v běžném prohlížeči i ve vestavěném prohlížeči agentní aplikace (Claude, ChatGPT), pokud to ta aplikace dovolí.
+Agent přes MCP ([[mcp/R1]]) požádá o zpřístupnění serveru, který ve zvoleném projektu běží v Linuxu ([[mcp/R15]]); appka ho bez dotazu na uživatele zpřístupní na tomto počítači ([[R13]]) a vrátí adresu pro běžný prohlížeč. Každý projekt má vlastní stálé číslo portu, přidělené od 6020 výš, které se nemění ani po restartu nebo aktualizaci appky; pro další souběžný server téhož projektu appka přidělí a zapamatuje další. Je-li port na počítači zrovna obsazený, appka dočasně použije jiný a agentovi to řekne. V detailu projektu ukáže, že je stálý port obsazený; po jeho uvolnění se při dalším zpřístupnění vrátí ke stálému portu. Detail projektu ([[ui/R3]]) zpřístupněné adresy ukazuje, uživatel je z něj otevře nebo vypne. Funguje to i pro server, který v Linuxu poslouchá jen na `127.0.0.1`, a appka sama neukončuje dlouho otevřená spojení, např. WebSocket. Adresa jde otevřít v běžném prohlížeči i ve vestavěném prohlížeči agentní aplikace (Claude, ChatGPT), pokud to ta aplikace dovolí.
 
 ## R2 · funkční · zákazník
 Linux smí do internetu jen na výslovně povolené adresy; všechno ostatní je zablokované. Povolení je vždy trojice doména, protokol a port ([[R15]]); jiný protokol ani port na téže doméně neprojde.
@@ -10,7 +10,7 @@ Linux smí do internetu jen na výslovně povolené adresy; všechno ostatní je
 U protokolů HTTPS a HTTP jde povolená doména ([[R2]]) zadat i se zástupným znakem hvězdička, např. `*.microsoft.com`. U ostatních protokolů ([[R15]]) se zadává vždy přesný server.
 
 ## R4 · funkční · zákazník
-Appka má malý výchozí seznam domén povolených všem projektům; na ně se uživatele nikdy neptá. Obsahuje jen zdroje balíčků Alpine ([[sandbox/R5]]), balíčků Pythonu (PyPI) a verzí Pythonu ([[sandbox/R6]]). Služby, kam může kdokoli nahrávat libovolný obsah (např. GitHub, npm), v něm kromě PyPI nejsou; projekt si je přidá výjimkou ([[R5]]).
+Appka má malý výchozí seznam domén povolených všem projektům; na ně se uživatele nikdy neptá. Obsahuje jen zdroje balíčků Debianu ([[sandbox/R5]]), balíčků Pythonu (PyPI) a verzí Pythonu ([[sandbox/R6]]). Služby, kam může kdokoli nahrávat libovolný obsah (např. GitHub, npm), v něm kromě PyPI nejsou; projekt si je přidá výjimkou ([[R5]]).
 
 ## R5 · funkční · zákazník
 Nad výchozí seznam ([[R4]]) může mít každý projekt ([[projects/R1]]) vlastní výjimky – další povolené adresy ([[R2]], [[R3]]) a sady ([[R18]]).

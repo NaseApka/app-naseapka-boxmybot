@@ -22,6 +22,8 @@ use crate::update::UpdateStatus;
 
 const LOCK_FILE: &str = "core.lock";
 const ENDPOINT_FILE: &str = "core.endpoint";
+/// Version of the running core; cores before 0.3.0 do not write it.
+const VERSION_FILE: &str = "core.version";
 /// Directory of the socket outside Windows; only the user may enter it.
 #[cfg(unix)]
 const SOCKET_DIR: &str = "core-socket";
@@ -44,11 +46,20 @@ pub enum Message {
     Open,
     /// The installer or uninstaller needs the app to quit.
     Shutdown,
+    /// Like `Shutdown`, but running work of the app is confirmed by the user
+    /// first (SPEC.md §Instalátor pro Windows).
+    ShutdownConfirm,
+    /// The user's answer to `ConfirmQuit`.
+    QuitAnswer {
+        confirmed: bool,
+    },
     /// The window process introduces itself.
     WindowReady,
     /// The window saved settings; the core loads them again.
     SettingsChanged,
     InstallUpdate,
+    /// "Repair the app" in Settings.
+    RepairApp,
     /// First closing of the window: tell the user the app keeps running.
     CloseHint,
     /// The user decided a request of an agent for a domain.
@@ -60,6 +71,14 @@ pub enum Message {
     },
     /// The user decided a request of an agent for a project.
     DecideProject(crate::project_requests::Decision),
+    /// The user decided a request of an agent for an add-on (`addons/R2`).
+    DecideAddon(crate::addons::Decision),
+    /// Nainstalovat or Odinstalovat in the settings (`addons/R3`).
+    InstallAddon(String),
+    /// Opravit at a failed step of the diagnostics (`repair/R3`).
+    RepairSystem,
+    RepairAddon(String),
+    UninstallAddon(String),
     /// Zastavit práci in the window (`ui/R14`).
     StopWork,
     /// Pokračovat after it.
@@ -80,6 +99,29 @@ pub enum Message {
     ProjectOp {
         folder: std::path::PathBuf,
         delete: bool,
+        /// Smazat i profil prohlížeče (`projects/R8`).
+        #[serde(default)]
+        delete_profile: bool,
+    },
+    /// A choice about profiles of the browser (`browser/R10`, `browser/R8`).
+    #[cfg(feature = "mcp")]
+    Profile(crate::browser_profiles::ProfileAction),
+    /// Its result: the address of the window of the browser, or a refusal.
+    #[cfg(feature = "mcp")]
+    ProfileDone(Result<Option<String>, String>),
+    /// Uzavřít projekt (`projects/R19`).
+    #[cfg(feature = "mcp")]
+    CloseProject {
+        folder: std::path::PathBuf,
+    },
+    /// Result of closing a project, for its detail.
+    #[cfg(feature = "mcp")]
+    ProjectClosed(Result<crate::closing::Closed, (std::path::PathBuf, String)>),
+    /// The detail of a project opened: measure its home if it is out of
+    /// date and Linux runs (`sandbox/R13`).
+    #[cfg(feature = "mcp")]
+    MeasureHome {
+        folder: std::path::PathBuf,
     },
     /// The user added, removed or used a template.
     #[cfg(feature = "mcp")]
@@ -97,7 +139,8 @@ pub enum Message {
     /// The icon asked for this while commands of agents run: confirm it.
     Confirm(Confirm),
     /// Choice of the welcome screen (`ui/R11`).
-    AccountChoice(crate::store::AccountChoice),
+    /// Pokračovat on the welcome screen: the licence is accepted (`ui/R11`).
+    AcceptLicense,
     /// The notice about Linux without KVM was read.
     SlowLinuxNoted,
     /// Zapnout git in the detail of a project (`github/R12`).
@@ -138,6 +181,13 @@ pub enum Message {
     },
     /// Projects whose agent asks for a backup, to the window.
     BackupRequests(Vec<std::path::PathBuf>),
+    /// New versions of templates waiting for the user, to the window.
+    #[cfg(feature = "mcp")]
+    TemplateRequests(Vec<crate::template_updates::UpdateRequest>),
+    /// The preview of a pasted link the core read, to the window; without
+    /// the link (`templates/R10`).
+    #[cfg(feature = "mcp")]
+    TemplatePreview(Result<crate::template_updates::LinkPreview, String>),
     /// Zkontrolovat, že vše funguje (`ui/R5`).
     RunDiagnostics,
     /// The user closed the check (U-40).
@@ -179,8 +229,17 @@ pub enum Message {
     /// Answer to `WindowReady` when another window is already open.
     Rejected,
     Focus,
-    /// The app is quitting, the window must close.
+    /// The app is quitting, the window must close. To a `ShutdownConfirm`:
+    /// confirmed, the core quits now.
     Quit,
+    /// To the window: ask the user whether to stop the running work.
+    ConfirmQuit {
+        text: String,
+    },
+    /// To a `ShutdownConfirm`: the user is being asked.
+    QuitAsked,
+    /// To a `ShutdownConfirm`: the user keeps the app running.
+    QuitCancelled,
     Update(UpdateStatus),
     /// Requests of agents for a domain waiting for the user, after every change.
     DomainRequests(Vec<crate::domain_requests::View>),
@@ -188,6 +247,8 @@ pub enum Message {
     WorkStopped(bool),
     /// Requests of agents for a project waiting for the user.
     ProjectRequests(Vec<crate::project_requests::View>),
+    /// Requests for add-ons and their state, after every change.
+    Addons(crate::addons::Info),
     /// Servers of projects published on this computer, after every change.
     Published(Vec<crate::ports::PublishedAddress>),
     /// Projects whose folder disappeared, after every change.
@@ -229,9 +290,11 @@ pub fn acquire(dir: &Path) -> Result<Option<Primary>, String> {
         Err(TryLockError::Error(e)) => return Err(describe(e)),
     }
     // A crashed core may have left its endpoint behind.
-    match std::fs::remove_file(dir.join(ENDPOINT_FILE)) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(describe(e)),
-        _ => {}
+    for file in [ENDPOINT_FILE, VERSION_FILE] {
+        match std::fs::remove_file(dir.join(file)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(describe(e)),
+            _ => {}
+        }
     }
     Ok(Some(Primary {
         lock,
@@ -259,6 +322,7 @@ impl Drop for Primary {
     fn drop(&mut self) {
         // Leftovers are harmless: the next core removes them.
         let _ = std::fs::remove_file(self.dir.join(ENDPOINT_FILE));
+        let _ = std::fs::remove_file(self.dir.join(VERSION_FILE));
         #[cfg(unix)]
         let _ = std::fs::remove_file(self.dir.join(SOCKET_DIR).join("core.sock"));
         // Closing the file is not enough: a process being started right now
@@ -443,6 +507,7 @@ where
     let temp = endpoint.with_extension("tmp");
     std::fs::write(&temp, &name)?;
     std::fs::rename(&temp, &endpoint)?;
+    std::fs::write(primary.dir.join(VERSION_FILE), crate::VERSION)?;
 
     let on_event = Arc::new(on_event);
     std::thread::spawn(move || {
@@ -511,29 +576,117 @@ pub fn request_open(dir: &Path) -> io::Result<()> {
     }
 }
 
-/// Asks the running core to quit and waits for it. Returns whether a core
-/// was running (the installer starts it again after a failed install).
-pub fn request_quit(dir: &Path, timeout: Duration) -> Result<bool, String> {
-    if !dir.exists() {
-        return Ok(false); // the app has never run
+pub use crate::cli::QuitOutcome;
+
+/// Whether a core of an older version runs: one that listens but did not
+/// write its version (before 0.3.0), or wrote a lower one (spec
+/// features/app/distribution.md §Aktualizace).
+pub fn older_core_runs(dir: &Path) -> bool {
+    if connect(dir).is_err() {
+        return false;
     }
-    let deadline = Instant::now() + timeout;
-    let mut asked = None;
+    let running = current_version(dir);
+    is_older(running.as_deref().map(str::trim), crate::VERSION)
+}
+
+/// The version the listening core wrote right after its endpoint. One older
+/// than the endpoint was left by a core that did not end cleanly, and the
+/// core listening now (before 0.3.0) does not write any (U-119).
+fn current_version(dir: &Path) -> Option<String> {
+    let written = |name: &str| {
+        std::fs::metadata(dir.join(name))
+            .and_then(|m| m.modified())
+            .ok()
+    };
+    let (version, endpoint) = (written(VERSION_FILE)?, written(ENDPOINT_FILE)?);
+    if version < endpoint {
+        return None;
+    }
+    std::fs::read_to_string(dir.join(VERSION_FILE)).ok()
+}
+
+/// `running` is older than `mine`; an unknown or unreadable version counts
+/// as older, a newer or equal one does not.
+pub fn is_older(running: Option<&str>, mine: &str) -> bool {
+    fn parse(v: &str) -> Option<Vec<u64>> {
+        let core = v.split(['-', '+']).next()?;
+        core.split('.').map(|p| p.parse().ok()).collect()
+    }
+    match (running.and_then(parse), parse(mine)) {
+        (Some(running), Some(mine)) => running < mine,
+        (None, _) => true,
+        (Some(_), None) => false,
+    }
+}
+
+/// Asks the running core to quit and waits until it is gone. With `confirm`
+/// the core may first ask the user about running work; the wait for the
+/// answer has no limit, `timeout` applies to the quitting itself.
+/// How long a core may keep silent to `ShutdownConfirm` before it counts
+/// as one that does not know it.
+const OLD_CORE_SILENCE: Duration = Duration::from_secs(2);
+
+pub fn request_quit(dir: &Path, timeout: Duration, confirm: bool) -> Result<QuitOutcome, String> {
+    if !dir.exists() {
+        return Ok(QuitOutcome::NotRunning); // the app has never run
+    }
+    let mut deadline = Some(Instant::now() + timeout);
+    // Keep the sender: a closed connection could lose the message.
+    let mut asked: Option<(Sender, std::sync::mpsc::Receiver<Message>)> = None;
+    // A core older than 0.2.0 does not know `ShutdownConfirm` and keeps
+    // silent; it gets the plain `Shutdown` it knows (U-119). It has no
+    // background commands to confirm.
+    let mut confirm = confirm;
+    let mut answered = false;
+    let mut asked_at = Instant::now();
     loop {
         // Taking the lock proves that the core has ended.
         if acquire(dir)?.is_some() {
-            return Ok(asked.is_some());
+            return Ok(if asked.is_some() {
+                QuitOutcome::Stopped
+            } else {
+                QuitOutcome::NotRunning
+            });
         }
-        if Instant::now() >= deadline {
+        if let Some((_, answers)) = &asked {
+            while let Ok(answer) = answers.try_recv() {
+                answered = true;
+                match answer {
+                    Message::QuitAsked => deadline = None,
+                    Message::Quit => deadline = Some(Instant::now() + timeout),
+                    Message::QuitCancelled => return Ok(QuitOutcome::Cancelled),
+                    _ => {}
+                }
+            }
+        }
+        if deadline.is_some_and(|d| Instant::now() >= d) {
             return Err(tr("core-still-running"));
         }
-        // Keep the connection: a closed one could lose the message. A core
-        // that is just starting does not listen yet, so keep trying.
+        if confirm && asked.is_some() && !answered && asked_at.elapsed() >= OLD_CORE_SILENCE {
+            confirm = false;
+            asked = None;
+        }
+        // A core that is just starting does not listen yet, so keep trying.
         if asked.is_none()
-            && let Ok(connection) = connect(dir)
-            && connection.0.send(&Message::Shutdown).is_ok()
+            && let Ok((sender, mut receiver)) = connect(dir)
         {
-            asked = Some(connection);
+            let message = if confirm {
+                Message::ShutdownConfirm
+            } else {
+                Message::Shutdown
+            };
+            if sender.send(&message).is_ok() {
+                let (tx, rx) = std::sync::mpsc::channel();
+                std::thread::spawn(move || {
+                    while let Ok(Some(message)) = receiver.receive() {
+                        if tx.send(message).is_err() {
+                            return;
+                        }
+                    }
+                });
+                asked = Some((sender, rx));
+                asked_at = Instant::now();
+            }
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -543,6 +696,36 @@ pub fn request_quit(dir: &Path, timeout: Duration) -> Result<bool, String> {
 mod tests {
     use super::*;
     use std::sync::mpsc;
+
+    #[test]
+    fn only_an_older_or_unknown_core_counts_as_older() {
+        assert!(is_older(None, "0.3.0"));
+        assert!(is_older(Some("garbage"), "0.3.0"));
+        assert!(is_older(Some("0.2.0"), "0.3.0"));
+        assert!(is_older(Some("0.2.9"), "0.10.0"));
+        assert!(!is_older(Some("0.3.0"), "0.3.0"));
+        assert!(!is_older(Some("0.3.0-rc.1"), "0.3.0"));
+        assert!(!is_older(Some("0.4.0"), "0.3.0"));
+    }
+
+    #[test]
+    fn a_version_left_before_the_endpoint_does_not_count() {
+        // U-119: a core before 0.3.0 does not write its version.
+        let dir = TempDir::new("stale-version");
+        std::fs::write(dir.0.join(VERSION_FILE), crate::VERSION).unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        std::fs::write(dir.0.join(ENDPOINT_FILE), "name").unwrap();
+        assert_eq!(current_version(&dir.0), None);
+        std::thread::sleep(Duration::from_millis(50));
+        std::fs::write(dir.0.join(VERSION_FILE), crate::VERSION).unwrap();
+        assert_eq!(current_version(&dir.0).as_deref(), Some(crate::VERSION));
+    }
+
+    #[test]
+    fn no_listening_core_is_not_older() {
+        let dir = TempDir::new("older-none");
+        assert!(!older_core_runs(&dir.0));
+    }
 
     struct TempDir(PathBuf);
 
@@ -634,7 +817,10 @@ mod tests {
     #[test]
     fn quit_request_waits_for_the_core_to_end() {
         let dir = TempDir::new("quit");
-        assert!(!request_quit(&dir.0.join("missing"), Duration::ZERO).unwrap());
+        assert_eq!(
+            request_quit(&dir.0.join("missing"), Duration::ZERO, false).unwrap(),
+            QuitOutcome::NotRunning
+        );
         let primary = acquire(&dir.0).unwrap().unwrap();
         let (tx, rx) = mpsc::channel();
         serve(&primary, move |_, event| {
@@ -648,7 +834,79 @@ mod tests {
             std::thread::sleep(Duration::from_millis(200));
             drop(primary);
         });
-        assert!(request_quit(&dir.0, Duration::from_secs(5)).unwrap());
+        assert_eq!(
+            request_quit(&dir.0, Duration::from_secs(5), false).unwrap(),
+            QuitOutcome::Stopped
+        );
+        core.join().unwrap();
+    }
+
+    /// While the user is asked the limit does not run; the answer decides.
+    #[test]
+    fn confirmed_quit_waits_for_the_user() {
+        for confirmed in [false, true] {
+            let dir = TempDir::new(if confirmed {
+                "confirm-yes"
+            } else {
+                "confirm-no"
+            });
+            let primary = acquire(&dir.0).unwrap().unwrap();
+            let (tx, rx) = mpsc::channel();
+            serve(&primary, move |_, event| {
+                if let ConnEvent::Opened(sender) = event {
+                    tx.send(sender).unwrap();
+                }
+            })
+            .unwrap();
+            let core = std::thread::spawn(move || {
+                let sender = rx.recv().unwrap();
+                sender.send(&Message::QuitAsked).unwrap();
+                std::thread::sleep(Duration::from_millis(400));
+                if confirmed {
+                    sender.send(&Message::Quit).unwrap();
+                    drop(primary);
+                } else {
+                    sender.send(&Message::QuitCancelled).unwrap();
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+            });
+            let expected = if confirmed {
+                QuitOutcome::Stopped
+            } else {
+                QuitOutcome::Cancelled
+            };
+            assert_eq!(
+                request_quit(&dir.0, Duration::from_millis(150), true).unwrap(),
+                expected
+            );
+            core.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn an_old_core_without_confirmation_gets_a_plain_shutdown() {
+        // U-119: cores before 0.2.0 ignore ShutdownConfirm.
+        let dir = TempDir::new("old-core");
+        let primary = acquire(&dir.0).unwrap().unwrap();
+        let (tx, rx) = mpsc::channel();
+        serve(&primary, move |_, event| {
+            if let ConnEvent::Message(message) = event {
+                let _ = tx.send(message);
+            }
+        })
+        .unwrap();
+        let core = std::thread::spawn(move || {
+            loop {
+                if rx.recv().unwrap() == Message::Shutdown {
+                    drop(primary);
+                    return;
+                }
+            }
+        });
+        assert_eq!(
+            request_quit(&dir.0, Duration::from_secs(10), true).unwrap(),
+            QuitOutcome::Stopped
+        );
         core.join().unwrap();
     }
 
@@ -656,7 +914,7 @@ mod tests {
     fn quit_request_reports_a_stuck_core() {
         let dir = TempDir::new("stuck");
         let _primary = acquire(&dir.0).unwrap().unwrap();
-        assert!(request_quit(&dir.0, Duration::from_millis(150)).is_err());
+        assert!(request_quit(&dir.0, Duration::from_millis(150), false).is_err());
     }
 
     #[test]

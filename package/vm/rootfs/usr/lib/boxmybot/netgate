@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-# netgate: the network gate of one project (spec features/network/domains.md
+# netgate [<namespace>]: the network gate of one project (spec features/network/domains.md
 # §Cesta do internetu). Runs as the user of the project in its network
 # namespace. nftables redirect every outgoing TCP connection here and DNS to
 # the DNS port. The gate checks nothing: it hands each connection to the core
@@ -10,8 +10,10 @@
 #   "D <name>\n", answered by "1\n" (the name exists) or "0\n".
 import asyncio
 import ipaddress
+import os
 import socket
 import struct
+import sys
 
 GATE_PORT = 1080
 DNS_PORT = 1053
@@ -151,11 +153,42 @@ async def dns_tcp(reader, writer):
     writer.close()
 
 
+def listening(namespace):
+    """Sockets of the gate, in the network namespace `namespace` when given
+    (the namespace `system` of apt, spec features/sandbox/linux.md
+    §Systémové balíčky): the gate itself stays in the namespace that reaches
+    the core."""
+    own = None
+    if namespace:
+        own = os.open("/proc/self/ns/net", os.O_RDONLY)
+        target = os.open(f"/run/netns/{namespace}", os.O_RDONLY)
+        os.setns(target, os.CLONE_NEWNET)
+        os.close(target)
+    try:
+        udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        udp.bind(("127.0.0.1", DNS_PORT))
+        tcp = []
+        for port in (DNS_PORT, GATE_PORT):
+            server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            server.bind(("127.0.0.1", port))
+            server.listen(256)
+            server.setblocking(False)
+            tcp.append(server)
+        udp.setblocking(False)
+        return udp, tcp[0], tcp[1]
+    finally:
+        if own is not None:
+            os.setns(own, os.CLONE_NEWNET)
+            os.close(own)
+
+
 async def main():
     loop = asyncio.get_running_loop()
-    await loop.create_datagram_endpoint(Dns, local_addr=("127.0.0.1", DNS_PORT))
-    dns = await asyncio.start_server(dns_tcp, "127.0.0.1", DNS_PORT)
-    gate = await asyncio.start_server(connection, "127.0.0.1", GATE_PORT, backlog=256)
+    udp, dns_socket, gate_socket = listening(sys.argv[1] if len(sys.argv) > 1 else None)
+    await loop.create_datagram_endpoint(Dns, sock=udp)
+    dns = await asyncio.start_server(dns_tcp, sock=dns_socket)
+    gate = await asyncio.start_server(connection, sock=gate_socket)
     print("NETGATE-READY", flush=True)
     async with gate, dns:
         await asyncio.gather(gate.serve_forever(), dns.serve_forever())

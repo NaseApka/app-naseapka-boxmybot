@@ -26,3 +26,4 @@ Každý výskyt hodnoty tajemství projektu se ve výstupu nahradí `***` dřív
 2. Po limitu nezůstane žádný potomek příkazu (`mcp/R14`).
 3. Server spuštěný na pozadí běží mezi voláními a po zastavení uvolní port (`mcp/R15`).
 4. `echo $SECRET` vrátí `***` v přímém výstupu, na pozadí i v uloženém souboru (`mcp/R19`).
+5. Automatický test: po ukončení `sshfs` (resp. připojení složky) v Linuxu se další příkaz projektu nespustí, projekt se uzavře včetně příkazů na pozadí a složka se připojí znovu; nepovede-li se to, volání vrátí `project_folder_lost` a do prázdného `~/project` nic nezapíše (`sandbox/R17`, `projects/R19`).

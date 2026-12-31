@@ -8,5 +8,5 @@ if [ -d "$group" ]; then
     find "$group" -depth -type d -exec rmdir {} +
 fi
 ip netns del "$2" 2>/dev/null
-rm -f "/run/boxmybot/input-$1" "/run/boxmybot/sshd-$1"
+rm -f "/run/boxmybot/input-$1" "/run/boxmybot/sshd-$1" "/run/boxmybot/serve-$1.pid"
 exit 0

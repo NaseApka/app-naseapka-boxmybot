@@ -90,6 +90,7 @@ pub enum Component {
     Files,
     Network,
     Browser,
+    Addons,
     Github,
     SettingsBackup,
     Remote,
@@ -110,6 +111,7 @@ impl Component {
             Self::Files => "files",
             Self::Network => "network",
             Self::Browser => "browser",
+            Self::Addons => "addons",
             Self::Github => "github",
             Self::SettingsBackup => "settings_backup",
             Self::Remote => "remote",
@@ -517,6 +519,8 @@ impl Record {
             let part = self.component.name();
             let _ = writeln!(std::io::stderr(), "{part} {}: {detail}", self.event);
         }
+        #[cfg(test)]
+        caught::push(&self);
         if let Some(book) = BOOK.get() {
             book.send(self);
         }
@@ -570,6 +574,19 @@ pub fn secret(value: &str) {
     }
 }
 
+/// `text` with every known secret value replaced by `***`.
+pub fn masked(text: &str) -> String {
+    let mut value = Value::String(text.to_owned());
+    mask(
+        &mut value,
+        &SECRETS.lock().unwrap_or_else(|e| e.into_inner()),
+    );
+    match value {
+        Value::String(text) => text,
+        _ => String::new(),
+    }
+}
+
 fn mask(value: &mut Value, secrets: &BTreeSet<String>) {
     match value {
         Value::String(text) => {
@@ -584,6 +601,36 @@ fn mask(value: &mut Value, secrets: &BTreeSet<String>) {
 }
 
 static BOOK: OnceLock<Sending> = OnceLock::new();
+
+/// Records of unit tests, which have no book: event names with the error
+/// code and tags, for checks that an event was recorded.
+#[cfg(test)]
+pub mod caught {
+    use std::sync::Mutex;
+
+    static CAUGHT: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    pub(super) fn push(record: &super::Record) {
+        let mut line = format!(
+            "{} {}",
+            record.event,
+            record.error_code.as_deref().unwrap_or("-")
+        );
+        for (k, v) in &record.fields {
+            line.push_str(&format!(" {k}={v}"));
+        }
+        CAUGHT.lock().unwrap_or_else(|e| e.into_inner()).push(line);
+    }
+
+    /// Caught lines containing every one of `parts`.
+    pub fn any(parts: &[&str]) -> bool {
+        CAUGHT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .any(|l| parts.iter().all(|p| l.contains(p)))
+    }
+}
 
 enum Order {
     Write(Box<(Timestamp, Map<String, Value>, Record)>),

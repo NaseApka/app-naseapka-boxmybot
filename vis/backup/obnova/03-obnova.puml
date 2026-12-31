@@ -3,19 +3,20 @@
 ' req: backup/R5, backup/R3, backup/R7, github/R1
 @startsalt
 {
-{^"<b>1 · Jediná záloha</b>"
+{^"<b>1 · Nalezená záloha</b>"
   GitHub | <color:#27AE60>připojen</color>
   --
-  Záloha: Hlavní záloha (poslední záloha včera, z počítače Notebook v kanceláři)
+  Záloha v účtu: nalezena (poslední změna včera)
   [ Pokračovat ]
 }
-{^"<b>2 · Výběr zálohy</b>"
+{^"<b>2 · Projekty ke stažení</b>"
   GitHub | <color:#27AE60>připojen</color>
   --
-  {^"Zálohy na účtu"
-    (o) Hlavní záloha (poslední záloha včera, z počítače Notebook v kanceláři)
-    ( ) Pracovní počítač (poslední záloha loni)
-  }
+  Appka převezme sdílené nastavení appky a projektů.
+  Zaškrtněte projekty, které se stáhnou na tento počítač:
+  [X] Ukázka
+  [ ] Archiv faktur
+  <color:#757575>Projekt, který není v záloze a jehož složka na tomto počítači chybí, se neobnoví. Appka ho vyjmenuje.</color>
   [ Pokračovat ]
 }
 {^"<b>3 · Zadání obnovovacího kódu</b>"
@@ -39,8 +40,8 @@
   { [ Potvrdit vše najednou ] | [ Potvrdit po jednom ] }
 }
 {^"<b>5 · Bez kódu</b>"
-  <color:#B35C00>Bez kódu se obnovilo všechno kromě hesel.</color>
-  Projekty a nastavení jsou na místě.
+  <color:#B35C00>Bez kódu se obnovilo všechno kromě hesel a profilů prohlížeče.</color>
+  Sdílené nastavení a projekty jsou na místě.
   {^"Hesla k novému zadání"
     API_KLIC (projekt Ukázka)
     PRISTUPOVY_TOKEN (projekt Ukázka)

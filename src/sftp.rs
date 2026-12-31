@@ -78,6 +78,8 @@ struct Server {
     next: u64,
     /// Told what Linux changes itself (`projects/R12`).
     known: Arc<Known>,
+    /// Told when the server is gone and holds nothing of the folder.
+    released: Option<tokio::sync::oneshot::Sender<()>>,
 }
 
 impl Drop for Server {
@@ -87,6 +89,7 @@ impl Drop for Server {
         for (_, path) in self.writing.drain() {
             self.known.written(&path);
         }
+        let _ = self.released.take().map(|r| r.send(()));
     }
 }
 
@@ -105,12 +108,21 @@ impl<S: AsyncRead + Unpin> AsyncRead for Ending<S> {
         cx: &mut Context<'_>,
         buf: &mut tokio::io::ReadBuf<'_>,
     ) -> Poll<std::io::Result<()>> {
-        let told = |end: &mut tokio::sync::oneshot::Receiver<()>| Pin::new(end).poll(cx).is_ready();
-        if self.ended || self.end.as_mut().is_some_and(told) {
-            self.ended = true;
+        if self.is_ended(cx) {
             return Poll::Ready(Ok(()));
         }
         Pin::new(&mut self.stream).poll_read(cx, buf)
+    }
+}
+
+impl<S> Ending<S> {
+    /// Whether the session was ended; also wakes a waiting write.
+    fn is_ended(&mut self, cx: &mut Context<'_>) -> bool {
+        let told = |end: &mut tokio::sync::oneshot::Receiver<()>| Pin::new(end).poll(cx).is_ready();
+        if !self.ended && self.end.as_mut().is_some_and(told) {
+            self.ended = true;
+        }
+        self.ended
     }
 }
 
@@ -120,6 +132,11 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Ending<S> {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<std::io::Result<usize>> {
+        // A blocked output must not keep the session alive (runtime.md
+        // §Datový port složky projektu, bod 4).
+        if self.is_ended(cx) {
+            return Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()));
+        }
         Pin::new(&mut self.stream).poll_write(cx, buf)
     }
 
@@ -142,14 +159,16 @@ pub async fn serve(
     serve_until(stream, fs, stats, None, known).await;
 }
 
-/// Like [`serve`], also until the other side of `end` is dropped.
+/// Like [`serve`], also until the other side of `end` is dropped. The
+/// result is told when the server no longer holds the folder.
 pub async fn serve_until(
     stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
     fs: Arc<ProjectFs>,
     stats: Arc<Stats>,
     end: Option<tokio::sync::oneshot::Receiver<()>>,
     known: Arc<Known>,
-) {
+) -> tokio::sync::oneshot::Receiver<()> {
+    let (released, gone) = tokio::sync::oneshot::channel();
     let stream = Ending {
         stream,
         end,
@@ -162,8 +181,10 @@ pub async fn serve_until(
         writing: HashMap::new(),
         next: 0,
         known,
+        released: Some(released),
     };
     russh_sftp::server::run(stream, server).await;
+    gone
 }
 
 type Reply<T> = Result<T, StatusReply>;

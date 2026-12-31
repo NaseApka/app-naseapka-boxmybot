@@ -95,6 +95,7 @@ une réponse avec l'indicateur `isError` et une explication en anglais.
 | Erreur | Cause et étape suivante |
 |---|---|
 | `project_access_required: …` | jeton absent, d'un autre projet, retiré ou expiré ; refaire la demande avec l'outil `request_project` |
+| `project_closing: …` | le projet est en cours de fermeture ; attendre l’utilisateur, puis répéter l’appel |
 | `the folder of project … was not found …` | le dossier d'un projet autorisé a disparu ; l'utilisateur l'associe à un autre dossier dans la fenêtre |
 | `the folder for projects is not chosen yet …` | aucun dossier n'est encore choisi dans la fenêtre de l'appli ; l'utilisateur le choisit |
 | `the projects folder is not available: …` | le dossier des projets a disparu ou n'est pas accessible ; l'utilisateur corrige cela dans la fenêtre |
@@ -150,7 +151,7 @@ L'appel attend la décision 60 s au maximum.
 |---|---|---|---|
 | `name` | texte | oui | nom du projet |
 | `create` | oui/non | non | `true` crée un nouveau projet ; par défaut `false` |
-| `template` | texte | non | `id` du modèle issu de `list_templates` pour le nouveau projet (uniquement avec `create: true`) |
+| `template` | texte | non | `template_id` ou nom d'un modèle de `list_templates` pour le nouveau projet (seulement avec `create: true`) |
 | `reason` | texte | non | pourquoi l'agent a besoin du projet, pour l'utilisateur ; 500 caractères au maximum |
 
 **Renvoie :** `{"status": "granted", "project": "web", "token": "bmb_…", …}`
@@ -165,10 +166,8 @@ existant. `invalid name "…": …` — nom refusé par Windows. `unknown templa
 le modèle n'est pas ajouté ; `template needs create: true`.
 
 **Limites :** le dossier du nouveau projet n'est créé qu'après autorisation.
-Un projet issu d'un modèle reçoit les fichiers et la licence du modèle, git et
-un premier état enregistré ; les réglages du modèle ne s'appliquent qu'après
-confirmation par l'utilisateur dans la fenêtre (`get_environment` affiche
-`settings_pending`). Après un refus,
+Un projet issu d'un modèle reçoit le contenu du zip du modèle, git et
+un premier état enregistré. Après un refus,
 l'appli rejette sans demander, pendant 10 minutes, toute nouvelle demande du
 même agent pour le même projet. Les majuscules du nom n'ont pas d'importance.
 
@@ -343,7 +342,7 @@ erreurs communes concernant le projet et Linux.
 **Limites :**
 
 - Internet uniquement vers les adresses autorisées (par défaut : paquets
-  Python et Alpine),
+  Python et Debian),
 - sans droits d'administrateur et sans possibilité de poser une question
   pendant l'exécution,
 - quand le délai expire, la commande s'arrête avec tout ce qu'elle a lancé,
@@ -524,16 +523,30 @@ en chargement après 30 s, la réponse contient `still_loading`. Une page plus
 longue est rognée et `cut_at_px` est indiqué. Les connexions bloquées sont
 dans `blocked_connections`.
 
+**Module Navigateur.** Le navigateur (Chromium) ne fait pas partie de
+l'installation, c'est un module. S'il manque, l'appli affiche dans la fenêtre
+une demande avec les boutons Installer et Refuser, et l'appel attend au
+maximum 30 s. Si le module est prêt d'ici là, l'appel s'exécute aussitôt.
+Sinon, il renvoie un résultat normal, pas une erreur :
+`{"status": "addon_preparing", "message": …}`. L'agent relance alors l'appel
+tout de suite et réessaie pendant au moins 5 minutes. Le navigateur tourne
+uniquement dans Linux, dans le réseau du projet et sous son propre
+utilisateur, jamais directement sur l'ordinateur.
+
 **Erreurs :** valeurs non autorisées de `device`, `width`, `height` et `path` ;
-erreurs communes concernant le projet et Linux. Si le serveur ne tourne pas,
-la réponse contient `navigation_error`.
+`addon_denied` si l'utilisateur a refusé l'installation du module (l'agent ne
+réessaie pas et dit à l'utilisateur que le module peut être installé dans les
+Paramètres de l'appli ; l'appli ne propose plus un module refusé) ;
+`addon_install_failed` avec la raison `no_internet` (pas d'Internet),
+`repository_error` (le dépôt Debian n'a pas fourni les paquets), `disk_full`
+(manque d'espace disque) ou `check_failed` (le module ne fonctionnait pas après
+l'installation) ; erreurs communes concernant le projet et Linux. Si le
+serveur ne tourne pas, la réponse contient `navigation_error`.
 
 **Limites :** la page n'atteint que les serveurs de ce projet (adresse
 `localhost`) et les domaines autorisés pour le projet ; un autre projet, un
 autre port de l'ordinateur, les fichiers locaux et les téléchargements sont
-impossibles. Chaque appel lance un nouveau navigateur avec un profil vide, qui
-se ferme après le résultat. Les appels simultanés s'attendent les uns les
-autres.
+impossibles. Chaque appel lance un nouveau navigateur avec le profil rattaché au projet, ou sans profil avec un profil temporaire vide, qui se ferme après le résultat. Au plus un navigateur fonctionne à la fois dans Linux ([outils du navigateur](#browser-tools)).
 
 <a id="get-page-status"></a>
 
@@ -556,9 +569,222 @@ console, les exceptions non gérées et les Promise rejetées avec la source et
 la ligne, les requêtes en échec (`failed_requests`) et les connexions bloquées
 (`blocked_connections`).
 
-**Erreurs :** les mêmes que pour `take_screenshot`.
+**Module Navigateur :** comme pour `take_screenshot`, y compris le résultat
+`addon_preparing`.
+
+**Erreurs :** les mêmes que pour `take_screenshot`, y compris `addon_denied`
+et `addon_install_failed`.
 
 **Limites :** les mêmes que pour `take_screenshot`.
+
+<a id="browser-tools"></a>
+
+## browser_open, browser_snapshot et autres outils du navigateur
+
+Un navigateur du projet qui reste ouvert entre les appels. Il utilise le
+profil du navigateur que l'utilisateur a rattaché au projet dans son détail,
+et son mode pour l'agent. Sans profil, il fonctionne avec un profil
+temporaire vide et l'agent a le contrôle complet. Tous les outils prennent
+`token` et ont besoin du module Navigateur comme `take_screenshot`.
+
+| Outil | Autres paramètres | Mode | Ce qu'il fait |
+|---|---|---|---|
+| `browser_open` | `url` | consultation | ouvre une adresse `http` ou `https` (`localhost:<port>` est un serveur du projet) et renvoie la même chose que `browser_snapshot` |
+| `browser_snapshot` | – | consultation | adresse, titre et texte de la page ; les liens et les commandes ont des repères `e<N>` |
+| `browser_screenshot` | `full_page` | consultation | capture de la page dans `~/tmp/screenshots/` |
+| `browser_page_status` | – | consultation | adresse et titre de la page et connexions bloquées |
+| `browser_back` | – | consultation | retour dans l'historique |
+| `browser_click` | `ref` | contrôle complet | clique sur l'élément `e<N>` du dernier `browser_snapshot` |
+| `browser_fill` | `ref`, `value`, `submit` | contrôle complet | vide le champ et saisit le texte ; `submit: true` appuie ensuite sur Entrée |
+| `browser_select` | `ref`, `option` | contrôle complet | choisit un élément d'une liste par sa valeur ou son texte |
+| `browser_download` | `ref` | contrôle complet | télécharge un fichier depuis un lien dans `~/tmp/downloads/`, au plus 1 Go et 5 minutes ; renvoie le chemin et la taille |
+| `browser_close` | – | – | ferme le navigateur |
+
+**Mode :** en « consultation seule », les outils du contrôle complet
+renvoient `browser/view_only` et la page ne reçoit aucune saisie.
+L'utilisateur active le contrôle complet dans les Réglages, au profil. Même
+l'ouverture d'une page ne garantit pas que rien ne change sur un service.
+
+**Erreurs :** `browser/stale_ref` (la page a changé depuis le dernier
+`browser_snapshot` ; rappelez-le), `browser/in_use_by_user` (l'utilisateur
+utilise le navigateur du projet dans sa fenêtre), `browser/out_of_memory` (Linux n’a pas assez de mémoire pour le navigateur ; l’utilisateur l’augmente à au moins 1024 Mo dans les Paramètres), `browser/busy` (un autre
+projet utilise le navigateur ; réessayez dans un moment ; si la session de navigateur de ce projet tourne, `take_screenshot` et `get_page_status` renvoient tout de suite `browser/busy` – faites la capture dans la session avec `browser_screenshot`, ou terminez-la avec `browser_close`), `browser/bad_url`
+(un schéma autre que `http` et `https`), les erreurs de téléchargement avec
+la taille et les erreurs communes.
+
+**Limites :** seules les règles réseau du projet limitent les adresses ; un
+domaine non autorisé se termine par une connexion bloquée. Après 10 minutes
+sans appel, le navigateur se ferme. Au plus un navigateur fonctionne à la
+fois dans Linux.
+
+<a id="browser-open"></a>
+
+## browser_open
+
+Ouvre une adresse dans le navigateur du projet. Voir [outils du navigateur](#browser-tools).
+
+| Paramètre | Type | Obligatoire | Signification |
+|---|---|---|---|
+| `token` | texte | oui | jeton du projet issu de `request_project` |
+| `url` | texte | oui | une adresse `http` ou `https` ; `localhost:<port>` est un serveur du projet |
+
+**Renvoie :** l'adresse, le titre et le texte de la page avec les repères comme `browser_snapshot`, et les connexions bloquées.
+
+**Erreurs :** `browser/bad_url` pour un schéma autre que `http` et `https` ; sinon comme les autres outils du navigateur.
+
+**Limites :** Un domaine non autorisé se termine par une connexion bloquée. Même l'ouverture d'une page ne garantit pas que rien ne change sur un service.
+
+<a id="browser-snapshot"></a>
+
+## browser_snapshot
+
+Décrit la page actuelle du navigateur du projet. Voir [outils du navigateur](#browser-tools).
+
+| Paramètre | Type | Obligatoire | Signification |
+|---|---|---|---|
+| `token` | texte | oui | jeton du projet issu de `request_project` |
+
+**Renvoie :** l'adresse, le titre et le texte de la page issus de l'arbre d'accessibilité ; les liens et les commandes ont des repères `e<N>`.
+
+**Erreurs :** `browser/in_use_by_user`, `browser/busy` et les erreurs communes.
+
+**Limites :** Les repères ne valent que jusqu'au prochain changement de la page.
+
+<a id="browser-screenshot"></a>
+
+## browser_screenshot
+
+Enregistre une capture de la page actuelle dans `~/tmp/screenshots/`. Voir [outils du navigateur](#browser-tools).
+
+| Paramètre | Type | Obligatoire | Signification |
+|---|---|---|---|
+| `token` | texte | oui | jeton du projet issu de `request_project` |
+| `full_page` | oui/non | non | toute la longueur de la page, 16 000 px au maximum |
+
+**Renvoie :** le chemin de la capture, la largeur et la hauteur ; l'agent la regarde avec `read_file`.
+
+**Erreurs :** `browser/in_use_by_user`, `browser/busy` et les erreurs communes.
+
+**Limites :** Une page plus longue est coupée à 16 000 px, avec `cut_at_px`.
+
+<a id="browser-page-status"></a>
+
+## browser_page_status
+
+Indique sur quelle page se trouve le navigateur du projet. Voir [outils du navigateur](#browser-tools).
+
+| Paramètre | Type | Obligatoire | Signification |
+|---|---|---|---|
+| `token` | texte | oui | jeton du projet issu de `request_project` |
+
+**Renvoie :** l'adresse et le titre de la page et les connexions bloquées depuis le dernier appel.
+
+**Erreurs :** `browser/in_use_by_user`, `browser/busy` et les erreurs communes.
+
+**Limites :** Ne recharge pas la page.
+
+<a id="browser-back"></a>
+
+## browser_back
+
+Revient d'une page dans l'historique du navigateur du projet. Voir [outils du navigateur](#browser-tools).
+
+| Paramètre | Type | Obligatoire | Signification |
+|---|---|---|---|
+| `token` | texte | oui | jeton du projet issu de `request_project` |
+
+**Renvoie :** l'adresse et le titre de la page précédente.
+
+**Erreurs :** `browser/in_use_by_user`, `browser/busy` et les erreurs communes.
+
+**Limites :** Sans page précédente, renvoie `browser/no_history`.
+
+<a id="browser-click"></a>
+
+## browser_click
+
+Clique au milieu d'un élément du dernier `browser_snapshot`. Voir [outils du navigateur](#browser-tools).
+
+| Paramètre | Type | Obligatoire | Signification |
+|---|---|---|---|
+| `token` | texte | oui | jeton du projet issu de `request_project` |
+| `ref` | texte | oui | le repère `e<N>` d'un élément du dernier `browser_snapshot` |
+
+**Renvoie :** l'adresse et le titre de la page après le clic.
+
+**Erreurs :** `browser/view_only` en consultation seule, `browser/stale_ref`, `browser/in_use_by_user`, `browser/busy` et les erreurs communes.
+
+**Limites :** Nécessite le contrôle complet dans le profil du projet ; sans profil, l'agent l'a toujours.
+
+<a id="browser-fill"></a>
+
+## browser_fill
+
+Remplit un champ du dernier `browser_snapshot`. Voir [outils du navigateur](#browser-tools).
+
+| Paramètre | Type | Obligatoire | Signification |
+|---|---|---|---|
+| `token` | texte | oui | jeton du projet issu de `request_project` |
+| `ref` | texte | oui | le repère `e<N>` d'un élément du dernier `browser_snapshot` |
+| `value` | texte | oui | le texte saisi dans le champ ; le champ est vidé d'abord |
+| `submit` | oui/non | non | appuie ensuite sur Entrée |
+
+**Renvoie :** l'adresse et le titre de la page ensuite.
+
+**Erreurs :** `browser/view_only` en consultation seule, `browser/stale_ref`, `browser/in_use_by_user`, `browser/busy` et les erreurs communes.
+
+**Limites :** Nécessite le contrôle complet dans le profil du projet ; sans profil, l'agent l'a toujours.
+
+<a id="browser-select"></a>
+
+## browser_select
+
+Choisit un élément d'une liste du dernier `browser_snapshot`. Voir [outils du navigateur](#browser-tools).
+
+| Paramètre | Type | Obligatoire | Signification |
+|---|---|---|---|
+| `token` | texte | oui | jeton du projet issu de `request_project` |
+| `ref` | texte | oui | le repère `e<N>` d'un élément du dernier `browser_snapshot` |
+| `option` | texte | oui | la valeur ou le texte visible d'un élément de la liste |
+
+**Renvoie :** l'adresse et le titre de la page ensuite.
+
+**Erreurs :** `browser/view_only` en consultation seule, `browser/stale_ref`, `browser/in_use_by_user`, `browser/busy` et les erreurs communes ; `browser/no_option` si la liste n'a pas cet élément.
+
+**Limites :** Nécessite le contrôle complet dans le profil du projet ; sans profil, l'agent l'a toujours.
+
+<a id="browser-download"></a>
+
+## browser_download
+
+Clique sur un lien et attend le téléchargement d'un fichier. Voir [outils du navigateur](#browser-tools).
+
+| Paramètre | Type | Obligatoire | Signification |
+|---|---|---|---|
+| `token` | texte | oui | jeton du projet issu de `request_project` |
+| `ref` | texte | oui | le repère `e<N>` d'un élément du dernier `browser_snapshot` |
+
+**Renvoie :** le chemin du fichier dans `~/tmp/downloads/` et sa taille.
+
+**Erreurs :** `browser/view_only` en consultation seule, `browser/stale_ref`, `browser/in_use_by_user`, `browser/busy` et les erreurs communes ; une erreur avec la taille si le fichier ne tient pas dans `~/tmp`, dépasse 1 Go ou ne se télécharge pas en 5 minutes.
+
+**Limites :** Nécessite le contrôle complet dans le profil du projet ; sans profil, l'agent l'a toujours.
+
+<a id="browser-close"></a>
+
+## browser_close
+
+Ferme le navigateur du projet ouvert par les outils du navigateur. Voir [outils du navigateur](#browser-tools).
+
+| Paramètre | Type | Obligatoire | Signification |
+|---|---|---|---|
+| `token` | texte | oui | jeton du projet issu de `request_project` |
+
+**Renvoie :** `closed` : si le navigateur fonctionnait.
+
+**Erreurs :** les erreurs communes sur le projet.
+
+**Limites :** Les données d'un navigateur sans profil disparaissent ; un profil rattaché est enregistré si la sauvegarde est activée.
 
 <a id="init-git"></a>
 
@@ -609,6 +835,37 @@ réécriture de l'historique, la suppression d'une branche et la modification
 d'une étiquette sont refusées. Le jeton GitHub ne se trouve jamais dans
 Linux.
 
+<a id="close-project"></a>
+
+## close_project
+
+Ferme le projet, par exemple quand l’utilisateur dit « on s’arrête pour
+aujourd’hui ». Arrête ses commandes, y compris en arrière-plan, le
+navigateur, les serveurs publiés et la connexion avec Linux, et déconnecte
+le dossier du projet. N’enregistre et n’envoie rien.
+
+| Paramètre | Type | Obligatoire | Signification |
+|---|---|---|---|
+| `token` | texte | oui | jeton du projet obtenu par `request_project` |
+
+**Renvoie :** `status: "closed"`, les commandes arrêtées (`ended_commands`),
+les ports des serveurs publiés arrêtés (`ended_published_servers`), si le
+navigateur s’est fermé (`browser_ended`), ce qu’il est advenu du profil de
+navigateur (`profile`) et l’état de git (`git` : nombre de fichiers non
+enregistrés `unsaved_files` et d’états non envoyés sur GitHub
+`unpushed_states`). S’il y en a, `git.note` précise que l’application ne
+les enregistre ni ne les envoie.
+
+**Erreurs :** erreurs communes liées au projet ; `project_closing` pendant
+la fermeture du projet.
+
+**Limites :** ne démarre pas Linux. Enregistrez avant l’appel le travail à
+conserver. L’autorisation reste : l’appel suivant avec le même jeton
+réutilise aussitôt le projet. Si le projet ne tourne pas, l’état de git est
+le dernier connu de la fenêtre.
+
+Le dernier état connu de git porte l'heure où il a été relevé (`last_known_at`) ; s'il n'y en a pas, la réponse contient `git_status: "unknown"` et l'état sera connu au prochain travail dans le projet. Linux ne démarre pas pour la fermeture, le profil est seulement détaché.
+
 <a id="get-environment"></a>
 
 ## get_environment
@@ -630,6 +887,8 @@ rendus accessibles ;
 l'état de la sauvegarde ; `home_recreated` si le dossier personnel a été
 recréé vide.
 
+Il renvoie aussi le modèle du projet (`template`) avec la version appliquée et le même état que `check_template_update` ; rien pour un projet sans modèle.
+
 **Erreurs :** erreurs communes concernant le projet.
 
 **Limites :** l'état de la sauvegarde (`backup`) indique si elle est activée,
@@ -640,13 +899,14 @@ l'utilisateur l'a désactivée.
 
 ## install_package
 
-Installe un paquet système Alpine Linux (par exemple `ffmpeg`) depuis le
-dépôt officiel. Le paquet est commun à tous les projets.
+Installe un paquet Debian (par exemple `ffmpeg`) depuis le dépôt officiel de
+Debian dans la partie système de Linux. Le paquet est commun à tous les
+projets.
 
 | Paramètre | Type | Obligatoire | Signification |
 |---|---|---|---|
 | `token` | texte | oui | jeton du projet issu de `request_project` |
-| `name` | texte | oui | nom du paquet : minuscules, chiffres et `+ _ . -` |
+| `name` | texte | oui | nom du paquet Debian : minuscules, chiffres et `+ _ . -`, commençant par une lettre ou un chiffre ; sans options, versions ni adresses |
 
 **Renvoie :** `{"installed": "ffmpeg"}` ; un paquet déjà installé est aussi un
 succès.
@@ -655,9 +915,10 @@ succès.
 caractères ; `Linux refused …` si le paquet n'existe pas. Sinon erreurs
 communes concernant le projet et Linux.
 
-**Limites :** après une mise à jour de Linux, les paquets ajoutés sont
-réinstallés en arrière-plan à son démarrage ; ce qui échoue est retenté au
-démarrage suivant.
+**Limites :** un paquet installé survit à un redémarrage de Linux. Après une
+mise à jour de l'appli qui apporte un nouveau Linux, la partie système est
+remplacée et les paquets de `install_package` disparaissent ; l'agent les
+réinstalle. Les dossiers personnels des projets sont conservés.
 
 <a id="get-git-status"></a>
 
@@ -897,14 +1158,13 @@ Synchronise un dossier du serveur avec un dossier du projet : envoie uniquement 
 | `local_dir` | texte | non | dossier du projet ; vide = tout le projet |
 | `version` | texte | non | version `v<N>` à la place de `local_dir` ; le dossier du projet ne change pas, nécessite Linux |
 | `remote_dir` | texte | non | dossier relatif au dossier du serveur |
-| `delete` | oui/non | non | supprimer les fichiers que l'appli a envoyés auparavant et qui n'existent plus en local |
 | `dry_run` | oui/non | non | seulement indiquer ce qui se passerait |
 
-**Renvoie :** le projet, le serveur, le dossier sur le serveur (`remote_dir`) et le dossier local (`local_dir`) et `result` : fichiers envoyés, nombre de fichiers ignorés, fichiers supprimés, fichiers d'autrui non supprimés, erreurs et octets.
+**Renvoie :** le projet, le serveur, le dossier sur le serveur (`remote_dir`) et le dossier local (`local_dir`) et `result` : fichiers envoyés, nombre de fichiers ignorés, éléments supprimés (fichiers et dossiers vides), erreurs et octets.
 
 **Erreurs :** `unknown_server` si le projet n'a pas de serveur de ce nom (impossible d'utiliser le serveur d'un autre projet) ; serveur en attente de confirmation par l'utilisateur ; `unknown_host_key` avec l'empreinte, que seul l'utilisateur peut confirmer dans la fenêtre ; serveur injoignable, connexion refusée, certificat FTPS non valide ; chemin hors du dossier du serveur ou du projet ; droits insuffisants sur le serveur. Sinon erreurs communes concernant le projet.
 
-**Limites :** ne supprime jamais les fichiers que l'appli n'a pas envoyés sur le serveur ; suppression uniquement avec un serveur où l'utilisateur l'a autorisée ; l'appel suivant termine une synchronisation interrompue ; `local_dir` et `version` ensemble sont une erreur ; avec `version`, à taille égale, c'est le contenu du fichier qui décide ; l'appli effectue le transfert hors de Linux, directement depuis le réseau de l'ordinateur ; les règles d'adresses autorisées de Linux ne s'y appliquent pas, seul le serveur configuré en fixe la portée. L'agent ne reçoit jamais le mot de passe ni la clé.
+**Limites :** uniquement avec un serveur autorisé en lecture et envoi (`read_write`) ; avec `read`, se termine par `permission_denied` avant tout transfert ; après l'envoi, supprime dans le dossier cible du serveur tous les fichiers et dossiers vides absents de la source, quel que soit leur auteur ; `dry_run` se contente de les lister ; l'appel suivant termine une synchronisation interrompue ; `local_dir` et `version` ensemble sont une erreur ; avec `version`, à taille égale, c'est le contenu du fichier qui décide ; l'appli effectue le transfert hors de Linux, directement depuis le réseau de l'ordinateur ; les règles d'adresses autorisées de Linux ne s'y appliquent pas, seul le serveur configuré en fixe la portée. L'agent ne reçoit jamais le mot de passe ni la clé.
 
 <a id="remote-delete"></a>
 
@@ -922,7 +1182,7 @@ Supprime un fichier sur le serveur distant.
 
 **Erreurs :** `unknown_server` si le projet n'a pas de serveur de ce nom (impossible d'utiliser le serveur d'un autre projet) ; serveur en attente de confirmation par l'utilisateur ; `unknown_host_key` avec l'empreinte, que seul l'utilisateur peut confirmer dans la fenêtre ; serveur injoignable, connexion refusée, certificat FTPS non valide ; chemin hors du dossier du serveur ou du projet ; droits insuffisants sur le serveur. Sinon erreurs communes concernant le projet.
 
-**Limites :** uniquement avec un serveur où l'utilisateur a autorisé la suppression ; l'appli effectue le transfert hors de Linux, directement depuis le réseau de l'ordinateur ; les règles d'adresses autorisées de Linux ne s'y appliquent pas, seul le serveur configuré en fixe la portée. L'agent ne reçoit jamais le mot de passe ni la clé.
+**Limites :** uniquement avec un serveur ayant l'autorisation `read_write` ; l'appli effectue le transfert hors de Linux, directement depuis le réseau de l'ordinateur ; les règles d'adresses autorisées de Linux ne s'y appliquent pas, seul le serveur configuré en fixe la portée. L'agent ne reçoit jamais le mot de passe ni la clé.
 
 <a id="propose-remote-server"></a>
 
@@ -940,7 +1200,7 @@ Propose un serveur distant pour le projet, sans mot de passe. L'utilisateur comp
 | `username` | texte | oui | utilisateur sur le serveur |
 | `auth` | texte | non | `password` (par défaut) ou `key` (SFTP uniquement) |
 | `remote_dir` | texte | oui | dossier absolu sur le serveur, dont l'agent ne peut pas sortir |
-| `permission` | texte | non | `read`, `read_write` (par défaut), `read_write_delete` |
+| `permission` | texte | non | `read` ou `read_write` (par défaut ; envoi, écrasement et suppression) |
 
 **Renvoie :** `{"status": "pending"}` avec le conseil de demander la confirmation à l'utilisateur.
 
@@ -958,33 +1218,103 @@ Liste les modèles de projets que l'utilisateur a ajoutés dans la fenêtre.
 |---|---|---|---|
 | – | | | |
 
-**Renvoie :** `templates` avec `id`, nom, description et version.
+**Renvoie :** `templates` avec `template_id`, nom, dernière version, source (`file` ou `url` ; jamais le lien lui-même), taille en octets et date d'ajout.
 
 **Erreurs :** aucune en particulier.
 
-**Limites :** seul l'utilisateur ajoute un modèle, dans la fenêtre ; l'agent
-ne peut ni l'ajouter ni accepter sa licence.
+**Limites :** seul l'utilisateur ajoute un modèle, dans la fenêtre ; l'agent ne peut pas l'ajouter.
 
-<a id="get-template-prompt"></a>
+<a id="check-template-update"></a>
 
-## get_template_prompt
+## check_template_update
 
-Renvoie le prompt de départ du modèle et les consignes pour l'agent : d'après
-le jeton d'un projet issu d'un modèle, ou d'après l'`id` du modèle.
+Vérifie si le modèle du projet a une version plus récente. Pour un modèle issu d'un lien, l'application télécharge la liste des versions ; pour un modèle issu d'un fichier, elle compare les versions acceptées.
 
 | Paramètre | Type | Obligatoire | Signification |
 |---|---|---|---|
-| `token` | texte | non | jeton d'un projet issu d'un modèle |
-| `template` | texte | non | `id` d'un modèle ajouté |
+| `token` | texte | oui | jeton du projet issu de `request_project` |
 
-**Renvoie :** `template`, `prompt` et une remarque précisant que le prompt
-n'ajoute aucun droit.
+**Renvoie :** l'état (`status`) :
 
-**Erreurs :** le projet n'est pas issu d'un modèle ; le modèle n'est plus
-ajouté ; `token` et `template` manquent tous les deux, ou sont tous les deux
-présents.
+| État | Signification et étape suivante |
+|---|---|
+| `up_to_date` | le projet a la version la plus récente |
+| `awaiting_user` | une nouvelle version attend la confirmation de l'utilisateur dans la fenêtre ; l'agent ne reçoit pas encore le contenu des modifications, attendre l'utilisateur |
+| `migration_pending` | l'utilisateur a confirmé, une version est à appliquer ; continuer avec `get_template_update` |
+| `invalid_link` | le lien du modèle n'est plus valide ; le projet ne change pas, l'utilisateur colle un nouveau lien |
+| `unavailable` | la source du modèle ne répond pas pour le moment ; réessayer plus tard |
+| `no_template` | le projet n'a pas été créé à partir d'un modèle |
+| `template_removed` | l'utilisateur a retiré le modèle de la liste ; il n'y aura plus de versions |
 
-**Limites :** le prompt ne fait que conseiller.
+**Erreurs :** erreurs communes concernant le projet.
+
+**Limites :** la vérification se fait aussi d'elle-même à chaque autorisation du projet. L'agent ne reçoit jamais le lien du modèle.
+
+<a id="get-template-update"></a>
+
+## get_template_update
+
+Renvoie la version du modèle à appliquer. Ne fonctionne qu'après la confirmation de l'utilisateur (état `migration_pending`).
+
+| Paramètre | Type | Obligatoire | Signification |
+|---|---|---|---|
+| `token` | texte | oui | jeton du projet issu de `request_project` |
+
+**Renvoie :** le modèle, la version appliquée, la version à appliquer, ses instructions (`boxmybot-migration.md`) et les fichiers modifiés entre la version précédente et celle-ci, chacun avec un type :
+
+| Type | Que faire |
+|---|---|
+| `added` | nouveau dans le modèle ; le créer |
+| `removed` | supprimé du modèle ; le retirer, sauf si les instructions ou l'utilisateur veulent autre chose |
+| `unchanged_by_user` | l'utilisateur ne l'a pas modifié depuis la version précédente ; le remplacer par le nouveau contenu |
+| `changed_by_user` | l'utilisateur l'a modifié ou il manque ; fusionner sans perdre ses modifications et, en cas de doute, demander à l'utilisateur |
+| `protected` | fichier protégé (par exemple `.vscode`) ; l'application l'écrit elle-même après `complete_template_version`, seulement si l'utilisateur l'a confirmé |
+
+**Erreurs :** erreurs communes concernant le projet; rien à appliquer tant que l'utilisateur n'a pas confirmé.
+
+**Limites :** les versions s'appliquent l'une après l'autre, toujours la plus basse en attente.
+
+<a id="read-template-file"></a>
+
+## read_template_file
+
+Lit un fichier d'une version enregistrée du modèle, par exemple pour le fusionner avec le fichier de l'utilisateur.
+
+| Paramètre | Type | Obligatoire | Signification |
+|---|---|---|---|
+| `token` | texte | oui | jeton du projet issu de `request_project` |
+| `version` | texte | oui | version du modèle, y compris la précédente (appliquée) |
+| `path` | texte | oui | chemin du fichier dans le modèle |
+
+**Renvoie :** le contenu du fichier avec les mêmes règles que `read_file`.
+
+**Erreurs :** erreurs communes concernant le projet; version ou chemin inconnus.
+
+**Limites :** seulement les versions enregistrées du modèle du projet ; les fichiers de description du modèle et les fichiers hors du modèle ne sont pas renvoyés.
+
+<a id="complete-template-version"></a>
+
+## complete_template_version
+
+Signale que la version à appliquer est appliquée.
+
+| Paramètre | Type | Obligatoire | Signification |
+|---|---|---|---|
+| `token` | texte | oui | jeton du projet issu de `request_project` |
+| `version` | texte | oui | la version à appliquer |
+
+**Renvoie :** la nouvelle version appliquée et ce qui reste. L'application écrit les fichiers protégés confirmés de cette version ; un fichier modifié par l'utilisateur reste inchangé et l'utilisateur voit la différence dans le détail du projet.
+
+**Erreurs :** erreurs communes concernant le projet; seule la version à appliquer peut être signalée ; l'erreur indique laquelle.
+
+**Limites :** après la dernière version, le modèle du projet est à jour. Une application en cours survit au redémarrage de l'application et au retrait de l'autorisation.
+
+<a id="get-template-prompt"></a>
+
+## get_template_prompt (supprimé)
+
+Cet outil n'existe plus. Un modèle n'est qu'un zip avec les fichiers du projet ; les
+instructions pour l'agent se trouvent généralement dans le fichier `AGENTS.md` du projet.
 
 <a id="typical-tasks"></a>
 
@@ -1018,9 +1348,9 @@ run_command {"token": "bmb_…", "command": "python3 --version; uv --version; gi
 
 {"duration_seconds": 1.3, "exit_code": 0}
 stdout:
-Python 3.14.11
-uv 0.13.10 (x86_64-alpine-linux-musl)
-git version 2.56.1
+Python 3.13.5
+uv 0.14.0
+git version 2.47.3
 ```
 
 À la première commande, la réponse n'arrive qu'après le démarrage de Linux, généralement en 10 à 25 secondes.
@@ -1130,7 +1460,8 @@ Stopped.
 ```
 
 L'agent voit l'aspect de la page avec l'outil `take_screenshot` et ses erreurs
-avec l'outil `get_page_status`.
+avec l'outil `get_page_status`. La première fois, l'appli propose d'installer
+le module Navigateur.
 
 <a id="task-save-version"></a>
 

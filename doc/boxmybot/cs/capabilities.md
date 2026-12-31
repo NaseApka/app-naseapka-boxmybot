@@ -15,16 +15,18 @@
 - Tlačítkem **Zastavit práci** v okně nebo v nabídce ikony okamžitě ukončíte
   všechno, co agenti dělají, a vypnete Linux. Agenti pak nic nespustí, dokud
   nestisknete **Pokračovat**.
-- Agentovi spouští příkazy v odděleném Linuxu. Je v něm Python, uv (správa
+- Agentovi spouští příkazy v odděleném Linuxu (Debian). Je v něm Python, uv (správa
   prostředí Pythonu), git, curl, ripgrep, jq, xmlstarlet, ImageMagick (převod,
   zmenšení a otočení obrázků včetně HEIC, JPEG, PNG a WebP), exiftool a běžné
-  linuxové nástroje.
+  linuxové nástroje. Další program z Debianu si agent může doinstalovat.
 - Spustí na požádání příkaz na pozadí, například webový server, a dovolí číst
   jeho výstup a zastavit ho.
 - Založí v projektu git, aby šly ukládat verze. Změny a verze ukazuje
   i detail projektu.
-- Otevře stránku serveru projektu ve vestavěném prohlížeči bez okna, udělá
-  snímek pro počítač nebo mobil a zjistí chyby na stránce.
+- Otevře stránku serveru projektu v prohlížeči bez okna, udělá snímek pro
+  počítač nebo mobil a zjistí chyby na stránce. Prohlížeč (Chromium) není
+  součástí instalace: je to doplněk **Prohlížeč**, který appka nainstaluje,
+  až ho agent poprvé potřebuje a vy to povolíte.
 - Zálohuje projekty do soukromých repozitářů na vašem GitHubu, stáhne je na
   jiném počítači a zálohuje i nastavení appky.
 - Když složka projektu zmizí (přejmenujete ji, přesunete nebo smažete), do
@@ -44,15 +46,11 @@
   srovnání nikdy nesmaže.
 - V detailu projektu po potvrzení obnoví prostředí (smaže domov v Linuxu)
   nebo smaže projekt: složka jde do koše, data projektu v appce se smažou.
-- Šablony projektů: přidáte soubor zip (s licencí jen po souhlasu) a založíte
-  z něj projekt v okně nebo na žádost agenta. Projekt dostane soubory, git
-  a úvodní prompt pro agenta; nastavení ze šablony platí až po vašem
-  potvrzení.
+- Šablony projektů: přidáte soubor zip a založíte z něj projekt v okně nebo na žádost agenta. Projekt dostane obsah zipu a git; šablona se stejným názvem nahradí dosavadní.
 - Agent ukládá rozdělanou práci jako změny, přijímá je, vrací se k dřívějšímu
   stavu a na váš pokyn vydává verze, vše jen na tomto počítači.
-- Při prvním spuštění se zeptá, zda ji chcete používat v tomto účtu počítače,
-  nebo v samostatném účtu (bezpečnější oddělení dat od agenta); do volby se
-  žádný agent nepřipojí.
+- Při prvním spuštění ukáže uvítání a poznámku o licenci; dokud nestisknete
+  **Pokračovat**, žádný agent se nepřipojí.
 - Tlačítkem „Zkontrolovat, že vše funguje“ (nebo `--test` z příkazové řádky)
   ověří Linux, soubory, příkazy, webový server, internet, povolené
   a nepovolené adresy, běžný prohlížeč a připojení agenta. U chyby řekne, co
@@ -69,9 +67,11 @@
 - **Příkazy běží odděleně.** Linux nemá síťovou kartu a soubory počítače vidí
   jen ty, které mu appka podá: složky povolených projektů, ve kterých agent
   právě pracuje.
-  Nejde-li oddělení zajistit, Linux se nespustí.
+  Nejde-li oddělení zajistit, Linux se nespustí. Doplněk Prohlížeč běží také
+  jen v Linuxu, v síti projektu a pod vlastním uživatelem, nikdy přímo
+  v počítači.
 - **Příkazy se dostanou jen na povolené adresy.** Bez ptaní jen na balíčky pro
-  Python a Alpine Linux. Každou další adresu povolujete vy, a to pro jeden
+  Python a pro Debian. Každou další adresu povolujete vy, a to pro jeden
   projekt: doménu, protokol (například `https` nebo `ssh`) a port. Agent o ni
   může požádat; povolit ji může jen člověk v okně appky. Do místní sítě
   a na tento počítač se příkazy nedostanou, ledaže adresu do místní sítě

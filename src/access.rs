@@ -31,6 +31,16 @@ pub struct Access {
     pub activity: crate::activity::Activity,
 }
 
+/// The size of a home is measured again when there is none, or work in
+/// the home came after it (`sandbox/R13`).
+pub fn home_out_of_date(measured_at: Option<u64>, used_at: Option<u64>) -> bool {
+    match (measured_at, used_at) {
+        (None, _) => true,
+        (Some(measured), Some(used)) => used >= measured,
+        (Some(_), None) => false,
+    }
+}
+
 impl Access {
     /// The user's decision about a request: creates the folder of a new
     /// project, saves the grant, then answers the agent.
@@ -63,7 +73,28 @@ impl Access {
             let name = folder.file_name().unwrap_or_default().to_string_lossy();
             crate::projects::create(root, &name).map_err(|e| e.to_string())?;
             if let Some(id) = &request.template {
-                self.from_template(folder, id)?;
+                // The agent gets its token only after the first state is
+                // saved, so `git log` shows it right away (U-117).
+                let (state, requests) = (self.state.clone(), self.requests.clone());
+                let (folder, client, id_of) = (folder.clone(), request.client.clone(), decision.id);
+                return self.from_template(&folder.clone(), id, move || {
+                    let now = crate::agents::now();
+                    match store::change_state(&state, |s| s.grant(&folder, &client, now)) {
+                        Ok(token) => {
+                            requests.decide(id_of, Some(token));
+                        }
+                        Err(e) => {
+                            crate::logbook::failure(
+                                crate::logbook::Component::Templates,
+                                "grant_failed",
+                                "app/state_write",
+                            )
+                            .detail(&e)
+                            .log();
+                            requests.decide(id_of, None);
+                        }
+                    }
+                });
             }
         }
         let now = crate::agents::now();
@@ -192,7 +223,20 @@ impl Access {
     ) {
         use crate::downloads::{Progress, Step};
         let (linux, state) = (self.linux.clone(), self.state.clone());
+        // Restore makes the records first: their folders are not missing
+        // while they wait or download (U-134).
+        let marks: Vec<_> = crate::settings::load()
+            .ok()
+            .and_then(|s| s.root_dir)
+            .map(|root| {
+                repositories
+                    .iter()
+                    .map(|r| crate::downloads::mark(root.join(crate::downloads::folder_name(r))))
+                    .collect()
+            })
+            .unwrap_or_default();
         self.runtime.spawn(async move {
+            let mut marks = marks;
             let mut list: Vec<Progress> = repositories
                 .iter()
                 .map(|r| Progress {
@@ -206,6 +250,9 @@ impl Access {
                 report(list.clone());
                 let repository = list[i].repository.clone();
                 list[i].step = download_one(&linux, &state, &repository).await;
+                if !marks.is_empty() {
+                    marks.remove(0);
+                }
                 report(list.clone());
             }
         });
@@ -266,7 +313,19 @@ impl Access {
                     Err(e) => error = Some(e),
                 }
             }
-            match changes.overview().await {
+            let overview = changes.overview().await;
+            // Linux was turned off or started again during the call (U-133):
+            // a mere reading is no error, the open detail asks again; an
+            // operation of the user gets an understandable reason.
+            if !call.is_current() {
+                if op.is_none() {
+                    return;
+                }
+                if error.is_some() || overview.is_err() {
+                    error = Some(crate::i18n::tr("changes-linux-restarted"));
+                }
+            }
+            match overview {
                 Ok(overview) => save_view(&state, &folder, Some(overview), error, conflict),
                 Err(e) => save_view(&state, &folder, None, Some(error.unwrap_or(e)), conflict),
             }
@@ -278,97 +337,200 @@ impl Access {
         self.backup_requests.decide(folder, false);
     }
 
-    pub fn from_template(&self, folder: &Path, id: &str) -> Result<(), String> {
+    pub fn from_template(
+        &self,
+        folder: &Path,
+        id: &str,
+        after: impl FnOnce() + Send + 'static,
+    ) -> Result<(), String> {
         let templates = crate::templates::Templates {
             dir: templates_dir()?,
         };
-        let fs = crate::project_fs::ProjectFs::open(folder).map_err(|e| e.to_string())?;
-        let (template, settings) = templates.unpack(id, &fs)?;
-        fs.init_git().map_err(|e| e.to_string())?;
-        let pending = (!settings.is_empty()).then_some(settings);
-        let user = store::change_state(&self.state, |s| {
-            let user = s.linux_user(folder)?;
-            s.project_mut(folder)?.template = Some(store::TemplateOrigin {
-                template_id: template.id.clone(),
-                template_version: template.version.to_string(),
-                settings_pending: pending,
-            });
-            Ok(user)
-        })?;
-        let message = crate::i18n::tr_args(
-            "template-first-state",
-            &[
-                ("name", template.name.as_str().into()),
-                ("version", template.version.to_string().into()),
-            ],
-        );
+        let (user, message) = fill_from_template(&templates, &self.state, folder, id)?;
         let (linux, folder) = (self.linux.clone(), folder.to_owned());
         self.runtime.spawn(async move {
-            let project = match crate::project_fs::ProjectFs::open(&folder) {
-                Ok(fs) => crate::linux::Project {
-                    folder,
+            first_state(linux, folder, user, message).await;
+            after();
+        });
+        Ok(())
+    }
+}
+
+impl Access {
+    /// Potvrdit, or Přesto přijmout with `anyway` (`templates/R15`), of a
+    /// request for a new version of a template (`templates/R12`): checks and downloads without Linux, then saves the
+    /// state in Linux. `done` is told the result.
+    pub fn confirm_template(
+        &self,
+        folder: &Path,
+        protected: bool,
+        anyway: bool,
+        done: impl FnOnce(Result<(), String>) + Send + 'static,
+    ) {
+        let (linux, state, folder) = (self.linux.clone(), self.state.clone(), folder.to_owned());
+        self.runtime.spawn(async move {
+            let result = async {
+                let ctx = crate::template_updates::Ctx::real()?;
+                let updates = crate::template_updates::TemplateUpdates::global();
+                let request = {
+                    let (ctx, folder) = (ctx.clone(), folder.clone());
+                    tokio::task::spawn_blocking(move || updates.prepare(&ctx, &folder, anyway))
+                        .await
+                        .map_err(|e| e.to_string())??
+                };
+                let user = store::change_state(&state, |s| s.linux_user(&folder))?;
+                let fs = crate::project_fs::ProjectFs::open(&folder).map_err(|e| e.to_string())?;
+                let project = crate::linux::Project {
+                    folder: folder.clone(),
                     user,
-                    fs: std::sync::Arc::new(fs),
-                },
+                    fs: Arc::new(fs),
+                };
+                let call = wait_for_linux(&linux).await?;
+                let git = crate::tools::LinuxGit {
+                    call: &call,
+                    project: &project,
+                };
+                let today = git.now().await;
+                updates
+                    .finish(&ctx, &request, protected, &git, today)
+                    .await?;
+                linux.refresh_git(&folder).await
+            }
+            .await;
+            done(result);
+        });
+    }
+}
+
+/// Fills a new folder from the last version of a template, starts git and
+/// remembers the template and its version (`templates/R1`); returns the
+/// Linux user and the description of the first state.
+pub fn fill_from_template(
+    templates: &crate::templates::Templates,
+    state: &Path,
+    folder: &Path,
+    id: &str,
+) -> Result<(String, String), String> {
+    let fs = crate::project_fs::ProjectFs::open(folder).map_err(|e| e.to_string())?;
+    let template = templates.unpack(id, &fs)?;
+    fs.init_git().map_err(|e| e.to_string())?;
+    let user = store::change_state(state, |s| {
+        let user = s.linux_user(folder)?;
+        // The project remembers its template and version (`templates/R1`).
+        s.project_mut(folder)?.template = Some(store::TemplateLink {
+            template_id: template.template_id.clone(),
+            applied_version: template.version.clone(),
+            template_name: template.name.clone(),
+            ..Default::default()
+        });
+        Ok(user)
+    })?;
+    let message = crate::i18n::tr_args(
+        "template-first-state",
+        &[
+            ("name", template.name.as_str().into()),
+            ("version", template.version.as_str().into()),
+        ],
+    );
+    Ok((user, message))
+}
+
+/// Saves the first state of a project from a template in Linux.
+async fn first_state(linux: Linux, folder: std::path::PathBuf, user: String, message: String) {
+    {
+        let project = match crate::project_fs::ProjectFs::open(&folder) {
+            Ok(fs) => crate::linux::Project {
+                folder,
+                user,
+                fs: std::sync::Arc::new(fs),
+            },
+            Err(e) => {
+                return crate::logbook::failure(
+                    crate::logbook::Component::Templates,
+                    "first_state_failed",
+                    "templates/open_project",
+                )
+                .detail(&e)
+                .log();
+            }
+        };
+        let started = std::time::Instant::now();
+        let call = loop {
+            match linux.ready() {
+                Ok(call) => break call,
+                Err(crate::linux::NotReady::Starting) if started.elapsed().as_secs() < 180 => {
+                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                }
                 Err(e) => {
                     return crate::logbook::failure(
                         crate::logbook::Component::Templates,
                         "first_state_failed",
-                        "templates/open_project",
+                        "templates/linux_not_ready",
                     )
-                    .detail(&e)
+                    .detail(format!("{e:?}"))
                     .log();
                 }
-            };
-            let started = std::time::Instant::now();
-            let call = loop {
-                match linux.ready() {
-                    Ok(call) => break call,
-                    Err(crate::linux::NotReady::Starting) if started.elapsed().as_secs() < 180 => {
-                        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-                    }
-                    Err(e) => {
-                        return crate::logbook::failure(
-                            crate::logbook::Component::Templates,
-                            "first_state_failed",
-                            "templates/linux_not_ready",
-                        )
-                        .detail(format!("{e:?}"))
-                        .log();
-                    }
-                }
-            };
-            let command = crate::linux::Command {
-                text: format!(
-                    "git add -A && git commit -q -m {}",
-                    crate::linux::quoted(&message)
-                ),
-                secrets: Vec::new(),
-            };
-            let limit = std::time::Duration::from_secs(120);
-            match call
-                .run(&project, &command, limit, std::future::pending())
-                .await
-            {
-                Ok(done) if done.exit_code == Some(0) => {}
-                Ok(done) => crate::logbook::failure(
-                    crate::logbook::Component::Templates,
-                    "first_state_failed",
-                    "templates/first_commit",
-                )
-                .exit_code(done.exit_code)
-                .detail(String::from_utf8_lossy(&done.stderr.bytes))
-                .log(),
-                Err(e) => crate::logbook::failure(
-                    crate::logbook::Component::Templates,
-                    "first_state_failed",
-                    "templates/first_commit_not_run",
-                )
-                .detail(&e)
-                .log(),
             }
-        });
-        Ok(())
+        };
+        let command = crate::linux::Command {
+            text: format!(
+                "git add -A && git commit -q -m {}",
+                crate::linux::quoted(&message)
+            ),
+            secrets: Vec::new(),
+        };
+        let limit = std::time::Duration::from_secs(120);
+        match call
+            .run(&project, &command, limit, std::future::pending())
+            .await
+        {
+            Ok(done) if done.exit_code == Some(0) => {}
+            Ok(done) => crate::logbook::failure(
+                crate::logbook::Component::Templates,
+                "first_state_failed",
+                "templates/first_commit",
+            )
+            .exit_code(done.exit_code)
+            .detail(String::from_utf8_lossy(&done.stderr.bytes))
+            .log(),
+            Err(e) => crate::logbook::failure(
+                crate::logbook::Component::Templates,
+                "first_state_failed",
+                "templates/first_commit_not_run",
+            )
+            .detail(&e)
+            .log(),
+        }
+    }
+}
+
+impl Access {
+    /// Measures the home of a project when the value is missing or older
+    /// than the last work in it, only in a running Linux (`sandbox/R13`).
+    pub async fn measure_home(&self, folder: &Path) -> Result<(), String> {
+        let state = store::State::load(&self.state)?;
+        let Some(project) = state.project(folder) else {
+            return Ok(());
+        };
+        let Some(user) = project.linux_user.clone() else {
+            return Ok(());
+        };
+        if !home_out_of_date(
+            project.home_size_measured_at,
+            self.linux.home_used_at(&user),
+        ) {
+            return Ok(());
+        }
+        let Some(size) = self.linux.measure_home(&user).await? else {
+            return Ok(());
+        };
+        let now = crate::project_access::now();
+        store::change_state(&self.state, |s| {
+            let p = s.project_mut(folder)?;
+            p.home_size = Some(size);
+            p.home_size_measured_at = Some(now);
+            Ok(())
+        })
     }
 
     /// Obnovit prostředí (`projects/R7`): ends the commands, unmounts the
@@ -386,8 +548,22 @@ impl Access {
 
     /// Smazat projekt (`projects/R8`): the folder goes to the recycle bin
     /// first; when it cannot, nothing is deleted.
-    pub async fn delete_project(&self, folder: &Path, projects: &Path) -> Result<(), String> {
+    pub async fn delete_project(
+        &self,
+        folder: &Path,
+        projects: &Path,
+        delete_profile: bool,
+    ) -> Result<(), String> {
         self.published.unpublish_project(folder);
+        // The profile stays in the settings, detached, unless the user
+        // ticked Smazat i profil prohlížeče (`projects/R8`).
+        if let Some(profile) = crate::browser_session::profile_of(folder) {
+            crate::browser_profile_ops::detach(&self.state, &profile.profile_id).await?;
+            if delete_profile {
+                crate::browser_profile_ops::delete(&self.linux, &self.state, &profile.profile_id)
+                    .await?;
+            }
+        }
         if let Some(call) = self.linux.current() {
             call.end_project(folder).await?;
         }
@@ -508,8 +684,10 @@ impl Access {
         self.domain_requests.deny_all();
         self.published.unpublish_all();
         let linux = self.linux.clone();
-        self.runtime
-            .spawn(async move { linux.stop(STOP_LIMIT).await });
+        self.runtime.spawn(async move {
+            crate::browser_session::end_all().await;
+            linux.stop(STOP_LIMIT).await
+        });
         Ok(())
     }
 
@@ -725,8 +903,16 @@ async fn download_one(linux: &Linux, state: &Path, repository: &str) -> crate::d
             call: &call,
             project: &project,
         };
-        for args in downloads::commands(&default_branch) {
-            let out = crate::git_changes::Git::git(&git, args).await?;
+        let out = crate::git_changes::Git::git(&git, downloads::fetch()).await?;
+        if out.code != Some(0) {
+            return Err(out.stderr.trim().to_owned());
+        }
+        let has_main = crate::git_changes::Git::git(&git, downloads::has_main())
+            .await?
+            .code
+            == Some(0);
+        if let Some(branch) = downloads::branch(has_main, &default_branch) {
+            let out = crate::git_changes::Git::git(&git, downloads::checkout(branch)).await?;
             if out.code != Some(0) {
                 return Err(out.stderr.trim().to_owned());
             }
@@ -786,5 +972,19 @@ fn save_view(
         )
         .detail(&e)
         .log();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::home_out_of_date;
+
+    #[test]
+    fn home_is_measured_only_when_out_of_date() {
+        // sandbox/R13: missing, or work in the home since the measurement.
+        assert!(home_out_of_date(None, None));
+        assert!(home_out_of_date(Some(10), Some(12)));
+        assert!(!home_out_of_date(Some(10), Some(9)));
+        assert!(!home_out_of_date(Some(10), None));
     }
 }

@@ -17,17 +17,20 @@
 - Con il pulsante **Ferma il lavoro** nella finestra o nel menu dell'icona
   fermi subito tutto ciò che fanno gli agenti e spegni Linux. Gli agenti non
   avviano più nulla finché non premi **Riprendi**.
-- Esegue i comandi dell'agente in un Linux separato. Contiene Python, uv
+- Esegue i comandi dell'agente in un Linux separato (Debian). Contiene Python, uv
   (gestione degli ambienti Python), git, curl, ripgrep, jq, xmlstarlet,
   ImageMagick (conversione, ridimensionamento e rotazione di immagini
-  inclusi HEIC, JPEG, PNG e WebP), exiftool e i comuni strumenti Linux.
+  inclusi HEIC, JPEG, PNG e WebP), exiftool e i comuni strumenti Linux. Altri programmi di Debian l'agente li
+  può installare in aggiunta.
 - Su richiesta avvia un comando in background, per esempio un server web, e
   permette di leggerne l'output e di fermarlo.
 - Crea git nel progetto per poter salvare versioni. Modifiche e versioni
   sono visibili anche nel dettaglio del progetto.
-- Apre la pagina del server del progetto nel browser integrato senza
-  finestra, fa uno screenshot per computer o cellulare e trova gli errori
-  della pagina.
+- Apre la pagina del server del progetto in un browser senza finestra, fa uno
+  screenshot per computer o cellulare e trova gli errori della pagina. Il
+  browser (Chromium) non fa parte dell'installazione: è il componente
+  aggiuntivo **Browser**, che l'app installa quando l'agente ne ha bisogno la
+  prima volta e tu lo consenti.
 - Fa il backup dei progetti in repository privati sul tuo GitHub, li scarica
   su un altro computer e fa il backup anche delle impostazioni dell'app.
 - Se la cartella di un progetto sparisce (la rinomini, sposti o elimini),
@@ -51,16 +54,12 @@
 - Nel dettaglio del progetto, dopo conferma, ripristina l'ambiente (elimina
   la home in Linux) o elimina il progetto: la cartella va nel cestino, i dati
   del progetto nell'app vengono eliminati.
-- Modelli di progetto: aggiungi un file zip (con licenza solo dopo averla
-  accettata) e da esso crei un progetto nella finestra o su richiesta
-  dell'agente. Il progetto riceve file, git e un prompt iniziale per
-  l'agente; le impostazioni del modello valgono solo dopo la tua conferma.
+- Modelli di progetto: aggiungi un file zip e da esso crei un progetto nella finestra o su richiesta dell'agente. Il progetto riceve il contenuto dello zip e git; un modello con lo stesso nome sostituisce il precedente.
 - L'agente salva il lavoro in corso come modifiche, le accetta, torna a uno
   stato precedente e su tua indicazione crea versioni, tutto solo su questo
   computer.
-- Al primo avvio chiede se vuoi usarla in questo account del computer o in
-  un account separato (separazione più sicura dei dati dall'agente); finché
-  non scegli, nessun agente si connette.
+- Al primo avvio mostra un benvenuto e una nota sulla licenza; finché non
+  premi **Continua**, nessun agente si connette.
 - Con il pulsante «Verifica che tutto funzioni» (o `--test` da riga di
   comando) controlla Linux, file, comandi, server web, internet, indirizzi
   consentiti e non consentiti, il browser normale e la connessione
@@ -79,9 +78,11 @@
 - **I comandi girano separati.** Linux non ha scheda di rete e dei file del
   computer vede solo quelli che l'app gli passa: le cartelle dei progetti
   consentiti in cui l'agente sta lavorando.
-  Se la separazione non si può garantire, Linux non si avvia.
+  Se la separazione non si può garantire, Linux non si avvia. Anche il
+  componente aggiuntivo Browser gira solo in Linux, nella rete del progetto e
+  con un proprio utente, mai direttamente sul computer.
 - **I comandi raggiungono solo indirizzi consentiti.** Senza chiedere solo i
-  pacchetti per Python e Alpine Linux. Ogni altro indirizzo lo consenti tu, per
+  pacchetti per Python e per Debian. Ogni altro indirizzo lo consenti tu, per
   un singolo progetto: dominio, protocollo (per esempio `https` o `ssh`) e
   porta. L'agente può chiederlo; consentirlo può solo una persona nella
   finestra dell'app. I comandi non raggiungono la rete locale né questo

@@ -25,12 +25,17 @@ Unicode true
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${ICON}"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}"
+; An interrupted swap finishes at the next sign-in (SPEC.md §Přerušená výměna).
+!define RUNONCE_KEY "Software\Microsoft\Windows\CurrentVersion\RunOnce"
+!define PENDING "$LOCALAPPDATA\naseapka\${APP_ID}\cache\pending-install.exe"
 
 Name "${DISPLAY_NAME}"
 OutFile "${OUTFILE}"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\${APP_ID}"
-SetCompressor /SOLID lzma
+; zlib, not lzma (SPEC.md §Instalátor pro Windows): on a 965 MB package
+; lzma took 6x longer to build and 2-3x longer to unpack for 21 % less size.
+SetCompressor /SOLID zlib
 
 Var DeleteData
 Var DeleteDataBox
@@ -222,11 +227,19 @@ FunctionEnd
 ; --- Install --------------------------------------------------------------
 
 ; Asks the running app to quit and waits for it. Exit code 10 means it ran
-; (cli.rs QUIT_STOPPED); a failed install starts it again. Any other result
-; does not matter: whatever still runs shows up as a locked directory.
+; (cli.rs QUIT_STOPPED); a failed install starts it again. A manual run lets
+; the user confirm the app's running work first (--confirm, no time limit);
+; 11 (QUIT_CANCELLED) means the user kept the app running, left in $0 for the
+; caller. Any other result does not matter: whatever still runs shows up as
+; a locked directory.
 !macro StopApp
+  StrCpy $0 ""
   ${If} ${FileExists} "$INSTDIR\${APP_ID}.exe"
-    ExecWait '"$INSTDIR\${APP_ID}.exe" --quit' $0
+    ${If} ${Silent}
+      ExecWait '"$INSTDIR\${APP_ID}.exe" --quit' $0
+    ${Else}
+      ExecWait '"$INSTDIR\${APP_ID}.exe" --quit --confirm' $0
+    ${EndIf}
     ${If} $0 == 10
       StrCpy $WasRunning 1
     ${EndIf}
@@ -258,6 +271,11 @@ Function FailCleanup
     !insertmacro RecordFailure "install" "unexpected"
   ${EndIf}
   Call Rollback
+  RMDir /r "$INSTDIR.new"
+  DeleteRegValue HKCU "${RUNONCE_KEY}" "${APP_ID}-install"
+  ${If} "$EXEPATH" != "${PENDING}"
+    Delete "${PENDING}"
+  ${EndIf}
   SetErrorLevel 2
   ${If} ${FileExists} "$INSTDIR\${APP_ID}.exe"
     StrCpy $AbortNote "$(installer_kept_previous) ${REPORT}"
@@ -278,6 +296,16 @@ Function Fail
   Abort
 FunctionEnd
 
+; The user kept the app running: nothing was changed, the app still runs.
+Function Cancelled
+  StrCpy $Cleaned 1
+  SetErrorLevel 1
+  StrCpy $AbortNote "$(installer_kept_previous)"
+  SetDetailsPrint both
+  DetailPrint "$AbortNote"
+  Abort
+FunctionEnd
+
 ; Safety net for an abort that did not go through Fail.
 Function .onInstFailed
   Call FailCleanup
@@ -286,7 +314,38 @@ FunctionEnd
 Section "Install"
   SetOutPath "$TEMP" ; do not hold the install directory open
   !insertmacro StopApp
+  ${If} $0 == 11
+    Call Cancelled
+  ${EndIf}
   RMDir /r "$INSTDIR.old"
+  RMDir /r "$INSTDIR.new"
+
+  ; The new version goes next to the old one first (SPEC.md §Přerušená
+  ; výměna): an interruption here leaves the old one untouched.
+  ClearErrors
+  SetOverwrite try
+  SetOutPath "$INSTDIR.new"
+  ; Listing every file makes a run with a window several times slower.
+  DetailPrint "$(installer_unpacking)"
+  SetDetailsPrint none
+  File /r "${SRC}\*.*"
+  SetDetailsPrint lastused
+  WriteUninstaller "$INSTDIR.new\uninstall.exe"
+  SetOutPath "$TEMP"
+  ${If} ${Errors}
+    RMDir /r "$INSTDIR.new"
+    !insertmacro RecordFailure "unpack" "write-failed"
+    MessageBox MB_OK|MB_ICONSTOP "$(installer_write_failed)$\n$\n${REPORT}" /SD IDOK
+    Call Fail
+  ${EndIf}
+
+  ; From here until the mark below, a power cut or a crash is finished by
+  ; this installer at the next sign-in, or by the app at its next start.
+  CreateDirectory "$LOCALAPPDATA\naseapka\${APP_ID}\cache"
+  ${If} "$EXEPATH" != "${PENDING}"
+    CopyFiles /SILENT "$EXEPATH" "${PENDING}"
+  ${EndIf}
+  WriteRegStr HKCU "${RUNONCE_KEY}" "${APP_ID}-install" '"${PENDING}" /S'
 
   ${If} ${FileExists} "$INSTDIR\*.*"
     move:
@@ -312,20 +371,20 @@ Section "Install"
       Call Fail
     ${EndIf}
   ${EndIf}
-
   ClearErrors
-  SetOverwrite try
-  SetOutPath "$INSTDIR"
-  ; Listing every file makes a run with a window several times slower.
-  DetailPrint "$(installer_unpacking)"
-  SetDetailsPrint none
-  File /r "${SRC}\*.*"
-  SetDetailsPrint lastused
-  WriteUninstaller "$INSTDIR\uninstall.exe"
+  Rename "$INSTDIR.new" "$INSTDIR"
   ${If} ${Errors}
-    !insertmacro RecordFailure "unpack" "write-failed"
+    !insertmacro RecordFailure "replace" "rename-failed"
     MessageBox MB_OK|MB_ICONSTOP "$(installer_write_failed)$\n$\n${REPORT}" /SD IDOK
     Call Fail
+  ${EndIf}
+  ; The mark of a complete installation, checked by the app at its start.
+  FileOpen $0 "$INSTDIR\install-complete" w
+  FileWrite $0 "${VERSION}"
+  FileClose $0
+  DeleteRegValue HKCU "${RUNONCE_KEY}" "${APP_ID}-install"
+  ${If} "$EXEPATH" != "${PENDING}"
+    Delete "${PENDING}"
   ${EndIf}
   StrCpy $Replaced 0
   ; Leftovers are removed by the next installation.
@@ -495,6 +554,11 @@ FunctionEnd
 Section "Uninstall"
   SetOutPath "$TEMP"
   !insertmacro StopApp
+  ${If} $0 == 11
+    MessageBox MB_OK|MB_ICONINFORMATION "$(uninstaller_cancelled)"
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
 
   ; What the app created outside its directories (the app's cleanup.rs).
   ${If} ${FileExists} "$INSTDIR\${APP_ID}.exe"
@@ -541,6 +605,9 @@ Section "Uninstall"
     Sleep 500
   ${Loop}
   RMDir /r "$INSTDIR.old"
+  RMDir /r "$INSTDIR.new"
+  DeleteRegValue HKCU "${RUNONCE_KEY}" "${APP_ID}-install"
+  Delete "${PENDING}"
   Delete "$SMPROGRAMS\${DISPLAY_NAME}.lnk"
   DeleteRegKey HKCU "${UNINST_KEY}"
   ; User data (SPEC.md §Uživatelská data a nastavení) only on explicit choice.

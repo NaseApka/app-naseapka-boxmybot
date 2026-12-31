@@ -1,0 +1,26 @@
+# Debian packages of the Linux image besides minbase (spec
+# features/sandbox/linux.md §Obraz); the kernel is chosen by build.sh.
+bash
+busybox-static
+ca-certificates
+cryptsetup-bin
+curl
+e2fsprogs
+fuse3
+gawk
+git
+grep
+imagemagick
+iproute2
+jq
+kmod
+libheif-plugin-libde265
+libimage-exiftool-perl
+nftables
+openssh-server
+openssh-sftp-server
+python3
+ripgrep
+sed
+sshfs
+xmlstarlet

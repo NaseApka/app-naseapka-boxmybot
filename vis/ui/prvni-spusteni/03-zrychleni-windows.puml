@@ -1,0 +1,28 @@
+' title: Zrychlení ve Windows
+' type: wireframe
+' req: sandbox/R14, sandbox/R15, ui/R7
+@startsalt
+{
+{^"<b>1 · Nabídka</b>"
+  <b>Zrychlit appku?</b>
+  Zapnutí funkce Windows výrazně zrychlí Linux appky.
+  Bude potřeba potvrdit právy správce a restartovat počítač.
+  Restart si naplánujete, kdy se vám hodí.
+  Izolace zůstává stejná.
+  { [Zapnout] | [Teď ne] }
+  <color:#9e9e9e>Jde to později v nastavení.</color>
+}
+{^"<b>2 · Zapnuto, čeká na restart</b>"
+  <color:#2e7d32><b>Rychlá virtualizace je zapnutá.</b></color>
+  Rychlejší režim se použije až po restartu počítače.
+  { [Restartovat teď] | [Později] }
+}
+{^"<b>3 · Nejde zapnout</b>"
+  <color:#e65100><b>Rychlou virtualizaci teď nejde zapnout.</b></color>
+  Důvod: virtualizace je v BIOSu počítače vypnutá.
+  Appka funguje dál v pomalejším režimu.
+  Izolace je stejná.
+  [Pokračovat]
+}
+}
+@endsalt

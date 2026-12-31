@@ -1,47 +1,94 @@
 ' title: Přidání šablony projektu
 ' type: wireframe
-' req: templates/R2, templates/R3, templates/R5, templates/R7
+' req: templates/R2, templates/R5, templates/R9, templates/R10, templates/R15
 @startsalt
 {
-{^"<b>1 · Výběr zipu</b>"
-  Přetáhněte zip šablony sem
+{^"<b>1 · Výběr zdroje šablony</b>"
+  { [ Ze souboru (zip) ] | [ Z odkazu ] }
+  Zip: přetáhněte sem
   [ Vybrat soubor… ]
+  Odkaz: "https://…"
+  Odkaz může obsahovat tajný token, appka ho drží v tajnosti.
   Šablonu může přidat jen uživatel, agent ji přidat nemůže.
 }
-{^"<b>2 · Náhled a souhlas s licencí</b>"
-  Název | <b>Webová aplikace</b>
-  Popis | Základ pro webový server,
-  . | přihlášení a databázi
-  Autor | Autor šablony
-  Verze | 1.2.0
-  [ Zobrazit úvodní prompt ]
-  {^"Licence šablony"
-    Šablonu smí používat jen členové interního programu.
-    Splnění podmínek appka neověřuje, je to na vás.
+{^"<b>2 · Náhled před přidáním</b>"
+  Název šablony | <b>webova-aplikace</b>
+  Verze | <b>2.2</b>
+  Zdroj | zip webova-aplikace.zip
+  Obsah zipu | složky a soubory
+  {T
+  + src
+  ++ app.py
+  ++ config.yaml
+  + templates
+  ++ index.html
+  + README.md
+  + .claude
+  ++ settings.json
+  + .git
+  ++ hooks
+  +++ pre-commit
   }
-  [ ] Četl(a) jsem licenci a souhlasím s ní
-  <color:#B35C00>Bez souhlasu šablonu nejde přidat.</color>
-  [ Přidat šablonu ]
+  Migrační pokyny | ano, pro převod z verze 2.1
+  { [ Přidat šablonu ] | [ Zrušit ] }
 }
-{^"<b>3 · Soubory, které mohou samy spouštět příkazy</b>"
-  Zip obsahuje 2 soubory, které programy samy spouštějí:
-  <b>.claude/settings.json</b> a <b>.git/hooks/pre-commit</b>
-  [ ] Přidat i tyto soubory (výchozí: nepřidat)
+{^"<b>3 · Chráněné soubory</b>"
+  Zip obsahuje soubory, podle kterých programy na počítači
+  samy spouštějí příkazy: <b>.claude/settings.json</b>
+  a <b>.git/hooks/pre-commit</b>
+  [ ] Převzít i tyto soubory (výchozí: nepřevzít)
+  [ Zobrazit obsah souborů ]
   Bez nich se šablona přidá beze změny zbytku.
   { [ Potvrdit ] | [ Zrušit ] }
 }
-{^"<b>4 · Zip odmítnut</b>"
-  <color:#B35C00>Zip nejde přidat: archiv je poškozený a nedá se rozbalit.</color>
+{^"<b>4 · Zip je poškozený</b>"
+  <color:#B00020>Zip nejde přidat: archiv je poškozený a nedá se rozbalit.</color>
   Nic se neuložilo. Vyberte jiný zip.
   [ Vybrat jiný zip ]
 }
-{^"<b>5 · Nová verze se změněnou licencí</b>"
-  Název | <b>Webová aplikace</b>
-  Verze | 1.2.0 na <b>2.0.0</b>
-  <color:#B35C00>Licence se změnila, pro novou verzi je potřeba nový souhlas.</color>
-  Dosavadní projekty z této šablony zůstanou beze změny.
-  [ ] Souhlasím s novým zněním licence
-  [ Nahradit starší verzi ]
+{^"<b>5 · Chybí identifikátor, verze nebo veřejný klíč</b>"
+  <color:#B00020>Zip nejde přidat: šablona nemá identifikátor, číslo verze</color>
+  <color:#B00020>nebo veřejný klíč autora, podle kterého se ověřují verze.</color>
+  Nic se neuložilo. Vyberte zip šablony, která je má uvedené.
+  [ Vybrat jiný zip ]
+}
+{^"<b>6 · Zip je větší než 50 MB</b>"
+  <color:#B00020>Zip nejde přidat: má 64 MB, šablona může mít nejvýš 50 MB.</color>
+  Nic se neuložilo. Zmenšete zip a vyberte ho znovu.
+  [ Vybrat jiný zip ]
+}
+{^"<b>7 · Odkaz nefunguje</b>"
+  <color:#B00020>Odkaz nejde použít: zdroj ho nepřijal, je neplatný nebo už neplatí.</color>
+  Nic se neuložilo. Vložte jiný odkaz.
+  [ Vložit jiný odkaz ]
+}
+{^"<b>8 · Nová verze šablony, podpis v pořádku</b>"
+  Šablona <b>webova-aplikace</b> je v seznamu ve verzi 2.1.
+  Nový soubor má stejný identifikátor a verzi <b>2.2</b>.
+  <color:#2E7D32>Verzi lze přijmout, je vyšší a podepsaná autorem.</color>
+  Poznámka: autor vyměnil klíč. Verze je podepsaná dosavadním
+  klíčem, přijme se bez varování a appka si zapamatuje nový klíč.
+  Projekty z šablony ji dostanou až po vašem potvrzení.
+  { [ Přijmout verzi 2.2 ] | [ Zrušit ] }
+}
+{^"<b>9 · Verzi nejde přijmout</b>"
+  <color:#B00020>Soubor je jiná šablona: identifikátor se neshoduje.</color>
+  <color:#B35C00>Nebo má stejnou či nižší verzi (v seznamu je 2.2).</color>
+  Šablona zůstane beze změny.
+  [ Vybrat jiný soubor ]
+}
+{^"<b>10 · Verze bez platného podpisu</b>"
+  <color:#B00020><b>POZOR: verze nemá podpis autora.</b></color>
+  <color:#B00020>Nemusí pocházet od autora šablony.</color>
+  Appka ji nepřijme, dokud ji výslovně nepřijmete.
+  { [ Přesto přijmout ] | [ Zrušit ] }
+}
+{^"<b>11 · Verze podepsaná jiným klíčem</b>"
+  <color:#B00020><b>POZOR: verze je podepsaná jiným klíčem, než dosud.</b></color>
+  <color:#B00020>Nemusí pocházet od autora šablony.</color>
+  Appka ji nepřijme, dokud ji výslovně nepřijmete.
+  Po přijetí si appka zapamatuje nový klíč.
+  { [ Přesto přijmout ] | [ Zrušit ] }
 }
 }
 @endsalt

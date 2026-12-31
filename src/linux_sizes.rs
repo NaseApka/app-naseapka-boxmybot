@@ -1,31 +1,7 @@
-//! Sizes of homes in Linux and of its data disk (spec sandbox/R13): the
-//! core finds them out, the window shows them.
+//! Sizes in Linux for people (spec sandbox/R13): the disks of Linux on the
+//! computer, read from the files, and homes of projects as measured.
 
-use std::path::{Path, PathBuf};
-
-/// Sizes of homes and of the data disk, kept in `sizes.json` beside the
-/// disk for the window; the last values stay after Linux turns off.
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Sizes {
-    /// When it was found out (seconds since 1970).
-    pub at: u64,
-    /// Bytes of the home of each Linux user.
-    pub homes: std::collections::BTreeMap<String, u64>,
-    /// Bytes `data.qcow2` takes on the computer.
-    pub disk: u64,
-}
-
-impl Sizes {
-    pub fn path(data: &Path) -> PathBuf {
-        data.join("sizes.json")
-    }
-
-    /// The last saved sizes; none before the first measurement.
-    pub fn load(data: &Path) -> Option<Self> {
-        let text = std::fs::read(Self::path(data)).ok()?;
-        serde_json::from_slice(&text).ok()
-    }
-}
+use std::path::PathBuf;
 
 /// Size for people: `1,4 GB`, `350 MB`.
 pub fn text(bytes: u64) -> String {
@@ -38,11 +14,24 @@ pub fn text(bytes: u64) -> String {
     }
 }
 
-/// Where the core keeps the sizes.
+/// Where the disks of Linux are.
 pub fn linux_data() -> Option<PathBuf> {
     crate::paths::dir(crate::paths::Kind::LocalData)
         .ok()
         .map(|dir| dir.join("linux"))
+}
+
+/// Bytes the disks of Linux take on the computer, without Linux; none
+/// before the first start.
+pub fn disk() -> Option<u64> {
+    #[cfg(feature = "vm")]
+    {
+        let data = linux_data()?;
+        let bytes = crate::vm_process::disks_usage(&data);
+        (bytes > 0).then_some(bytes)
+    }
+    #[cfg(not(feature = "vm"))]
+    None
 }
 
 #[cfg(test)]

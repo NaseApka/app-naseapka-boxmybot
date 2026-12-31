@@ -1,0 +1,10 @@
+#!/bin/sh
+# git for commands of the agent: in ~/project the settings of files.md §Práva
+# win over .git/config of the repository too (a clone made elsewhere keeps
+# its own core.fileMode); in the home git works as usual.
+case "$PWD/" in
+"$HOME/project/"*)
+    exec /usr/bin/git -c core.fileMode=false -c core.symlinks=false \
+        -c core.checkStat=minimal "$@" ;;
+esac
+exec /usr/bin/git "$@"

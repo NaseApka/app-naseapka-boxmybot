@@ -89,6 +89,7 @@ i angielskim wyjaśnieniem.
 | Błąd | Przyczyna i następny krok |
 |---|---|
 | `project_access_required: …` | brak tokenu albo jest cudzy, usunięty lub wygasły; poprosić ponownie narzędziem `request_project` |
+| `project_closing: …` | projekt jest właśnie zamykany; poczekać na użytkownika i powtórzyć wywołanie |
 | `the folder of project … was not found …` | folder dozwolonego projektu zniknął; użytkownik połączy go w oknie z innym folderem |
 | `the folder for projects is not chosen yet …` | w oknie aplikacji nie wybrano jeszcze folderu; wybiera go użytkownik |
 | `the projects folder is not available: …` | folder na projekty zniknął lub jest niedostępny; naprawia to użytkownik w oknie |
@@ -142,7 +143,7 @@ Zezwól lub Odmów. Wywołanie czeka na decyzję najwyżej 60 s.
 |---|---|---|---|
 | `name` | tekst | tak | nazwa projektu |
 | `create` | tak/nie | nie | `true` tworzy nowy projekt; domyślnie `false` |
-| `template` | tekst | nie | `id` szablonu z `list_templates` dla nowego projektu (tylko z `create: true`) |
+| `template` | tekst | nie | `template_id` lub nazwa szablonu z `list_templates` dla nowego projektu (tylko z `create: true`) |
 | `reason` | tekst | nie | po co agentowi projekt, dla użytkownika; najwyżej 500 znaków |
 
 **Zwraca:** `{"status": "granted", "project": "web", "token": "bmb_…", …}` po
@@ -157,9 +158,8 @@ parametrami; nawiązuje tym do tej samej prośby.
 szablon nie jest dodany; `template needs create: true`.
 
 **Ograniczenia:** folder nowego projektu powstaje dopiero po zezwoleniu.
-Projekt z szablonu dostaje pliki i licencję szablonu, git i pierwszy zapisany
-stan; ustawienia z szablonu obowiązują dopiero po potwierdzeniu przez
-użytkownika w oknie (`get_environment` pokaże `settings_pending`). Po odmowie
+Projekt z szablonu dostaje zawartość zipu szablonu, git i pierwszy zapisany
+stan. Po odmowie
 aplikacja przez 10 minut odrzuca bez pytania kolejną prośbę o ten sam projekt
 od tego samego agenta. Wielkość liter w nazwie nie ma znaczenia.
 
@@ -330,7 +330,7 @@ błędy dotyczące projektu i Linuxa.
 
 **Ograniczenia:**
 
-- internet tylko pod dozwolone adresy (domyślnie: pakiety dla Pythona i Alpine),
+- internet tylko pod dozwolone adresy (domyślnie: pakiety dla Pythona i Debiana),
 - bez uprawnień administratora i bez możliwości zadawania pytań w trakcie,
 - po upływie czasu polecenie kończy się wraz ze wszystkim, co uruchomiło,
 - z długiego wyjścia przychodzi początek i koniec; całe, najwyżej 10 MB, jest
@@ -501,15 +501,27 @@ obejrzy narzędziem `read_file`. Jeśli strona wczytywała się jeszcze po 30 s,
 odpowiedź ma `still_loading`. Dłuższą stronę przycina i podaje `cut_at_px`.
 Zablokowane połączenia są w `blocked_connections`.
 
-**Błędy:** niedozwolone wartości `device`, `width`, `height` i `path`; wspólne
-błędy dotyczące projektu i Linuxa. Jeśli serwer nie działa, odpowiedź ma
-`navigation_error`.
+**Dodatek Przeglądarka.** Przeglądarka (Chromium) nie jest częścią instalacji,
+to dodatek. Jeśli go brakuje, aplikacja pokaże w oknie prośbę z przyciskami
+Zainstaluj i Odrzuć, a wywołanie poczeka najwyżej 30 s. Jeśli dodatek będzie
+do tego czasu gotowy, wywołanie od razu się wykona. W przeciwnym razie zwróci
+zwykły wynik, nie błąd: `{"status": "addon_preparing", "message": …}`. Agent
+wtedy od razu powtarza wywołanie i próbuje co najmniej 5 minut. Przeglądarka
+działa tylko w Linuxie, w sieci projektu i jako osobny użytkownik, nigdy
+bezpośrednio na komputerze.
+
+**Błędy:** niedozwolone wartości `device`, `width`, `height` i `path`;
+`addon_denied`, gdy użytkownik odrzucił instalację dodatku (agent nie ponawia
+i mówi użytkownikowi, że dodatek można zainstalować w Ustawieniach aplikacji;
+odrzuconego dodatku aplikacja więcej nie proponuje); `addon_install_failed`
+z przyczyną `no_internet` (brak internetu), `repository_error` (repozytorium
+Debiana nie wydało pakietów), `disk_full` (za mało miejsca na dysku) lub
+`check_failed` (dodatek po instalacji nie działał); wspólne błędy dotyczące
+projektu i Linuxa. Jeśli serwer nie działa, odpowiedź ma `navigation_error`.
 
 **Ograniczenia:** strona sięga tylko do serwerów tego projektu (adres
 `localhost`) i do domen dozwolonych dla projektu; inny projekt, inny port
-komputera, pliki lokalne ani pobieranie nie działają. Dla każdego wywołania
-uruchamia się nowa przeglądarka z pustym profilem i kończy się po wyniku.
-Równoczesne wywołania czekają na siebie.
+komputera, pliki lokalne ani pobieranie nie działają. Dla każdego wywołania uruchamia się nowa przeglądarka z profilem podłączonym do projektu albo bez profilu z pustym tymczasowym profilem i kończy się po wyniku. W Linuksie działa naraz najwyżej jedna przeglądarka ([narzędzia przeglądarki](#browser-tools)).
 
 <a id="get-page-status"></a>
 
@@ -531,9 +543,222 @@ niej stało. Nie robi zrzutu.
 i odrzucone Promise ze źródłem i wierszem, nieudane żądania
 (`failed_requests`) i zablokowane połączenia (`blocked_connections`).
 
-**Błędy:** takie same jak przy `take_screenshot`.
+**Dodatek Przeglądarka:** tak samo jak przy `take_screenshot`, łącznie
+z wynikiem `addon_preparing`.
+
+**Błędy:** takie same jak przy `take_screenshot`, łącznie z `addon_denied`
+i `addon_install_failed`.
 
 **Ograniczenia:** takie same jak przy `take_screenshot`.
+
+<a id="browser-tools"></a>
+
+## browser_open, browser_snapshot i inne narzędzia przeglądarki
+
+Przeglądarka projektu, która pozostaje otwarta między wywołaniami. Używa
+profilu przeglądarki, który użytkownik podłączył do projektu w jego
+szczegółach, i jego trybu dla agenta. Bez profilu działa z pustym tymczasowym
+profilem, a agent ma pełną kontrolę. Wszystkie narzędzia mają `token`
+i potrzebują dodatku Przeglądarka tak jak `take_screenshot`.
+
+| Narzędzie | Inne parametry | Tryb | Co robi |
+|---|---|---|---|
+| `browser_open` | `url` | przeglądanie | otwiera adres `http` lub `https` (`localhost:<port>` to serwer projektu) i zwraca to samo co `browser_snapshot` |
+| `browser_snapshot` | – | przeglądanie | adres, tytuł i tekst strony; odnośniki i kontrolki mają oznaczenia `e<N>` |
+| `browser_screenshot` | `full_page` | przeglądanie | zrzut strony do `~/tmp/screenshots/` |
+| `browser_page_status` | – | przeglądanie | adres i tytuł strony oraz zablokowane połączenia |
+| `browser_back` | – | przeglądanie | wstecz w historii |
+| `browser_click` | `ref` | pełna kontrola | klika element `e<N>` z ostatniego `browser_snapshot` |
+| `browser_fill` | `ref`, `value`, `submit` | pełna kontrola | czyści pole i wpisuje tekst; `submit: true` naciska potem Enter |
+| `browser_select` | `ref`, `option` | pełna kontrola | wybiera pozycję listy według wartości lub tekstu |
+| `browser_download` | `ref` | pełna kontrola | pobiera plik z odnośnika do `~/tmp/downloads/`, najwyżej 1 GB i 5 minut; zwraca ścieżkę i rozmiar |
+| `browser_close` | – | – | zamyka przeglądarkę |
+
+**Tryb:** w trybie „tylko przeglądanie” narzędzia pełnej kontroli zwracają
+`browser/view_only`, a strona nie dostaje żadnego wejścia. Pełną kontrolę
+włącza użytkownik w Ustawieniach przy profilu. Nawet samo otwarcie strony nie
+gwarantuje, że w usłudze nic się nie zmieni.
+
+**Błędy:** `browser/stale_ref` (strona zmieniła się od ostatniego
+`browser_snapshot`; wywołaj go ponownie), `browser/in_use_by_user`
+(użytkownik właśnie używa przeglądarki projektu w swoim oknie),
+`browser/out_of_memory` (Linux ma za mało pamięci dla przeglądarki; użytkownik zwiększa ją w Ustawieniach do co najmniej 1024 MB), `browser/busy` (przeglądarki używa inny projekt; spróbuj za chwilę; gdy działa sesja przeglądarki tego projektu, `take_screenshot` i `get_page_status` od razu zwracają `browser/busy` – zrób zrzut w sesji przez `browser_screenshot` albo zakończ ją `browser_close`),
+`browser/bad_url` (schemat inny niż `http` i `https`), błędy pobierania
+z rozmiarem i błędy wspólne.
+
+**Ograniczenia:** adresy ograniczają tylko reguły sieci projektu;
+niedozwolona domena kończy się zablokowanym połączeniem. Po 10 minutach bez
+wywołania przeglądarka się zamyka. W Linuksie działa naraz najwyżej jedna
+przeglądarka.
+
+<a id="browser-open"></a>
+
+## browser_open
+
+Otwiera adres w przeglądarce projektu. Zobacz [narzędzia przeglądarki](#browser-tools).
+
+| Parametr | Typ | Wymagany | Znaczenie |
+|---|---|---|---|
+| `token` | tekst | tak | token projektu z `request_project` |
+| `url` | tekst | tak | adres `http` lub `https`; `localhost:<port>` to serwer projektu |
+
+**Zwraca:** adres, tytuł i tekst strony z oznaczeniami jak `browser_snapshot` oraz zablokowane połączenia.
+
+**Błędy:** `browser/bad_url` dla schematu innego niż `http` i `https`; poza tym jak inne narzędzia przeglądarki.
+
+**Ograniczenia:** Niedozwolona domena kończy się zablokowanym połączeniem. Nawet otwarcie strony nie gwarantuje, że w usłudze nic się nie zmieni.
+
+<a id="browser-snapshot"></a>
+
+## browser_snapshot
+
+Opisuje bieżącą stronę przeglądarki projektu. Zobacz [narzędzia przeglądarki](#browser-tools).
+
+| Parametr | Typ | Wymagany | Znaczenie |
+|---|---|---|---|
+| `token` | tekst | tak | token projektu z `request_project` |
+
+**Zwraca:** adres, tytuł i tekst strony z drzewa dostępności; odnośniki i kontrolki mają oznaczenia `e<N>`.
+
+**Błędy:** `browser/in_use_by_user`, `browser/busy` i błędy wspólne.
+
+**Ograniczenia:** Oznaczenia obowiązują tylko do następnej zmiany strony.
+
+<a id="browser-screenshot"></a>
+
+## browser_screenshot
+
+Zapisuje zrzut bieżącej strony do `~/tmp/screenshots/`. Zobacz [narzędzia przeglądarki](#browser-tools).
+
+| Parametr | Typ | Wymagany | Znaczenie |
+|---|---|---|---|
+| `token` | tekst | tak | token projektu z `request_project` |
+| `full_page` | tak/nie | nie | cała długość strony, najwyżej 16 000 px |
+
+**Zwraca:** ścieżkę zrzutu, szerokość i wysokość; agent ogląda go narzędziem `read_file`.
+
+**Błędy:** `browser/in_use_by_user`, `browser/busy` i błędy wspólne.
+
+**Ograniczenia:** Dłuższą stronę przycina do 16 000 px i podaje `cut_at_px`.
+
+<a id="browser-page-status"></a>
+
+## browser_page_status
+
+Mówi, na jakiej stronie jest przeglądarka projektu. Zobacz [narzędzia przeglądarki](#browser-tools).
+
+| Parametr | Typ | Wymagany | Znaczenie |
+|---|---|---|---|
+| `token` | tekst | tak | token projektu z `request_project` |
+
+**Zwraca:** adres i tytuł strony oraz połączenia zablokowane od ostatniego wywołania.
+
+**Błędy:** `browser/in_use_by_user`, `browser/busy` i błędy wspólne.
+
+**Ograniczenia:** Nie wczytuje strony ponownie.
+
+<a id="browser-back"></a>
+
+## browser_back
+
+Cofa się o stronę w historii przeglądarki projektu. Zobacz [narzędzia przeglądarki](#browser-tools).
+
+| Parametr | Typ | Wymagany | Znaczenie |
+|---|---|---|---|
+| `token` | tekst | tak | token projektu z `request_project` |
+
+**Zwraca:** adres i tytuł poprzedniej strony.
+
+**Błędy:** `browser/in_use_by_user`, `browser/busy` i błędy wspólne.
+
+**Ograniczenia:** Bez poprzedniej strony zwraca `browser/no_history`.
+
+<a id="browser-click"></a>
+
+## browser_click
+
+Klika środek elementu z ostatniego `browser_snapshot`. Zobacz [narzędzia przeglądarki](#browser-tools).
+
+| Parametr | Typ | Wymagany | Znaczenie |
+|---|---|---|---|
+| `token` | tekst | tak | token projektu z `request_project` |
+| `ref` | tekst | tak | oznaczenie `e<N>` elementu z ostatniego `browser_snapshot` |
+
+**Zwraca:** adres i tytuł strony po kliknięciu.
+
+**Błędy:** `browser/view_only` w trybie tylko przeglądanie, `browser/stale_ref`, `browser/in_use_by_user`, `browser/busy` i błędy wspólne.
+
+**Ograniczenia:** Wymaga pełnej kontroli w profilu projektu; bez profilu agent ma ją zawsze.
+
+<a id="browser-fill"></a>
+
+## browser_fill
+
+Wypełnia pole z ostatniego `browser_snapshot`. Zobacz [narzędzia przeglądarki](#browser-tools).
+
+| Parametr | Typ | Wymagany | Znaczenie |
+|---|---|---|---|
+| `token` | tekst | tak | token projektu z `request_project` |
+| `ref` | tekst | tak | oznaczenie `e<N>` elementu z ostatniego `browser_snapshot` |
+| `value` | tekst | tak | tekst wpisywany do pola; pole jest najpierw czyszczone |
+| `submit` | tak/nie | nie | potem naciska Enter |
+
+**Zwraca:** adres i tytuł strony potem.
+
+**Błędy:** `browser/view_only` w trybie tylko przeglądanie, `browser/stale_ref`, `browser/in_use_by_user`, `browser/busy` i błędy wspólne.
+
+**Ograniczenia:** Wymaga pełnej kontroli w profilu projektu; bez profilu agent ma ją zawsze.
+
+<a id="browser-select"></a>
+
+## browser_select
+
+Wybiera pozycję listy z ostatniego `browser_snapshot`. Zobacz [narzędzia przeglądarki](#browser-tools).
+
+| Parametr | Typ | Wymagany | Znaczenie |
+|---|---|---|---|
+| `token` | tekst | tak | token projektu z `request_project` |
+| `ref` | tekst | tak | oznaczenie `e<N>` elementu z ostatniego `browser_snapshot` |
+| `option` | tekst | tak | wartość lub widoczny tekst pozycji listy |
+
+**Zwraca:** adres i tytuł strony potem.
+
+**Błędy:** `browser/view_only` w trybie tylko przeglądanie, `browser/stale_ref`, `browser/in_use_by_user`, `browser/busy` i błędy wspólne; `browser/no_option`, gdy lista nie ma takiej pozycji.
+
+**Ograniczenia:** Wymaga pełnej kontroli w profilu projektu; bez profilu agent ma ją zawsze.
+
+<a id="browser-download"></a>
+
+## browser_download
+
+Klika odnośnik i czeka na pobranie pliku. Zobacz [narzędzia przeglądarki](#browser-tools).
+
+| Parametr | Typ | Wymagany | Znaczenie |
+|---|---|---|---|
+| `token` | tekst | tak | token projektu z `request_project` |
+| `ref` | tekst | tak | oznaczenie `e<N>` elementu z ostatniego `browser_snapshot` |
+
+**Zwraca:** ścieżkę pliku w `~/tmp/downloads/` i jego rozmiar.
+
+**Błędy:** `browser/view_only` w trybie tylko przeglądanie, `browser/stale_ref`, `browser/in_use_by_user`, `browser/busy` i błędy wspólne; błąd z rozmiarem, gdy plik nie mieści się w `~/tmp`, jest większy niż 1 GB albo nie pobierze się w 5 minut.
+
+**Ograniczenia:** Wymaga pełnej kontroli w profilu projektu; bez profilu agent ma ją zawsze.
+
+<a id="browser-close"></a>
+
+## browser_close
+
+Zamyka przeglądarkę projektu otwartą narzędziami przeglądarki. Zobacz [narzędzia przeglądarki](#browser-tools).
+
+| Parametr | Typ | Wymagany | Znaczenie |
+|---|---|---|---|
+| `token` | tekst | tak | token projektu z `request_project` |
+
+**Zwraca:** `closed`: czy przeglądarka działała.
+
+**Błędy:** błędy wspólne dotyczące projektu.
+
+**Ograniczenia:** Dane przeglądarki bez profilu znikają; podłączony profil zapisuje się przy włączonej kopii.
 
 <a id="init-git"></a>
 
@@ -580,6 +805,36 @@ GitHubie); błąd GitHuba. Poza tym wspólne błędy dotyczące projektu i Linux
 kolejny `git push` projektu trafia do kopii; nadpisanie historii, usunięcie
 gałęzi i zmiana tagu są odrzucane. Tokenu do GitHuba nigdy nie ma w Linuxie.
 
+<a id="close-project"></a>
+
+## close_project
+
+Zamyka projekt, na przykład na polecenie „na dziś kończymy”. Kończy jego
+polecenia, także działające w tle, przeglądarkę, udostępnione serwery
+i połączenie z Linuxem oraz odłącza folder projektu. Niczego nie zapisuje
+ani nie wysyła.
+
+| Parametr | Typ | Wymagany | Znaczenie |
+|---|---|---|---|
+| `token` | tekst | tak | token projektu z `request_project` |
+
+**Zwraca:** `status: "closed"`, zakończone polecenia (`ended_commands`),
+porty zakończonych udostępnionych serwerów (`ended_published_servers`), czy
+przeglądarka została zamknięta (`browser_ended`), co stało się z profilem
+przeglądarki (`profile`) i stan gita (`git`: liczba niezapisanych plików
+`unsaved_files` i stanów niewysłanych na GitHub `unpushed_states`). Jeśli
+takie zmiany są, `git.note` mówi, że aplikacja ich nie zapisuje ani nie wysyła.
+
+**Błędy:** wspólne błędy projektu; `project_closing`, gdy projekt jest
+właśnie zamykany.
+
+**Ograniczenia:** nie uruchamia Linuxa. Pracę, którą chcesz zachować, zapisz
+przed wywołaniem. Zezwolenie zostaje: następne wywołanie z tym samym tokenem
+od razu znów użyje projektu. Gdy projekt nie działa, stan gita jest ostatnim
+znanym oknu.
+
+Ostatni znany stan gita ma czas ustalenia (`last_known_at`); jeśli go nie ma, odpowiedź zawiera `git_status: "unknown"`, a stan zostanie ustalony przy następnej pracy w projekcie. Linux nie uruchamia się z powodu zamknięcia, profil jest tylko odłączany.
+
 <a id="get-environment"></a>
 
 ## get_environment
@@ -598,6 +853,8 @@ nazwy sekretów (`secret_names`, nigdy wartości); doinstalowane pakiety
 (`tools`); działające polecenia w tle; udostępnione serwery;
 stan kopii; `home_recreated`, gdy katalog domowy utworzono od nowa pusty.
 
+Zwraca też szablon projektu (`template`) z wdrożoną wersją i tym samym stanem co `check_template_update`; w projekcie bez szablonu nic.
+
 **Błędy:** wspólne błędy dotyczące projektu.
 
 **Ograniczenia:** stan kopii (`backup`) podaje, czy jest włączona, repozytorium,
@@ -608,13 +865,13 @@ użytkownik.
 
 ## install_package
 
-Instaluje pakiet systemowy Alpine Linux (na przykład `ffmpeg`)
-z oficjalnego repozytorium. Pakiet jest wspólny dla wszystkich projektów.
+Instaluje pakiet Debiana (na przykład `ffmpeg`) z oficjalnego repozytorium
+Debiana w systemowej części Linuxa. Pakiet jest wspólny dla wszystkich projektów.
 
 | Parametr | Typ | Wymagany | Znaczenie |
 |---|---|---|---|
 | `token` | tekst | tak | token projektu z `request_project` |
-| `name` | tekst | tak | nazwa pakietu: małe litery, cyfry i `+ _ . -` |
+| `name` | tekst | tak | nazwa pakietu Debiana: małe litery, cyfry i `+ _ . -`, na początku litera lub cyfra; bez opcji, wersji i adresów |
 
 **Zwraca:** `{"installed": "ffmpeg"}`; pakiet już zainstalowany to także
 sukces.
@@ -622,9 +879,10 @@ sukces.
 **Błędy:** nazwę z opcją, adresem lub innymi znakami odrzuca; `Linux refused
 …`, gdy pakiet nie istnieje. Poza tym wspólne błędy dotyczące projektu i Linuxa.
 
-**Ograniczenia:** po aktualizacji Linuxa doinstalowane pakiety są przy jego
-starcie instalowane ponownie w tle; co się nie uda, zostanie ponowione przy
-następnym starcie.
+**Ograniczenia:** zainstalowany pakiet przetrwa ponowne uruchomienie Linuxa.
+Po aktualizacji aplikacji, która przynosi nowego Linuxa, część systemowa
+zostaje wymieniona i pakiety z `install_package` znikają; agent instaluje je
+ponownie. Katalogi domowe projektów zostają.
 
 <a id="get-git-status"></a>
 
@@ -864,14 +1122,13 @@ Synchronizuje folder na serwerze z folderem projektu: wgrywa tylko zmienione pli
 | `local_dir` | tekst | nie | folder projektu; pusty oznacza cały projekt |
 | `version` | tekst | nie | wersja `v<N>` zamiast `local_dir`; folder projektu się nie zmienia, wymaga Linuxa |
 | `remote_dir` | tekst | nie | folder względem folderu serwera |
-| `delete` | tak/nie | nie | usuwać pliki, które aplikacja wcześniej wgrała, a lokalnie już ich nie ma |
 | `dry_run` | tak/nie | nie | tylko powiedzieć, co by się stało |
 
-**Zwraca:** projekt, serwer, folder na serwerze (`remote_dir`), folder lokalny (`local_dir`) oraz `result`: wgrane, liczba pominiętych, usunięte, nieusunięte obce pliki, błędy i bajty.
+**Zwraca:** projekt, serwer, folder na serwerze (`remote_dir`), folder lokalny (`local_dir`) oraz `result`: wgrane, liczba pominiętych, usunięte (pliki i puste foldery), błędy i bajty.
 
 **Błędy:** `unknown_server`, gdy projekt nie ma serwera o tej nazwie (serwera innego projektu nie można użyć); serwer czekający na potwierdzenie przez użytkownika; `unknown_host_key` z odciskiem, który potwierdzi tylko użytkownik w oknie; niedostępny serwer, odrzucone logowanie, nieważny certyfikat FTPS; ścieżka poza folderem serwera lub projektu; niewystarczające uprawnienia na serwerze. Poza tym wspólne błędy dotyczące projektu.
 
-**Ograniczenia:** plików, których nie wgrała aplikacja, nigdy nie usuwa; usuwanie tylko na serwerze, gdzie użytkownik na nie zezwolił; przerwaną synchronizację dokończy kolejne wywołanie; `local_dir` i `version` naraz to błąd; przy `version` przy tym samym rozmiarze pliku decyduje jego treść; transfer wykonuje aplikacja poza Linuxem, bezpośrednio z sieci komputera; zasady dozwolonych adresów Linuxa go nie dotyczą, zakres wyznacza tylko ustawiony serwer. Hasła ani klucza agent nigdy nie dostaje.
+**Ograniczenia:** tylko na serwerze z uprawnieniem do czytania i wysyłania (`read_write`); przy `read` kończy się błędem `permission_denied`, zanim cokolwiek przeniesie; po wgraniu usuwa w folderze docelowym na serwerze wszystkie pliki i puste foldery, których nie ma w źródle, niezależnie od tego, kto je utworzył; `dry_run` je tylko wypisze; przerwaną synchronizację dokończy kolejne wywołanie; `local_dir` i `version` naraz to błąd; przy `version` przy tym samym rozmiarze pliku decyduje jego treść; transfer wykonuje aplikacja poza Linuxem, bezpośrednio z sieci komputera; zasady dozwolonych adresów Linuxa go nie dotyczą, zakres wyznacza tylko ustawiony serwer. Hasła ani klucza agent nigdy nie dostaje.
 
 <a id="remote-delete"></a>
 
@@ -889,7 +1146,7 @@ Usuwa plik na serwerze zdalnym.
 
 **Błędy:** `unknown_server`, gdy projekt nie ma serwera o tej nazwie (serwera innego projektu nie można użyć); serwer czekający na potwierdzenie przez użytkownika; `unknown_host_key` z odciskiem, który potwierdzi tylko użytkownik w oknie; niedostępny serwer, odrzucone logowanie, nieważny certyfikat FTPS; ścieżka poza folderem serwera lub projektu; niewystarczające uprawnienia na serwerze. Poza tym wspólne błędy dotyczące projektu.
 
-**Ograniczenia:** tylko na serwerze, gdzie użytkownik zezwolił na usuwanie; transfer wykonuje aplikacja poza Linuxem, bezpośrednio z sieci komputera; zasady dozwolonych adresów Linuxa go nie dotyczą, zakres wyznacza tylko ustawiony serwer. Hasła ani klucza agent nigdy nie dostaje.
+**Ograniczenia:** tylko na serwerze z uprawnieniem `read_write`; transfer wykonuje aplikacja poza Linuxem, bezpośrednio z sieci komputera; zasady dozwolonych adresów Linuxa go nie dotyczą, zakres wyznacza tylko ustawiony serwer. Hasła ani klucza agent nigdy nie dostaje.
 
 <a id="propose-remote-server"></a>
 
@@ -907,7 +1164,7 @@ Proponuje serwer zdalny projektu bez hasła. Użytkownik w oknie uzupełnia has�
 | `username` | tekst | tak | użytkownik na serwerze |
 | `auth` | tekst | nie | `password` (domyślnie) lub `key` (tylko SFTP) |
 | `remote_dir` | tekst | tak | bezwzględny folder na serwerze, poza który agent nie wyjdzie |
-| `permission` | tekst | nie | `read`, `read_write` (domyślnie), `read_write_delete` |
+| `permission` | tekst | nie | `read` lub `read_write` (domyślnie; wysyłanie, nadpisywanie i usuwanie) |
 
 **Zwraca:** `{"status": "pending"}` z radą, by poprosić użytkownika o potwierdzenie.
 
@@ -925,32 +1182,103 @@ Wypisuje szablony projektów, które użytkownik dodał w oknie.
 |---|---|---|---|
 | – | | | |
 
-**Zwraca:** `templates` z `id`, nazwą, opisem i wersją.
+**Zwraca:** `templates` z `template_id`, nazwą, ostatnią wersją, źródłem (`file` lub `url`; nigdy sam link), rozmiarem w bajtach i czasem dodania.
 
 **Błędy:** brak szczególnych.
 
-**Ograniczenia:** szablon dodaje tylko użytkownik w oknie; agent nie może go
-dodać ani zaakceptować jego licencji.
+**Ograniczenia:** szablon dodaje tylko użytkownik w oknie; agent nie może go dodać.
 
-<a id="get-template-prompt"></a>
+<a id="check-template-update"></a>
 
-## get_template_prompt
+## check_template_update
 
-Zwraca prompt startowy szablonu i instrukcje dla agenta: według tokenu
-projektu z szablonu albo według `id` szablonu.
+Sprawdza, czy szablon projektu ma nowszą wersję. Przy szablonie z linku aplikacja pobiera listę wersji, przy szablonie z pliku porównuje przyjęte wersje.
 
 | Parametr | Typ | Wymagany | Znaczenie |
 |---|---|---|---|
-| `token` | tekst | nie | token projektu z szablonu |
-| `template` | tekst | nie | `id` dodanego szablonu |
+| `token` | tekst | tak | token projektu z `request_project` |
 
-**Zwraca:** `template`, `prompt` i uwagę, że prompt nie dodaje żadnych
-uprawnień.
+**Zwraca:** stan (`status`):
 
-**Błędy:** projekt nie powstał z szablonu; szablon nie jest już dodany; brak
-zarówno `token`, jak i `template`, albo podano oba.
+| Stan | Znaczenie i następny krok |
+|---|---|
+| `up_to_date` | projekt ma najnowszą wersję |
+| `awaiting_user` | nowa wersja czeka na potwierdzenie użytkownika w oknie; agent nie dostaje jeszcze treści zmian, poczekać na użytkownika |
+| `migration_pending` | użytkownik potwierdził, wersja czeka na wdrożenie; kontynuować `get_template_update` |
+| `invalid_link` | link szablonu już nie obowiązuje; projekt się nie zmienia, nowy link wklei użytkownik |
+| `unavailable` | źródło szablonu teraz nie odpowiada; spróbować później |
+| `no_template` | projekt nie powstał z szablonu |
+| `template_removed` | użytkownik usunął szablon z listy; kolejnych wersji nie będzie |
 
-**Ograniczenia:** prompt tylko doradza.
+**Błędy:** wspólne błędy dotyczące projektu.
+
+**Ograniczenia:** sprawdzenie przebiega też samo przy każdym udostępnieniu projektu. Linku szablonu agent nigdy nie dostaje.
+
+<a id="get-template-update"></a>
+
+## get_template_update
+
+Zwraca wersję szablonu czekającą na wdrożenie. Działa tylko po potwierdzeniu przez użytkownika (stan `migration_pending`).
+
+| Parametr | Typ | Wymagany | Znaczenie |
+|---|---|---|---|
+| `token` | tekst | tak | token projektu z `request_project` |
+
+**Zwraca:** szablon, wdrożoną wersję, wersję na kolejce, jej instrukcje (`boxmybot-migration.md`) i pliki zmienione między poprzednią a tą wersją, każdy z jednym rodzajem:
+
+| Rodzaj | Co z nim zrobić |
+|---|---|
+| `added` | nowy w szablonie; utworzyć |
+| `removed` | usunięty z szablonu; usunąć, chyba że instrukcje lub użytkownik chcą inaczej |
+| `unchanged_by_user` | użytkownik nie zmienił go od poprzedniej wersji; zastąpić nową treścią |
+| `changed_by_user` | użytkownik go zmienił lub brakuje go; scalić tak, aby jego zmiany nie przepadły, a w razie wątpliwości zapytać użytkownika |
+| `protected` | plik chroniony (na przykład `.vscode`); aplikacja zapisze go sama po `complete_template_version`, tylko jeśli użytkownik go potwierdził |
+
+**Błędy:** wspólne błędy dotyczące projektu; nic do wdrożenia, dopóki użytkownik nie potwierdzi.
+
+**Ograniczenia:** wersje wdraża się po kolei, zawsze najniższą oczekującą.
+
+<a id="read-template-file"></a>
+
+## read_template_file
+
+Czyta plik zapisanej wersji szablonu, na przykład w celu scalenia z plikiem użytkownika.
+
+| Parametr | Typ | Wymagany | Znaczenie |
+|---|---|---|---|
+| `token` | tekst | tak | token projektu z `request_project` |
+| `version` | tekst | tak | wersja szablonu, także poprzednia (wdrożona) |
+| `path` | tekst | tak | ścieżka pliku w szablonie |
+
+**Zwraca:** treść pliku według tych samych zasad co `read_file`.
+
+**Błędy:** wspólne błędy dotyczące projektu; nieznana wersja lub ścieżka.
+
+**Ograniczenia:** tylko zapisane wersje szablonu projektu; plików opisu szablonu ani plików spoza szablonu nie zwraca.
+
+<a id="complete-template-version"></a>
+
+## complete_template_version
+
+Zgłasza, że wersja na kolejce jest wdrożona.
+
+| Parametr | Typ | Wymagany | Znaczenie |
+|---|---|---|---|
+| `token` | tekst | tak | token projektu z `request_project` |
+| `version` | tekst | tak | wersja na kolejce |
+
+**Zwraca:** nową wdrożoną wersję i to, co zostało. Aplikacja zapisze potwierdzone pliki chronione tej wersji; plik zmieniony przez użytkownika pozostaje bez zmian, a użytkownik zobaczy różnicę w szczegółach projektu.
+
+**Błędy:** wspólne błędy dotyczące projektu; zgłosić można tylko wersję na kolejce; błąd podaje, która to jest.
+
+**Ograniczenia:** po ostatniej wersji szablon projektu jest aktualny. Rozpoczęte wdrażanie przetrwa ponowne uruchomienie aplikacji i odebranie udostępnienia.
+
+<a id="get-template-prompt"></a>
+
+## get_template_prompt (usunięte)
+
+To narzędzie już nie istnieje. Szablon to tylko zip z plikami projektu; instrukcje
+dla agenta są zwykle w pliku `AGENTS.md` projektu z szablonu.
 
 <a id="typical-tasks"></a>
 
@@ -982,9 +1310,9 @@ run_command {"token": "bmb_…", "command": "python3 --version; uv --version; gi
 
 {"duration_seconds": 1.3, "exit_code": 0}
 stdout:
-Python 3.14.11
-uv 0.13.10 (x86_64-alpine-linux-musl)
-git version 2.56.1
+Python 3.13.5
+uv 0.14.0
+git version 2.47.3
 ```
 
 Przy pierwszym poleceniu odpowiedź przychodzi dopiero po starcie Linuxa, zwykle po 10 do 25 sekundach.
@@ -1091,7 +1419,8 @@ Stopped.
 ```
 
 Jak wygląda strona, agent sprawdza narzędziem `take_screenshot`, a błędy na
-niej narzędziem `get_page_status`.
+niej narzędziem `get_page_status`. Za pierwszym razem aplikacja zaproponuje
+instalację dodatku Przeglądarka.
 
 <a id="task-save-version"></a>
 

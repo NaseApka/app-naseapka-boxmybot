@@ -1,0 +1,18 @@
+#!/bin/sh
+# profile-user <user> <uid> <profile id>: the user of a profile of the
+# browser and its directory on the data disk, also again after a new system
+# part with the same number (spec features/browser/control.md §Profil
+# prohlížeče). Users of projects and bmb-browser may not enter it.
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+user=$1 uid=$2 id=$3
+case $user in bmbp-[0-9]*) ;; *) echo "not a user of a profile" >&2; exit 2 ;; esac
+case $id in *[!0-9a-f]*|'') echo "not an id of a profile" >&2; exit 2 ;; esac
+id "$user" >/dev/null 2>&1 ||
+    useradd --uid "$uid" --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$user"
+mkdir -p /home/.bmb-profiles
+chown root:root /home/.bmb-profiles
+chmod 711 /home/.bmb-profiles
+mkdir -p "/home/.bmb-profiles/$id"
+chown -R "$user:$user" "/home/.bmb-profiles/$id"
+chmod 700 "/home/.bmb-profiles/$id"

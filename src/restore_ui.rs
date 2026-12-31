@@ -2,21 +2,22 @@
 //! GitHub (spec features/backup/settings.md §Servisní repozitář, §Obnova;
 //! vis/backup/obnova 01 and 03).
 
-use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use eframe::egui;
 
 use crate::i18n::{tr, tr_args};
-use crate::restore::Outcome;
-use crate::settings_backup::{Hub, Listed};
+use std::collections::BTreeSet;
+
+use crate::restore::{Offer, Outcome};
+use crate::settings_backup::{Hub, SharedProject};
 
 enum Found {
     /// No service repository: offer a new backup.
     Nothing,
-    /// The repository, its backups and whether it has a recovery code.
-    Backups(String, Vec<Listed>, bool),
+    /// The repository, its projects and whether it has a recovery code.
+    Offer(Offer),
     Restored(Outcome),
 }
 
@@ -26,18 +27,16 @@ pub struct RestorePanel {
     worker: Option<Receiver<Result<Found, String>>>,
     /// Looked for the repository once per opening.
     looked: bool,
-    backups: Option<(String, Vec<Listed>, usize)>,
-    /// The repository has a code: it is asked for before restoring.
-    has_code: bool,
+    /// The offer and the projects ticked for download (`backup/R5`).
+    offer: Option<(Offer, BTreeSet<String>)>,
     code: String,
     done: Option<Outcome>,
     error: Option<String>,
     consent: bool,
-    /// Settings to apply and a root folder to offer, taken by the window.
+    /// Settings to apply, taken by the window.
     pub settings: Option<serde_json::Value>,
-    pub root_offer: Option<PathBuf>,
     pub downloads: Option<Vec<String>>,
-    /// The core should write the settings backup now.
+    /// The core should synchronize the settings backup now.
     pub poke: bool,
     /// Tests of the window: no files, no GitHub.
     pub off: bool,
@@ -64,14 +63,10 @@ fn look() -> Result<Found, String> {
         http: &http,
         token: &token,
     };
-    match hub.find(&login)? {
-        None => Ok(Found::Nothing),
-        Some((repository, manifest)) => {
-            let listed = hub.list(&repository, &manifest)?;
-            let has_code = manifest.code_check.is_some();
-            Ok(Found::Backups(repository, listed, has_code))
-        }
-    }
+    Ok(match crate::restore::look(&hub, &login)? {
+        None => Found::Nothing,
+        Some(offer) => Found::Offer(offer),
+    })
 }
 
 /// Text for the user about a code that does not fit (`backup/R5`).
@@ -92,7 +87,11 @@ pub fn code_problem(e: &crate::settings_backup::CodeError) -> String {
     }
 }
 
-fn run(repository: String, chosen: Listed, code: Option<String>) -> Result<Found, String> {
+fn run(
+    repository: String,
+    picked: BTreeSet<String>,
+    code: Option<String>,
+) -> Result<Found, String> {
     let token = token()?;
     let http = crate::github::Ureq::default();
     let hub = Hub {
@@ -102,12 +101,7 @@ fn run(repository: String, chosen: Listed, code: Option<String>) -> Result<Found
     let identity = match &code {
         None => None,
         Some(code) => {
-            let manifest: crate::settings_backup::Manifest = hub
-                .read(&repository, crate::settings_backup::MARKER)?
-                .ok_or("the repository has no list of backups")
-                .and_then(|b| {
-                    serde_json::from_slice(&b).map_err(|_| "the list of backups is broken")
-                })?;
+            let manifest = hub.manifest(&repository)?;
             Some(
                 crate::settings_backup::identity_for(&manifest, code)
                     .map_err(|e| code_problem(&e))?,
@@ -122,7 +116,7 @@ fn run(repository: String, chosen: Listed, code: Option<String>) -> Result<Found
     let outcome = crate::restore::restore(
         &hub,
         &repository,
-        &chosen,
+        &picked,
         root.as_deref(),
         &crate::store::state_path()?,
         &templates,
@@ -134,12 +128,35 @@ fn run(repository: String, chosen: Listed, code: Option<String>) -> Result<Found
     if let Some(identity) = &identity {
         // This computer goes on backing up passwords with the same code.
         crate::settings_backup::keep_identity(identity)?;
-        crate::store::change_state(&crate::store::state_path()?, |s| {
-            s.settings_backup.passwords = true;
-            Ok(())
-        })?;
     }
     Ok(Found::Restored(outcome))
+}
+
+/// The list of projects of the backup with a tick each (`backup/R5`).
+pub fn project_ticks(ui: &mut egui::Ui, projects: &[SharedProject], ticked: &mut BTreeSet<String>) {
+    for p in projects {
+        let text = match &p.repository {
+            Some(r) => tr_args(
+                "restore-project-backup",
+                &[
+                    ("name", p.name.as_str().into()),
+                    ("repository", r.as_str().into()),
+                ],
+            ),
+            None => tr_args(
+                "restore-project-no-backup",
+                &[("name", p.name.as_str().into())],
+            ),
+        };
+        let mut on = ticked.contains(&p.project_id);
+        if ui.checkbox(&mut on, text).changed() {
+            if on {
+                ticked.insert(p.project_id.clone());
+            } else {
+                ticked.remove(&p.project_id);
+            }
+        }
+    }
 }
 
 impl RestorePanel {
@@ -171,15 +188,19 @@ impl RestorePanel {
             match result {
                 // Nothing found, or the offer turned the backup on.
                 Ok(Found::Nothing) => self.poke = true,
-                Ok(Found::Backups(repository, listed, has_code)) => {
-                    self.backups = Some((repository, listed, 0));
-                    self.has_code = has_code;
+                Ok(Found::Offer(offer)) => {
+                    // All projects are ticked first (`backup/R5`).
+                    let all = offer
+                        .projects
+                        .iter()
+                        .map(|p| p.project_id.clone())
+                        .collect();
+                    self.offer = Some((offer, all));
                 }
                 Ok(Found::Restored(outcome)) => {
                     self.settings = Some(outcome.settings.clone());
-                    self.root_offer = outcome.root_dir.clone();
                     self.downloads = Some(outcome.downloads.clone());
-                    self.backups = None;
+                    self.offer = None;
                     self.done = Some(outcome);
                     self.poke = true;
                 }
@@ -250,31 +271,16 @@ impl RestorePanel {
             });
             return;
         }
-        if let Some((repository, listed, chosen)) = &mut self.backups {
+        if let Some((offer, ticked)) = &mut self.offer {
             ui.strong(tr("restore-title"));
-            match listed.as_slice() {
-                [] => {}
-                [only] => {
-                    ui.label(tr_args(
-                        "restore-one",
-                        &[
-                            ("name", only.entry.name.as_str().into()),
-                            ("when", when(only).into()),
-                        ],
-                    ));
-                }
-                _ => {
-                    ui.label(tr("restore-choose"));
-                    for (i, l) in listed.iter().enumerate() {
-                        ui.radio_value(chosen, i, format!("{} ({})", l.entry.name, when(l)));
-                    }
-                }
+            ui.label(tr("restore-found"));
+            if !offer.projects.is_empty() {
+                ui.label(tr("restore-projects"));
+                project_ticks(ui, &offer.projects, ticked);
+                ui.weak(tr("restore-projects-later"));
             }
-            let Some(picked) = listed.get(*chosen).cloned() else {
-                return;
-            };
-            let repository = repository.clone();
-            if !self.has_code {
+            let (repository, picked) = (offer.repository.clone(), ticked.clone());
+            if !offer.has_code {
                 if ui.button(tr("restore-start")).clicked() {
                     self.start(move || run(repository, picked, None));
                 }
@@ -347,45 +353,131 @@ impl RestorePanel {
     }
 }
 
-/// Zapnout zálohu from the offer: a new repository with Hlavní záloha.
+/// Zapnout zálohu from the offer: a new repository (`backup/R1`).
 fn enable_now() -> Result<(), String> {
+    crate::settings_backup_ui::enable()
+}
+
+/// Stáhnout projekt ze zálohy: projects of the shared layer not on this
+/// computer, downloaded on demand (`backup/R5` point 2).
+#[derive(Default)]
+pub struct LaterPanel {
+    worker: Option<Receiver<Result<Vec<SharedProject>, String>>>,
+    list: Option<(Vec<SharedProject>, BTreeSet<String>)>,
+    missing: Vec<String>,
+    error: Option<String>,
+}
+
+fn not_here() -> Result<Vec<SharedProject>, String> {
     let token = token()?;
+    let state = crate::store::state_path()?;
+    let repository = crate::store::State::load(&state)?
+        .settings_backup
+        .repository
+        .ok_or("the backup has no repository")?;
     let http = crate::github::Ureq::default();
     let hub = Hub {
         http: &http,
         token: &token,
     };
-    let (repository, manifest) = hub.create(crate::project_access::now())?;
-    let id = manifest
-        .backups
-        .first()
-        .map(|b| b.backup_id.clone())
-        .ok_or("no backup")?;
-    crate::store::change_state(&crate::store::state_path()?, |s| {
-        s.settings_backup = crate::settings_backup::Local {
-            enabled: true,
-            repository: Some(repository.clone()),
-            backup_id: Some(id.clone()),
-            offered: true,
-            ..Default::default()
-        };
-        Ok(())
-    })
+    crate::restore::not_here(&hub, &repository, &state)
 }
 
-fn when(listed: &Listed) -> String {
-    match &listed.info {
-        Some(info) => tr_args(
-            "settings-backup-last-from",
-            &[
-                (
-                    "when",
-                    crate::project_access::ago(info.updated_at, crate::project_access::now())
-                        .into(),
-                ),
-                ("computer", info.computer.as_str().into()),
-            ],
-        ),
-        None => tr("settings-backup-empty"),
+impl LaterPanel {
+    /// Under the list of projects while the settings backup is on; returns
+    /// repositories to download.
+    pub fn show(&mut self, ui: &mut egui::Ui) -> Option<Vec<String>> {
+        let enabled = crate::store::state_path()
+            .and_then(|p| crate::store::State::load(&p))
+            .is_ok_and(|s| s.settings_backup.enabled && s.github_account.is_some());
+        if !enabled {
+            return None;
+        }
+        if let Some(result) = self.worker.as_ref().and_then(|w| w.try_recv().ok()) {
+            self.worker = None;
+            match result {
+                Ok(list) => {
+                    let all = list.iter().map(|p| p.project_id.clone()).collect();
+                    self.list = Some((list, all));
+                }
+                Err(e) => self.error = Some(e),
+            }
+        }
+        if let Some(e) = &self.error {
+            ui.colored_label(ui.visuals().error_fg_color, e);
+        }
+        if !self.missing.is_empty() {
+            ui.label(tr("restore-missing"));
+            for name in &self.missing {
+                ui.label(format!("• {name}"));
+            }
+        }
+        if self.worker.is_some() {
+            ui.ctx().request_repaint_after(Duration::from_millis(300));
+            ui.horizontal(|ui| {
+                crate::app::busy(ui);
+                ui.label(tr("settings-backup-working"));
+            });
+            return None;
+        }
+        let Some((list, ticked)) = &mut self.list else {
+            if ui.button(tr("later-download")).clicked() {
+                let (send, receive) = channel();
+                std::thread::spawn(move || {
+                    let _ = send.send(not_here());
+                });
+                self.worker = Some(receive);
+                self.error = None;
+                self.missing.clear();
+            }
+            return None;
+        };
+        ui.strong(tr("later-download"));
+        if list.is_empty() {
+            ui.label(tr("later-none"));
+            if ui.button(tr("restore-close")).clicked() {
+                self.list = None;
+            }
+            return None;
+        }
+        project_ticks(ui, list, ticked);
+        let mut out = None;
+        let mut close = false;
+        let (mut missing, mut error) = (None, None);
+        ui.horizontal(|ui| {
+            let any = !ticked.is_empty();
+            if ui
+                .add_enabled(any, egui::Button::new(tr("later-start")))
+                .clicked()
+            {
+                let chosen: Vec<SharedProject> = list
+                    .iter()
+                    .filter(|p| ticked.contains(&p.project_id))
+                    .cloned()
+                    .collect();
+                let done = crate::settings::load().and_then(|s| {
+                    let state = crate::store::state_path()?;
+                    crate::restore::take_projects(&chosen, s.root_dir.as_deref(), &state)
+                });
+                match done {
+                    Ok((downloads, gone)) => {
+                        missing = Some(gone);
+                        out = Some(downloads);
+                    }
+                    Err(e) => error = Some(e),
+                }
+            }
+            close = ui.button(tr("cancel")).clicked();
+        });
+        if let Some(m) = missing {
+            self.missing = m;
+        }
+        if error.is_some() {
+            self.error = error;
+        }
+        if out.is_some() || close {
+            self.list = None;
+        }
+        out
     }
 }

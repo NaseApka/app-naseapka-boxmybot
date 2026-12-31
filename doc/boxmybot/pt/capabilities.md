@@ -17,16 +17,19 @@
 - O botão **Parar o trabalho** na janela ou no menu do ícone termina de
   imediato tudo o que os agentes estão a fazer e desliga o Linux. Os agentes
   não iniciam nada até carregar em **Continuar**.
-- Executa os comandos do agente num Linux separado. Inclui Python, uv (gestão
+- Executa os comandos do agente num Linux separado (Debian). Inclui Python, uv (gestão
   de ambientes Python), git, curl, ripgrep, jq, xmlstarlet, ImageMagick
   (converter, reduzir e rodar imagens, incluindo HEIC, JPEG, PNG e WebP),
-  exiftool e as ferramentas habituais de Linux.
+  exiftool e as ferramentas habituais de Linux. O agente pode instalar mais
+  programas do Debian.
 - Inicia a pedido um comando em segundo plano, por exemplo um servidor web, e
   permite ler a sua saída e pará-lo.
 - Ativa o git no projeto para guardar versões. As alterações e versões também
   aparecem no detalhe do projeto.
-- Abre a página do servidor do projeto num navegador integrado sem janela,
-  faz uma captura para computador ou telemóvel e deteta erros na página.
+- Abre a página do servidor do projeto num navegador sem janela, faz uma
+  captura para computador ou telemóvel e deteta erros na página. O navegador
+  (Chromium) não faz parte da instalação: é o complemento **Navegador**, que a
+  app instala quando o agente precisar dele pela primeira vez e o permitir.
 - Faz cópia de segurança dos projetos em repositórios privados no seu GitHub,
   transfere-os noutro computador e faz também cópia das definições da app.
 - Se a pasta de um projeto desaparecer (mudança de nome, mudança de sítio ou
@@ -51,16 +54,12 @@
 - No detalhe do projeto, após confirmação, repõe o ambiente (apaga a pasta
   pessoal no Linux) ou apaga o projeto: a pasta vai para o lixo e os dados do
   projeto na app são apagados.
-- Modelos de projeto: adiciona um ficheiro zip (com licença, só depois de a
-  aceitar) e cria a partir dele um projeto na janela ou a pedido do agente. O
-  projeto recebe os ficheiros, git e um prompt inicial para o agente; as
-  definições do modelo só valem depois de as confirmar.
+- Modelos de projeto: adiciona um ficheiro zip e cria a partir dele um projeto na janela ou a pedido do agente. O projeto recebe o conteúdo do zip e git; um modelo com o mesmo nome substitui o anterior.
 - O agente guarda o trabalho em curso como alterações, aceita-as, volta a
   estados anteriores e, quando lhe pedir, cria versões, tudo só neste
   computador.
-- No primeiro arranque pergunta se quer usá-la nesta conta do computador ou
-  numa conta separada (separação mais segura dos dados em relação ao agente);
-  até escolher, nenhum agente se liga.
+- No primeiro arranque mostra as boas-vindas e uma nota sobre a licença; até
+  carregar em **Continuar**, nenhum agente se liga.
 - O botão “Verificar se tudo funciona” (ou `--test` na linha de comandos)
   verifica o Linux, os ficheiros, os comandos, o servidor web, a internet, os
   endereços permitidos e não permitidos, o navegador habitual e a ligação do
@@ -79,9 +78,11 @@
 - **Os comandos correm à parte.** O Linux não tem placa de rede e só vê os
   ficheiros do computador que a app lhe entrega: as pastas dos projetos
   permitidos em que o agente está a trabalhar.
-  Se a separação não puder ser garantida, o Linux não inicia.
+  Se a separação não puder ser garantida, o Linux não inicia. O complemento
+  Navegador também corre só no Linux, na rede do projeto e com um utilizador
+  próprio, nunca diretamente no computador.
 - **Os comandos só chegam a endereços permitidos.** Sem perguntar, só aos
-  pacotes de Python e Alpine Linux. Cada endereço adicional é permitido por si,
+  pacotes de Python e do Debian. Cada endereço adicional é permitido por si,
   para um projeto: domínio, protocolo (por exemplo `https` ou `ssh`) e porta.
   O agente pode pedi-lo; só uma pessoa na janela da app o pode permitir. Os
   comandos não chegam à rede local nem a este computador, a menos que indique

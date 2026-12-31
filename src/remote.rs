@@ -39,7 +39,6 @@ pub enum Access {
     Read,
     #[default]
     ReadWrite,
-    ReadWriteDelete,
 }
 
 /// `RemoteServer` in `projects.yaml` (spec entities.md); never a password.
@@ -142,7 +141,7 @@ pub fn allow(server: &RemoteServer, needs: Access) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "server \"{}\" allows only {:?}; the user can change it in the project detail",
+            "permission_denied: server \"{}\" allows only {:?}; the user can change it in the project detail",
             server.name, server.permission
         ))
     }
@@ -168,6 +167,8 @@ pub trait RemoteFs: Send {
     fn rename<'a>(&'a mut self, from: &'a str, to: &'a str) -> Pending<'a, ()>;
     fn mkdir<'a>(&'a mut self, path: &'a str) -> Pending<'a, ()>;
     fn remove<'a>(&'a mut self, path: &'a str) -> Pending<'a, ()>;
+    /// Removes an empty folder.
+    fn rmdir<'a>(&'a mut self, path: &'a str) -> Pending<'a, ()>;
 }
 
 fn parent_and_name(path: &str) -> (&str, &str) {
@@ -216,7 +217,16 @@ pub async fn walk(
     fs: &mut dyn RemoteFs,
     dir: &str,
 ) -> Result<BTreeMap<String, RemoteEntry>, String> {
+    walk_all(fs, dir).await.map(|(files, _)| files)
+}
+
+/// Files and folders under `dir`, relative to it.
+pub async fn walk_all(
+    fs: &mut dyn RemoteFs,
+    dir: &str,
+) -> Result<(BTreeMap<String, RemoteEntry>, BTreeSet<String>), String> {
     let mut out = BTreeMap::new();
+    let mut dirs = BTreeSet::new();
     let mut todo = vec![String::new()];
     while let Some(rel) = todo.pop() {
         let full = if rel.is_empty() {
@@ -234,13 +244,14 @@ pub async fn walk(
                 format!("{rel}/{}", entry.name)
             };
             if entry.is_dir {
+                dirs.insert(path.clone());
                 todo.push(path);
             } else {
                 out.insert(path, entry);
             }
         }
     }
-    Ok(out)
+    Ok((out, dirs))
 }
 
 /// Files of a folder of the project; protected and linked paths are left
@@ -295,9 +306,8 @@ pub fn local_files(
 pub struct SyncReport {
     pub uploaded: Vec<String>,
     pub skipped: usize,
+    /// Files and empty folders not in the source (`remote/R5`).
     pub deleted: Vec<String>,
-    /// On the server, not uploaded by the app: never deleted (`remote/R5`).
-    pub not_deleted: Vec<String>,
     pub errors: Vec<String>,
     pub bytes: u64,
 }
@@ -305,16 +315,18 @@ pub struct SyncReport {
 pub struct SyncPlan {
     pub upload: Vec<String>,
     pub skipped: usize,
+    /// Files on the server that are not in the source, whoever made them.
     pub delete: Vec<String>,
-    pub not_deleted: Vec<String>,
+    /// Folders with no file of the source under them, deepest first.
+    pub delete_dirs: Vec<String>,
 }
 
-/// What to transfer: changed size, or newer on the computer.
+/// What to transfer: changed size, or newer on the computer; and what the
+/// source does not have, to delete (`remote/R5`).
 pub fn plan(
     local: &BTreeMap<String, (u64, Option<u64>)>,
     remote: &BTreeMap<String, RemoteEntry>,
-    uploaded_before: &BTreeSet<String>,
-    delete: bool,
+    remote_dirs: &BTreeSet<String>,
 ) -> SyncPlan {
     let mut upload = Vec::new();
     let mut skipped = 0;
@@ -328,23 +340,26 @@ pub fn plan(
             upload.push(path.clone());
         }
     }
-    let mut remove = Vec::new();
-    let mut not_deleted = Vec::new();
-    for path in remote.keys() {
-        if local.contains_key(path) || path.ends_with(".boxmybot-part") {
-            continue;
-        }
-        if delete && uploaded_before.contains(path) {
-            remove.push(path.clone());
-        } else {
-            not_deleted.push(path.clone());
-        }
-    }
+    let delete = remote
+        .keys()
+        .filter(|path| !local.contains_key(*path))
+        .cloned()
+        .collect();
+    let mut delete_dirs: Vec<String> = remote_dirs
+        .iter()
+        .filter(|dir| {
+            let prefix = format!("{dir}/");
+            !local.keys().any(|path| path.starts_with(&prefix))
+        })
+        .cloned()
+        .collect();
+    // Deeper folders first, so each is empty when its turn comes.
+    delete_dirs.sort_by_key(|d| std::cmp::Reverse(d.matches('/').count()));
     SyncPlan {
         upload,
         skipped,
-        delete: remove,
-        not_deleted,
+        delete,
+        delete_dirs,
     }
 }
 
@@ -440,6 +455,16 @@ pub mod tests {
                     .ok_or("no such file".into())
             })
         }
+        fn rmdir<'a>(&'a mut self, path: &'a str) -> Pending<'a, ()> {
+            Box::pin(async move {
+                let prefix = format!("{path}/");
+                if self.files.keys().any(|f| f.starts_with(&prefix)) {
+                    return Err("folder not empty".into());
+                }
+                self.dirs.retain(|d| d != path && !d.starts_with(&prefix));
+                Ok(())
+            })
+        }
     }
 
     pub fn server(permission: Access) -> RemoteServer {
@@ -476,8 +501,7 @@ pub mod tests {
         assert!(allow(&read, Access::Read).is_ok());
         assert!(allow(&read, Access::ReadWrite).is_err());
         let write = server(Access::ReadWrite);
-        assert!(allow(&write, Access::ReadWriteDelete).is_err());
-        assert!(allow(&server(Access::ReadWriteDelete), Access::ReadWriteDelete).is_ok());
+        assert!(allow(&write, Access::ReadWrite).is_ok());
     }
 
     #[test]
@@ -518,8 +542,8 @@ pub mod tests {
     }
 
     #[test]
-    fn sync_deletes_only_what_the_app_uploaded() {
-        // Criterion 4: files the app did not upload are never deleted.
+    fn sync_deletes_everything_the_source_lacks() {
+        // Criterion 4: also files the app did not upload, and part files.
         let local = BTreeMap::from([("index.html".to_owned(), (10, Some(100)))]);
         let remote = BTreeMap::from([
             (
@@ -550,14 +574,22 @@ pub mod tests {
                 },
             ),
         ]);
-        let uploaded = BTreeSet::from(["old.html".to_owned()]);
-        let p = plan(&local, &remote, &uploaded, true);
+        let mut remote = remote;
+        remote.insert(
+            "x/.a.boxmybot-part".to_owned(),
+            RemoteEntry {
+                name: ".a.boxmybot-part".into(),
+                is_dir: false,
+                size: 1,
+                modified: Some(1),
+            },
+        );
+        let dirs = BTreeSet::from(["x".to_owned(), "x/y".to_owned()]);
+        let p = plan(&local, &remote, &dirs);
         assert!(p.upload.is_empty());
         assert_eq!(p.skipped, 1);
-        assert_eq!(p.delete, ["old.html"]);
-        assert_eq!(p.not_deleted, ["theirs.php"]);
-        let p = plan(&local, &remote, &uploaded, false);
-        assert!(p.delete.is_empty());
+        assert_eq!(p.delete, ["old.html", "theirs.php", "x/.a.boxmybot-part"]);
+        assert_eq!(p.delete_dirs, ["x/y", "x"]);
     }
 
     #[test]
@@ -578,7 +610,7 @@ pub mod tests {
             ("b".to_owned(), entry(5)),
             ("c".to_owned(), entry(5)),
         ]);
-        let p = plan(&local, &remote, &BTreeSet::new(), false);
+        let p = plan(&local, &remote, &BTreeSet::new());
         assert_eq!(p.upload, ["a", "c"]);
     }
 }

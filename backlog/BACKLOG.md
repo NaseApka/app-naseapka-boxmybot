@@ -1,5 +1,17 @@
 # Backlog
 
+## B-23 Doba trvání jednotlivých kroků diagnostiky
+Stav: připraveno
+Popis: Zadavatel 21. 12. 2026. Diagnostika celého řetězce (req/ui.md R5, tlačítko v okně i `--test`) má u každého kroku vedle výsledku ukázat i to, jak dlouho trval. Délky kroků se mají zobrazit na obrazovce a zároveň zapsat do logu, aby je uživatel mohl poslat podpoře jako doklad (např. „tady Linux nabíhá 10 minut, je to nepoužitelné“).
+
+## B-33 Instalace prohlížeče do 2 minut
+Stav: připraveno
+Popis: Zadavatel 30. 12. 2026. Instalace prohlížeče ve virtuálním Linuxu projektu má na běžném počítači proběhnout ideálně do 2 minut, a to i ve virtuálu (VM).
+
+## B-34 Nahlásit problém na Linuxu neuvádí antivirus
+Stav: připraveno
+Popis: Odložený drobný nález U-163 z vydání 0.3.0 (detail v ux/findings.md U-163). Na Linuxu text zprávy „Nahlásit problém“ obsahuje „antivirus“ bez hodnoty, přitom antivirus má smysl jen ve Windows; na Linuxu se nemá uvádět.
+
 ## B-3 Bezpečné volání cizích API
 Stav: nápad
 Popis: BoxMyBot by v budoucnu mohl agentům bezpečně zprostředkovat i volání cizích API. Uživatel by v okně appky nastavil adresu a přihlašovací údaje, appka by je doplňovala sama a agent by je nikdy neviděl, stejně jako dnes u GitHubu. Navazuje na obecný účel appky (req/purpose.md R3). Mimo dnešní rozsah; zadavatel to 11. 12. 2026 zmínil jen jako možnost do budoucna, rozsah ani priorita nejsou určené.
@@ -49,15 +61,7 @@ Mac by vyžadoval placený účet Applu a ověření Applem. Pro Linux zatím z�
 Důvod vrátit se k tomu: varování nebo blokace systému či antiviru při instalaci u uživatelů.
 Záložní cesta pro Windows, pokud bezplatný podpis nevyjde: placený certifikát. Jeho vyřízení trvá dny až týdny. Pokud zkouška u prvních uživatelů ukáže výrazné varování nebo blokaci Windows či Microsoft Defenderu (pravděpodobně Smart App Control), vyřešit podpis dřív, než verzi dostanou další lidé.
 
-## B-14 Práce s videem (střih, titulky)
-Stav: nápad
-Popis: Pochází z README (sekce „Co je v plánu?“), Jarek 18. 12. 2026 přesunul mimo aktuální rozsah.
-
 ## B-15 Práce s fotkami a grafikou
-Stav: nápad
-Popis: Pochází z README (sekce „Co je v plánu?“), Jarek 18. 12. 2026 přesunul mimo aktuální rozsah.
-
-## B-16 Práce s dokumenty Office (texty, tabulky, prezentace)
 Stav: nápad
 Popis: Pochází z README (sekce „Co je v plánu?“), Jarek 18. 12. 2026 přesunul mimo aktuální rozsah.
 
@@ -69,10 +73,6 @@ Popis: Pochází z README (sekce „Co je v plánu?“), Jarek 18. 12. 2026 pře
 Stav: nápad
 Popis: Pochází z README (sekce „Co je v plánu?“), Jarek 18. 12. 2026 přesunul mimo aktuální rozsah.
 
-## B-19 Pravidelné úlohy, které se spouštějí samy
-Stav: nápad
-Popis: Pochází z README (sekce „Co je v plánu?“), Jarek 18. 12. 2026 přesunul mimo aktuální rozsah.
-
 ## B-20 Podpora dalších chatbotů (např. Google Gemini)
 Stav: nápad
 Popis: Pochází z README (sekce „Co je v plánu?“), Jarek 18. 12. 2026 přesunul mimo aktuální rozsah.
@@ -81,10 +81,38 @@ Popis: Pochází z README (sekce „Co je v plánu?“), Jarek 18. 12. 2026 pře
 Stav: nápad
 Popis: Pochází z README (sekce „Co je v plánu?“), Jarek 18. 12. 2026 přesunul mimo aktuální rozsah. Webový chatbot připojený k BoxMyBotu na uživatelově počítači. Poznámka: odporuje dnešní záruce, že se k appce nejde připojit z internetu. Před převzetím do požadavků je nutné výslovně rozhodnout, jak se s ní srovná.
 
-## B-23 Doba trvání jednotlivých kroků diagnostiky
+## B-26 Nahrání souboru do webového formuláře v prohlížeči agenta
 Stav: nápad
-Popis: Zadavatel 21. 12. 2026. Diagnostika celého řetězce (req/ui.md R5, tlačítko v okně i `--test`) má u každého kroku vedle výsledku ukázat i to, jak dlouho trval. Délky kroků se mají zobrazit na obrazovce a zároveň zapsat do logu, aby je uživatel mohl poslat podpoře jako doklad (např. „tady Linux nabíhá 10 minut, je to nepoužitelné“).
+Popis: Z rozboru AI kurzu (25 lekcí pro netechniky) 29. 12. 2026; obecná funkce, ne jen pro kurz (audience/R1, purpose/R3). Agent v prohlížeči projektu (browser/R9) vybere soubor a nahraje ho do formuláře. Smí jen ze složky projektu a z ~/tmp (rozhodnutí člověka; stejný princip jako stahování do ~/tmp a zákaz přístupu mimo projekt podle projects/R4). Důvod: lekce 17 (zveřejnění příspěvků na sociálních sítích) a 18 (zveřejnění krátkých videí); bez toho agent obrázek ani video nezveřejní. Člověk: „musíme umět“.
 
-## B-24 Volba uživatelského účtu před instalací, ne po ní
+## B-27 Plánované / opakované spouštění (otevřená úvaha)
 Stav: nápad
-Popis: Zadavatel 21. 12. 2026. Dnes úvodní obrazovka po instalaci (req/ui.md R11) nabízí pokračovat v tomto účtu, nebo založit samostatný účet a appku nainstalovat znovu v něm. Zadavateli to nedává smysl: nainstalovat appku v jednom účtu a na konci zjistit, že má být jinde. Volba má padnout dřív, zvenku: při školení / návodu k instalaci se člověk rozhodne, jestli appku chce pod svým účtem, nebo pod samostatným, a podle toho se nainstaluje rovnou v tom správném. Úvodní obrazovka po instalaci zůstane jen kvůli souhlasu s licencí; volba účtu z ní zmizí úplně.
+Popis: Z rozboru AI kurzu 29. 12. 2026; obecná funkce. Otevřená úvaha, bez rozhodnutí a bez detailů. Možnosti k prověření: (a) využít plánované úlohy samotných agentů nebo jejich desktopových aplikací (Claude, ChatGPT) a jen to popsat, (b) plán (cron) v appce, který v čase spustí skript v Linuxu projektu, (c) plán v appce, který jen zobrazí upozornění „měl bys spustit agenta a udělat X“. Souvisí: Linux se po 30 min nečinnosti vypíná (sandbox/R11), appka nesmí zapisovat do nastavení agentů (mcp/R2). Důvod: lekce 22 (Automatizace opakovaných úkolů), částečně 17 a 19.
+
+## B-28 Další připojené složky v projektu
+Stav: nápad
+Popis: Z rozboru AI kurzu 29. 12. 2026; obecná funkce. Uživatel k projektu připojí další složku z počítače, např. sdílený disk synchronizovaný OneDrivem/SharePointem nebo společnou složku (typicky ústava firmy) připojenou do více projektů zároveň; agent ji vidí uvnitř projektu jako běžnou složku. U každé připojené složky uživatel zvolí čtení, nebo čtení a zápis; výchozí je jen čtení (rozhodnutí člověka – ústavu či ceník má agent používat, ne nepozorovaně měnit, a změna se šíří do dalších projektů a ke kolegům). Předpoklad k potvrzení: připojená složka není součástí gitu ani zálohy projektu na GitHub. Důvod: lekce 24 (firemní znalosti na jednom místě pro celý tým) a lekce 3 (AI ústava sdílená mezi projekty). Sdílení s týmem se má dít přes sdílený disk, ne přes soukromé repozitáře na GitHubu.
+
+## B-29 Práce s kancelářskými soubory a PDF
+Stav: nápad
+Popis: Z rozboru AI kurzu 29. 12. 2026; obecná funkce. Agent v Linuxu čte a upravuje docx, xlsx a pptx a vyrábí z nich PDF; předpoklad: vidí i náhled stránek, umí přepočítat vzorce a uložit stránku z prohlížeče jako PDF k tisku; nástroje jako doplněk instalovaný na žádost (addons/R1). Člověk předpokládá knihovny Pythonu; věrné PDF/náhled bude nejspíš chtít i převodní nástroj (např. LibreOffice) – volba nástrojů patří specifikaci. Makra VBA v Linuxu ověřit nejde, dokumentace to má říct. Důvod: lekce 10 (Excel), 11 (dokumenty), 13 (letáky), 14 (prezentace).
+
+## B-30 Video – střih a přepis řeči (úvaha k dořešení)
+Stav: nápad
+Popis: Z rozboru AI kurzu 29. 12. 2026; obecná funkce. Střih a zpracování videa (ffmpeg z Debianu) a přepis řeči (např. Whisper) včetně titulků do videa; ideálně uvnitř Linuxu, pokud to výkonově nepůjde, tak mimo něj na počítači uživatele. Riziko: v pomalém softwarovém režimu Windows může být nepoužitelné; souvisí s rozporem U-126 (rychlý režim WHPX × AppContainer). Důvod: lekce 18 (krátká videa pro sítě z videa natočeného na mobil).
+
+## B-31 Šablona projektu nese seznam povolených adres
+Stav: nápad
+Popis: Z rozboru AI kurzu 29. 12. 2026; obecná funkce. Šablona (templates/R2) obsahuje adresy, které projekt potřebuje; při založení projektu ze šablony je appka ukáže a uživatel je jedním kliknutím povolí, nebo zamítne. Další adresy navíc si agent vyžádá stávající cestou (network/R12). Důvod: každá lekce kurzu potřebuje jiné služby (analytika, sociální sítě, newsletter) a účastník má z jedné šablony dostat ukázkové soubory i potřebnou síť.
+
+## B-32 Záložní (obnovovací) klíč autora šablony
+Stav: nápad
+Popis: Vedle hlavního podpisového klíče šablony (templates/R15) by autor měl ještě záložní klíč uložený mimo počítač (např. vytištěný); jeho veřejná část je v první verzi šablony a jen jím jde hlavní klíč zneplatnit nebo vyměnit. Důvod: dnes při krádeži soukromého klíče útočník podepíše cokoli i „řádně“ vymění klíč za svůj a autor nemá jak to zastavit (známý limit v templates/R15, řeší se jen novou šablonou s novým identifikátorem). Člověk 30. 12. 2026 zvolil jednoduchou variantu bez záložního klíče; tohle je pro případ, že se ukáže potřeba.
+
+## B-35 Prohlížeč po odinstalaci a nové instalaci ukazuje „zabírá 0 MB“
+Stav: v práci
+Popis: Nález U-164, odložený člověkem z vydání 0.3.0. Na Linuxu tester odinstaloval doplněk Prohlížeč a za ~2 s ho nainstaloval znovu; appka pak ukazovala velikost 0 MB. Implementátor ověřil, že odinstalace balíčky skutečně odstraní (3 kola včetně přerušené instalace, 177 balíčků, 939 MB), problém je tedy jen v zobrazené velikosti. Nejspíš vzniká po jiné předchozí historii (např. oprava appky nebo projektu), kdy balíčky v systému už byly. Testerův návrh: počítat velikost ze skutečně nainstalovaných balíčků. Mění to chování, takže to půjde přes spec. Neověřeno: přesný postup, který vede k 0 MB, Windows a macOS. Člověk ji vrátil do vydání 0.3.0, řeší se podle spec-2176b74f; do žádného balíčku ji nedávat.
+
+## B-36 Testy na Windows s antiviry
+Stav: nápad
+Popis: Přidat testování appky na Windows s pěti nejrozšířenějšími antiviry (Česko i svět): 1. Microsoft Defender (výchozí ve Windows), 2. Avast Free (bez registrace; AVG má stejný motor, proto zvlášť ne), 3. ESET (jen placený, 30denní zkušební verze s e-mailem), 4. Bitdefender Free (účet Bitdefender Central), 5. Norton (jen zkušební verze). Pořadí je odhad (průzkumy AV-Comparatives 2026, OPSWAT, recenzní weby), spolehlivá aktuální čísla nejsou. Mimo výběr: Kaspersky (ruská firma, účet), McAfee (hlavně předinstalovaný na noteboocích). Co se ověřuje, zatím neurčeno.

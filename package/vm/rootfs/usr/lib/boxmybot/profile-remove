@@ -1,0 +1,10 @@
+#!/bin/sh
+# profile-remove <user> <profile id>: deletes a profile and its user.
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+user=$1 id=$2
+case $user in bmbp-[0-9]*) ;; *) echo "not a user of a profile" >&2; exit 2 ;; esac
+case $id in *[!0-9a-f]*|'') echo "not an id of a profile" >&2; exit 2 ;; esac
+pkill -KILL -u "$user" 2>/dev/null || true
+rm -rf "/home/.bmb-profiles/$id"
+userdel "$user" 2>/dev/null || true

@@ -48,7 +48,7 @@ impl Rows {
 }
 
 enum Saved {
-    Done,
+    Done(PathBuf),
     Failed(String),
 }
 
@@ -58,6 +58,9 @@ pub struct LogsPanel {
     rows: Option<Rows>,
     saving: Option<Receiver<Option<Saved>>>,
     saved: Option<Saved>,
+    /// Saving for Nahlásit problém: starts in Stažené soubory and tells
+    /// where it saved (`repair/R4`).
+    told: bool,
 }
 
 /// The chosen file always as `.jsonl`, or Windows could not open it (U-55).
@@ -103,20 +106,57 @@ fn load() -> Result<Arc<String>, String> {
 }
 
 impl LogsPanel {
+    /// Saves the records for Nahlásit problém, choosing the place with
+    /// Stažené soubory first; [`LogsPanel::take_saved`] then tells the file.
+    pub fn save_to_downloads(&mut self, ctx: &egui::Context) {
+        self.told = true;
+        self.save_clicked(ctx);
+    }
+
+    /// After [`LogsPanel::save_to_downloads`]: `Some(Some(file))` once saved,
+    /// `Some(None)` when cancelled or failed, `None` while it runs.
+    pub fn take_saved(&mut self) -> Option<Option<PathBuf>> {
+        if let Some(receiver) = &self.saving {
+            match receiver.try_recv() {
+                Ok(saved) => {
+                    self.saved = saved;
+                    self.saving = None;
+                }
+                Err(TryRecvError::Disconnected) => self.saving = None,
+                Err(TryRecvError::Empty) => return None,
+            }
+        }
+        if !std::mem::take(&mut self.told) {
+            return None;
+        }
+        Some(match &self.saved {
+            Some(Saved::Done(path)) => Some(path.clone()),
+            _ => None,
+        })
+    }
+
     fn save(&mut self, content: Arc<String>, ctx: &egui::Context) {
         let (sender, receiver) = channel();
         self.saving = Some(receiver);
         self.saved = None;
         let ctx = ctx.clone();
+        let downloads = self.told;
         // The dialog of the system blocks.
         std::thread::spawn(move || {
-            let chosen: Option<PathBuf> = rfd::FileDialog::new()
+            let mut dialog = rfd::FileDialog::new();
+            if downloads
+                && let Some(dirs) = directories::UserDirs::new()
+                && let Some(folder) = dirs.download_dir()
+            {
+                dialog = dialog.set_directory(folder);
+            }
+            let chosen: Option<PathBuf> = dialog
                 .add_filter(tr("logs-file-type"), &["jsonl"])
                 .set_file_name(logbook::export_name())
                 .save_file()
                 .map(with_extension);
             let saved = chosen.map(|path| match write(&path, &content) {
-                Ok(()) => Saved::Done,
+                Ok(()) => Saved::Done(path),
                 Err(e) => Saved::Failed(e),
             });
             let _ = sender.send(saved);
@@ -136,7 +176,7 @@ impl LogsPanel {
     fn result(&mut self, ui: &mut egui::Ui) {
         let mut again = false;
         match &self.saved {
-            Some(Saved::Done) => {
+            Some(Saved::Done(_)) => {
                 ui.label(tr("logs-saved"));
             }
             Some(Saved::Failed(reason)) => {

@@ -40,8 +40,10 @@ and how to use it. Details are in the linked guides.
   the app. The window lists what was interrupted. The “everything works” check can't be run
   while work is stopped.
 - **Agent requests** at the top of the window: for a project, an internet address, turning on
-  backup, a remote server and settings from a template. You allow or
-  deny each one.
+  backup, and a remote server. You allow or
+  deny each one. A request for an add-on (for example **Browser**) has the
+  **Install** and **Decline** buttons and shows progress during installation; the app
+  doesn't offer a declined add-on again, you can install it in Settings.
 - **Errors with advice**: when something stops working (Linux unexpectedly stops or
   doesn't respond, the same error repeats), the window says so and offers a check.
 - **Projects**: each one shows whether the agent is working or when it last did, the Linux
@@ -54,7 +56,14 @@ and how to use it. Details are in the linked guides.
 - **Check that everything works**: tests step by step Linux, files,
   a command, the web server, the internet, an allowed and a disallowed address, your
   browser and the connection to the agent. On an error it gives advice and offers to **Copy** text
-  for AI. The same can be run with the `boxmybot --test` command.
+  for AI. The same can be run with the `boxmybot --test` command. When the Browser
+  add-on isn't installed, its check is skipped.
+- **Linux mode** next to the size of the Linux disk: “Linux runs with fast
+  virtualization.” or “Linux runs in the slow software mode.” In Windows the slow
+  mode has a **Speed up** button: it turns on the Windows Hypervisor Platform
+  feature (Windows asks for administrator rights). The speed-up takes effect after
+  you restart Windows, which you plan yourself; the app doesn't restart the computer.
+  If virtualization is turned off in the computer's BIOS/UEFI settings, the app says so.
 - **GitHub backup**: connecting a GitHub account, downloading projects from GitHub
   (**Download projects from GitHub**) and disconnecting.
 - **Settings** and **About** (version and what's new).
@@ -65,9 +74,7 @@ and how to use it. Details are in the linked guides.
 
 - **Allowed addresses**: which internet addresses the project may reach besides
   the default list. You add or remove an address; **address sets** (e.g. GitHub
-  or npm) are added with one click. Advanced mode also shows
-  the protocol, port and the list of blocked connections, which can be allowed by
-  checking them.
+  or npm) are added with one click. After expanding **Details** you also see the protocol, port and the list of blocked connections, which can be allowed by checking them.
 - **Changes and versions**: the agent works in named changes and saves states.
   **Accept**, **Postpone** or **Discard** a change, **Return to an earlier
   state**, **Create version**. A project without git shows a warning
@@ -86,20 +93,31 @@ and how to use it. Details are in the linked guides.
 - **Agent permissions**: who has access to the project, with a **Remove** button.
 - **Text for project instructions**: optional text for Claude or Codex
   with a Copy button; the agent then knows by itself to work through BoxMyBot.
+- **Close project**: ends the commands, the browser and the connection of
+  the project with Linux and shows what ended and which changes stay unsaved
+  or unpushed. The agent keeps its access to the project.
 - **Reset environment** (deletes the project home in Linux; project files
   stay) and **Delete project**.
+- **Browser of the project**: attaching a browser profile from Settings
+  (**Attach** and **Detach**) and **Open browser**: the browser of the project
+  in a tab of your usual browser. You can sign in to services there; the agent
+  then works with that sign-in according to the mode of the profile.
 
 <a id="settings"></a>
 
 ## Settings
 
-- **Appearance** (light, dark, system) and **Window mode**: beginner
-  hides technical details, advanced shows them.
+- **Appearance** (light, dark, system). The window has a single mode; technical details are in the relevant section after expanding **Details**.
 - **Start after login**: on since installation, so the agent can
   connect at any time.
 - **Check for updates.** Automatic installation of a new version: **Not working
   yet**; install a new version with the command from the
   [guide](installation.md).
+- **Add-ons**: the list of add-ons (so far **Browser**) with a description, state
+  and the space an installed one takes, and the **Install** and **Uninstall**
+  buttons.
+- **Linux speed-up** (Windows only): the state of the Windows Hypervisor Platform
+  feature and the **Speed up** button when it isn't on.
 - **Memory for Linux**: at most half the computer's memory; takes effect the next time
   Linux starts.
 - **Settings backup** and **Password backup**: settings, projects and passwords to
@@ -108,6 +126,10 @@ and how to use it. Details are in the linked guides.
   for support or your AI. They contain no passwords or file contents
   ([Installing and uninstalling](installation.md)).
 - On Linux, **Uninstall BoxMyBot**.
+- **Browser profiles**: profiles with saved sign-ins, their mode for the
+  agent (**View only** or **Full control**), the project they are attached to
+  and the state of the backup. Profiles are backed up only with the backup of
+  passwords on; otherwise they are only on this computer.
 
 <a id="tray"></a>
 
@@ -121,10 +143,8 @@ system notification.
 
 <a id="first-start"></a>
 
-## Welcome screen and separate account
+## Welcome screen
 
-At first start the app asks whether you want to use it in this computer
-account or in a separate one. By continuing you agree with the license
-(**Show license**). The **I want a separate account** option prepares text for an AI
-that will guide you through creating the account ([Separate computer
-account](separate-account.md)).
+At first start the app shows a welcome and a note about the license. Read the
+license with the **Show license** button; with **Continue** you agree with it and
+the app goes on with choosing the projects folder.

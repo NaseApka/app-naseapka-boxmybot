@@ -45,8 +45,11 @@ cosa serve e come si usa. I dettagli sono nelle guide collegate.
   dopo il riavvio dell'app. La finestra elenca cosa si è interrotto. Con il
   lavoro fermo non si può avviare la verifica che tutto funzioni.
 - **Richieste dell'agente** in alto nella finestra: per un progetto, un
-  indirizzo su internet, l'attivazione del backup, un server remoto e le
-  impostazioni da un modello. Ognuna la consenti o la rifiuti.
+  indirizzo su internet, l'attivazione del backup, e un server remoto. Ognuna la consenti o la rifiuti. La richiesta di
+  un componente aggiuntivo (per esempio **Browser**) ha i pulsanti
+  **Installa** e **Rifiuta** e durante l'installazione mostra l'avanzamento;
+  un componente rifiutato l'app non lo propone più, lo puoi installare nelle
+  Impostazioni.
 - **Errori con consiglio**: quando qualcosa smette di funzionare (Linux si
   chiude inaspettatamente o non risponde, lo stesso errore si ripete), la
   finestra lo dice e propone una verifica.
@@ -62,7 +65,16 @@ cosa serve e come si usa. I dettagli sono nelle guide collegate.
   server web, internet, indirizzo consentito e non consentito, il tuo browser
   e la connessione con l'agente. In caso di errore dà un consiglio e offre
   **Copia** del testo per l'AI. Lo stesso si avvia con il comando
-  `boxmybot --test`.
+  `boxmybot --test`. Se il componente aggiuntivo Browser non è installato,
+  la sua verifica viene saltata.
+- **Modalità di Linux** accanto alla dimensione del disco di Linux: «Linux
+  funziona con la virtualizzazione veloce.» oppure «Linux funziona nella
+  modalità software lenta.». In Windows, con la modalità lenta, c'è il
+  pulsante **Accelera**: attiva la funzionalità Windows Hypervisor Platform
+  (Windows chiede i diritti di amministratore). L'accelerazione vale dopo il
+  riavvio di Windows, che pianifichi tu; l'app non riavvia il computer. Se la
+  virtualizzazione è disattivata nelle impostazioni BIOS/UEFI del computer,
+  l'app lo dice.
 - **Backup su GitHub**: collegamento dell'account GitHub, download dei progetti
   da GitHub (**Scarica progetti da GitHub**) e scollegamento.
 - **Impostazioni** e **Informazioni** (versione e novità).
@@ -73,9 +85,7 @@ cosa serve e come si usa. I dettagli sono nelle guide collegate.
 
 - **Indirizzi consentiti**: a quali indirizzi su internet può accedere il
   progetto oltre all'elenco predefinito. Aggiungi o rimuovi un indirizzo; i
-  **gruppi di indirizzi** (ad es. GitHub o npm) li aggiungi con un clic. In
-  modalità avanzata ci sono anche protocollo, porta e l'elenco delle
-  connessioni bloccate, che puoi consentire spuntandole.
+  **gruppi di indirizzi** (ad es. GitHub o npm) li aggiungi con un clic. Aprendo **Dettagli** ci sono anche protocollo, porta e l'elenco delle connessioni bloccate, che puoi consentire spuntandole.
 - **Modifiche e versioni**: l'agente lavora in modifiche con un nome e salva
   stati. Per una modifica: **Accetta**, **Rimanda** o **Scarta**; per i file:
   **Torna a uno stato precedente**; poi **Crea versione**. Un progetto senza git ha un avviso e il pulsante **Attiva git**.
@@ -96,20 +106,32 @@ cosa serve e come si usa. I dettagli sono nelle guide collegate.
 - **Testo per le istruzioni del progetto**: testo facoltativo per Claude o
   Codex con il pulsante Copia; così l'agente sa da solo che deve lavorare
   tramite BoxMyBot.
+- **Chiudi progetto**: termina i comandi, il browser e la connessione del
+  progetto con Linux e mostra che cosa è terminato e quali modifiche restano
+  non salvate o non inviate. L’agente mantiene l’accesso al progetto.
 - **Ripristina ambiente** (elimina la home del progetto in Linux, i file del
   progetto restano) ed **Elimina progetto**.
+- **Browser del progetto**: collegamento di un profilo del browser dalle
+  Impostazioni (**Collega** e **Scollega**) e **Apri browser**: il browser del
+  progetto in una scheda del tuo browser abituale. Lì puoi accedere ai
+  servizi; l'agente lavora poi con quell'accesso secondo la modalità del
+  profilo.
 
 <a id="settings"></a>
 
 ## Impostazioni
 
-- **Aspetto** (chiaro, scuro, come il sistema) e **Modalità finestra**:
-  principiante nasconde i dettagli tecnici, avanzata li mostra.
+- **Aspetto** (chiaro, scuro, come il sistema). La finestra ha una sola modalità; i dettagli tecnici sono nella sezione relativa aprendo **Dettagli**.
 - **Avvia all'accesso**: attivo dall'installazione, così l'agente può
   connettersi in qualsiasi momento.
 - **Controlla aggiornamenti.** Installazione automatica della nuova versione:
   **Non ancora disponibile**; installi la nuova versione con il comando delle
   [istruzioni](installation.md).
+- **Componenti aggiuntivi**: elenco dei componenti (per ora **Browser**) con
+  descrizione, stato e spazio occupato quando è installato, e i pulsanti
+  **Installa** e **Disinstalla**.
+- **Accelerazione di Linux** (solo Windows): stato della funzionalità Windows
+  Hypervisor Platform e pulsante **Accelera** se non è attiva.
 - **Memoria per Linux**: al massimo metà della memoria del computer, ha
   effetto al prossimo avvio di Linux.
 - **Backup delle impostazioni** e **Backup delle password**: impostazioni,
@@ -119,6 +141,10 @@ cosa serve e come si usa. I dettagli sono nelle guide collegate.
   per l'assistenza o la tua AI. Non contengono password né contenuto dei file
   ([Installazione e disinstallazione](installation.md)).
 - Su Linux **Disinstalla BoxMyBot**.
+- **Profili del browser**: profili con accessi salvati, la loro modalità per
+  l'agente (**Solo visualizzazione** o **Controllo completo**), il progetto a
+  cui sono collegati e lo stato del backup. I profili vanno nel backup solo con
+  il backup delle password attivo; altrimenti sono solo su questo computer.
 
 <a id="tray"></a>
 
@@ -132,10 +158,8 @@ nuova versione arrivano come notifica di sistema.
 
 <a id="first-start"></a>
 
-## Schermata iniziale e account separato
+## Schermata iniziale
 
-Al primo avvio l'app chiede se vuoi usarla in questo account del computer o in
-uno separato. Continuando accetti la licenza (**Mostra licenza**). La scelta
-**Voglio un account separato** prepara un testo per l'AI, che ti guida a creare
-l'account ([Account del computer
-separato](separate-account.md)).
+Al primo avvio l'app mostra un benvenuto e una nota sulla licenza. La licenza
+la leggi con il pulsante **Mostra licenza**; con **Continua** la accetti e
+l'app prosegue con la scelta della cartella dei progetti.

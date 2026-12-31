@@ -15,16 +15,18 @@
 - Con el botón **Detener trabajo** de la ventana o del menú del icono terminas al instante
   todo lo que hacen los agentes y apagas Linux. Después los agentes no pueden iniciar nada hasta
   que pulses **Continuar**.
-- Ejecuta los comandos del agente en un Linux separado. Incluye Python, uv (gestión de
+- Ejecuta los comandos del agente en un Linux separado (Debian). Incluye Python, uv (gestión de
   entornos de Python), git, curl, ripgrep, jq, xmlstarlet, ImageMagick (convertir,
   reducir y girar imágenes, incluidas HEIC, JPEG, PNG y WebP), exiftool y las herramientas
-  habituales de Linux.
+  habituales de Linux. El agente puede instalar otros programas de Debian.
 - Cuando se le pide, inicia un comando en segundo plano, por ejemplo un servidor web, y permite leer
   su salida y detenerlo.
 - Crea git en el proyecto para poder guardar versiones. Los cambios y versiones también se ven
   en el detalle del proyecto.
-- Abre la página del servidor del proyecto en un navegador integrado sin ventana, hace
-  una captura para computadora o móvil y detecta errores en la página.
+- Abre la página del servidor del proyecto en un navegador sin ventana, hace
+  una captura para computadora o móvil y detecta errores en la página. El navegador
+  (Chromium) no forma parte de la instalación: es el complemento **Navegador**, que la
+  app instala cuando el agente lo necesita por primera vez y tú lo permites.
 - Hace copias de los proyectos en repositorios privados de tu GitHub, los descarga en
   otra computadora y también hace copia de los ajustes de la app.
 - Si la carpeta de un proyecto desaparece (la renombras, la mueves o la borras), en menos de
@@ -44,15 +46,11 @@
   la app.
 - En el detalle del proyecto, tras confirmar, restablece el entorno (borra la carpeta personal en Linux)
   o borra el proyecto: la carpeta va a la papelera y los datos del proyecto en la app se borran.
-- Plantillas de proyectos: añades un archivo zip (si tiene licencia, solo tras aceptarla) y creas
-  con él un proyecto en la ventana o a petición del agente. El proyecto recibe archivos, git
-  y un prompt inicial para el agente; los ajustes de la plantilla solo se aplican cuando
-  los confirmas.
+- Plantillas de proyectos: añades un archivo zip y creas con él un proyecto en la ventana o a petición del agente. El proyecto recibe el contenido del zip y git; una plantilla con el mismo nombre sustituye a la anterior.
 - El agente guarda el trabajo en curso como cambios, los acepta, vuelve a un estado anterior
   y, cuando se lo indicas, publica versiones, todo solo en esta computadora.
-- La primera vez que la abres, te pregunta si quieres usarla en esta cuenta de la computadora
-  o en una cuenta aparte (mejor separación de tus datos respecto al agente); hasta que elijas, ningún
-  agente se conecta.
+- La primera vez que la abres, muestra una bienvenida y una nota sobre la licencia; hasta
+  que pulses **Continuar**, ningún agente se conecta.
 - Con el botón «Comprobar que todo funciona» (o `--test` desde la línea de comandos)
   verifica Linux, los archivos, los comandos, el servidor web, internet, las direcciones permitidas
   y no permitidas, el navegador normal y la conexión del agente. Si hay un error, te dice qué
@@ -69,9 +67,11 @@
 - **Los comandos se ejecutan por separado.** Linux no tiene tarjeta de red y de los archivos de la computadora solo ve
   los que le da la app: las carpetas de los proyectos permitidos en los que el agente
   está trabajando en ese momento.
-  Si no se puede garantizar la separación, Linux no se inicia.
+  Si no se puede garantizar la separación, Linux no se inicia. El complemento Navegador
+  también funciona solo en Linux, en la red del proyecto y con su propio usuario, nunca
+  directamente en la computadora.
 - **Los comandos solo llegan a direcciones permitidas.** Sin preguntar, solo a los paquetes de
-  Python y Alpine Linux. Cada dirección adicional la permites tú, y para un solo
+  Python y de Debian. Cada dirección adicional la permites tú, y para un solo
   proyecto: el dominio, el protocolo (por ejemplo `https` o `ssh`) y el puerto. El agente
   puede pedirla, pero solo una persona puede permitirla en la ventana de la app. Los comandos no llegan a la red local
   ni a esta computadora, salvo que tú mismo indiques una dirección de la red local con su nombre exacto.

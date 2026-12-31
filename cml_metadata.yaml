@@ -28,8 +28,29 @@ agent_context:
   - distfiles.alpinelinux.org
   - repo.msys2.org
   - mirror.msys2.org
+  - deb.debian.org
+  - snapshot.debian.org
+  - security.debian.org
+  - sources.debian.org
+  - objects.githubusercontent.com
+  - git-scm.com
+- agents:
+  - rust-ux-tester
+  injected_repos: []
+  allowed_domains:
+  - github.com
+  - objects.githubusercontent.com
+  - release-assets.githubusercontent.com
 - agents:
   - app-content-editor
   injected_repos: []
   allowed_domains:
   - boxmybot.com
+test_accounts:
+- id: github
+  agents:
+  - rust-desktop-implementer
+  - rust-ux-tester
+mcp_servers: []
+parts: []
+template_part: false

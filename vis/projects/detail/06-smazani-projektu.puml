@@ -1,6 +1,6 @@
 ' title: Potvrzení smazání projektu
 ' type: wireframe
-' req: projects/R8, projects/R9, network/R1, network/R5, network/R10, github/R3, github/R5
+' req: projects/R8, projects/R9, network/R1, network/R5, network/R10, github/R3, github/R5, browser/R10
 @startsalt
 {
 {^"<b>Potvrzení smazání projektu</b>"
@@ -10,6 +10,8 @@
   Natrvalo se smažou: domov a uživatel projektu v Linuxu, tajemství,
   výjimky a zablokovaná spojení, nastavení a přidělené porty.
   Repozitář na GitHubu zůstane.
+  Připojený profil prohlížeče „Profil A“ zůstane v nastavení a odpojí se.
+  [ ] Smazat i profil prohlížeče „Profil A“
   <color:#B35C00>Projekt má změny neodeslané na GitHub.</color>
   { [ Zrušit ] | [ Smazat projekt ] }
 }

@@ -35,6 +35,7 @@ fn linux_files() -> Vec<&'static str> {
         "initramfs",
         "linux.img",
         "empty-data.qcow2",
+        "empty-system.qcow2",
     ]
 }
 

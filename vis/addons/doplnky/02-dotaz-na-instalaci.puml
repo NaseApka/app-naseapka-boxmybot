@@ -1,0 +1,21 @@
+' title: Agent potřebuje doplněk
+' type: wireframe
+' req: addons/R1, addons/R2
+@startsalt
+{
+{^"<b>Agent potřebuje doplněk</b>"
+  <color:#BDC3C7>████████████████</color>
+  Agent (např. <b>Claude</b>) v projektu <b>X</b>
+  potřebuje doplněk <b>Prohlížeč</b>.
+  --
+  K čemu je: agent si díky němu může prohlédnout,
+  jak stránka vypadá, a zkontrolovat ji.
+  Velikost ke stažení: <b>cca 120 MB</b>
+  --
+  Doplněk se nainstaluje do izolovaného Linuxu,
+  který appka používá. Zbytek počítače nezmění.
+  --
+  { [<color:#E67E22><b>Nainstalovat</b></color>] | [<color:#E67E22><b>Odmítnout</b></color>] }
+}
+}
+@endsalt

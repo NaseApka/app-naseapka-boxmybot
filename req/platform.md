@@ -23,7 +23,7 @@ Při instalaci příkazem ([[R2]]) se varování systému neočekává; protože
 @schváleno: zákazník
 
 ## R8 · kvalitativní · konzultant
-Appka je použitelná na počítači s 8 GB RAM a 4 jádry procesoru, na kterém zároveň běží agentní appka (např. Claude). V klidu zabírá nejvýš 50 MB, s běžícím Linuxem ([[sandbox/R9]]) při běžné práci nejvýš 700 MB, při příkazu, který vyčerpá paměť Linuxu, nejvýš 800 MB a během snímku stránky ([[browser/R5]]) nejvýš 1 GB. Nestačí-li příkazu ani paměť odložená na disk ([[sandbox/R12]]), agent dostane srozumitelnou chybu. Uživatel může paměť pro Linux v nastavení zvýšit.
+Appka je použitelná na počítači s 8 GB RAM a 4 jádry procesoru, na kterém zároveň běží agentní appka (např. Claude). V klidu zabírá nejvýš 50 MB, s běžícím Linuxem ([[sandbox/R9]]) při běžné práci nejvýš 700 MB, při příkazu, který vyčerpá paměť Linuxu, nejvýš 800 MB a během snímku stránky ([[browser/R5]]) nejvýš 1 GB. Při ručním okně prohlížeče nebo relaci agenta v prohlížeči ([[browser/R8]], [[browser/R10]]) zabírá nejvýš 1,5 GB; tyto funkce potřebují paměť Linuxu aspoň 1024 MB a když je nastavená menší, appka nabídne její zvýšení. Nestačí-li příkazu ani paměť odložená na disk ([[sandbox/R12]]), agent dostane srozumitelnou chybu. Uživatel může paměť pro Linux v nastavení zvýšit.
 @schváleno: zákazník
 
 ## R9 · kvalitativní · konzultant
@@ -54,3 +54,10 @@ Instalační balíčky ([[R14]]) jsou co nejmenší. Obsahují jen to, co appka 
 
 ## R18 · funkční · zákazník
 Instalační příkaz ([[R2]]) i instalátor a odinstalátor pro Windows mluví ve stejných osmi jazycích jako okno appky ([[ui/R16]]), podle jazyka systému; když ho nepodporujeme, anglicky. Platí to i pro kontrolu počítače, dotaz na pokračování a hlášky při selhání ([[logging/R6]]). Splněno, když na systému v kterémkoli z osmi jazyků instalace ani odinstalace neukáže text v jiném jazyce.
+
+## R19 · omezení · zákazník
+Před aktualizací ([[R4]]) i odinstalací ([[R13]]) appka nejdřív přestane přijímat požadavky agentů přes MCP ([[mcp/R1]]), ukončí všechny příkazy, vestavěný prohlížeč a ostatní doplňky ([[addons/R1]]) a vypne Linux ([[sandbox/R1]]); teprve potom mění nebo maže soubory. Běží-li příkazy na pozadí ([[mcp/R15]]), appka to uživateli řekne a ukončí je až po jeho potvrzení. Agent, který se během aktualizace ozve, dostane odpověď, že se appka aktualizuje, a ať to zkusí znovu za chvíli. Splněno, když ve chvíli změny souborů neběží žádný proces appky, emulátoru ani prohlížeče.
+
+## R20 · kvalitativní · konzultant
+Každý balíček ke stažení (instalátor pro Windows, balíček pro Linux, obraz disku pro Mac) má nejvýš 250 MB (1 MB = 1 000 000 bajtů). Splněno, když vydání neobsahuje balíček větší než 250 MB.
+@schváleno: zákazník

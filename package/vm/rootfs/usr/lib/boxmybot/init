@@ -1,5 +1,6 @@
-#!/bin/sh
-# Process 1. The core starts everything else through the control connection.
+#!/bin/bash
+# Process 1 (bash: the read of the keys of a Mac waits with -t, which the
+# sh of Debian does not know). The core starts everything else through the control connection.
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 mount -t proc proc /proc
 mount -t sysfs sys /sys
@@ -8,7 +9,7 @@ mount -t tmpfs -o mode=755 run /run
 mkdir -p /dev/pts /dev/shm /run/boxmybot /run/cgroup /run/sshd /var/empty
 mount -t devpts devpts /dev/pts
 mount -t tmpfs -o mode=1777 shm /dev/shm
-mount -t cgroup2 cgroup /run/cgroup || { echo "BOXMYBOT-FAIL control groups"; poweroff -f; }
+mount -t cgroup2 cgroup /run/cgroup || { echo "BOXMYBOT-FAIL control groups"; busybox poweroff -f; }
 chmod 666 /dev/fuse
 ip link set lo up
 hostname boxmybot
@@ -17,7 +18,7 @@ for m in ext4 dm-crypt; do modprobe "$m" || echo "BOXMYBOT-FAIL module $m"; done
 fw=/sys/firmware/qemu_fw_cfg/by_name/opt/boxmybot
 if [ -d $fw ]; then
     (umask 077; cat $fw/host_key/raw > /run/boxmybot/host_key)
-    cat $fw/client_key/raw > /run/boxmybot/client_key || { echo "BOXMYBOT-FAIL keys"; poweroff -f; }
+    cat $fw/client_key/raw > /run/boxmybot/client_key || { echo "BOXMYBOT-FAIL keys"; busybox poweroff -f; }
 else
     # A Mac has no fw_cfg: the core sends the keys as the first message of
     # the control port, before sshd runs (spec macos.md §Virtuální počítač).
@@ -31,12 +32,14 @@ else
     exec 3<&-
     (umask 077; echo "$host" | base64 -d > /run/boxmybot/host_key) &&
         echo "$client" | base64 -d > /run/boxmybot/client_key ||
-        { echo "BOXMYBOT-FAIL keys"; poweroff -f; }
+        { echo "BOXMYBOT-FAIL keys"; busybox poweroff -f; }
 fi
 
 if [ -b /dev/vdb ]; then
-    blkid /dev/vdb | grep -q ext4 || mkfs.ext4 -q -E discard,lazy_itable_init=1 /dev/vdb
-    mount -o discard,noatime /dev/vdb /home || { echo "BOXMYBOT-FAIL data disk"; poweroff -f; }
+    # Unused parts of a qcow2 read as zeros: ext4 need not zero its inode
+    # tables, which would only take space on the computer (sandbox/R13).
+    blkid /dev/vdb | grep -q ext4 || mkfs.ext4 -q -E discard,lazy_itable_init=1,lazy_journal_init=1 /dev/vdb
+    mount -o discard,noatime,noinit_itable /dev/vdb /home || { echo "BOXMYBOT-FAIL data disk"; busybox poweroff -f; }
 fi
 
 # Swap on a disk new at every start, encrypted with a key only in memory
@@ -60,5 +63,6 @@ echo 0 > /proc/sys/vm/compaction_proactiveness
 echo "BOXMYBOT-READY"
 # Reaps orphans of finished commands: waiting for the sleep, the shell takes
 # every ended child. The sleep is long, so that an idle Linux really is idle.
-trap 'sync; fstrim /home 2>/dev/null; umount /home; poweroff -f' TERM
+trap 'sync; fstrim /home 2>/dev/null; fstrim /mnt/system 2>/dev/null; umount /home
+mount -o remount,ro /mnt/system 2>/dev/null; sync; busybox poweroff -f' TERM
 while :; do sleep 86400 & wait $!; done

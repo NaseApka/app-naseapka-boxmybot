@@ -270,6 +270,109 @@ async fn session<S: ServerHandler>(
 /// The agent's error before the welcome screen is passed (`ui/R11`).
 pub const SETUP_PENDING: &str = "BoxMyBot is waiting for the user to finish setup in its window.";
 
+/// Marker of a core that quits for an update (SPEC.md §Místní MCP server):
+/// a connector that lost its core answers with its text until the next
+/// core connects. A file, because after `ConnectorAccepted` the pipe carries
+/// only MCP messages.
+pub mod updating {
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    use serde::{Deserialize, Serialize};
+
+    const FILE: &str = "core-updating";
+    /// An older marker belongs to an update that did not start a new core.
+    pub const VALID: Duration = Duration::from_secs(10 * 60);
+    pub const DEFAULT_MESSAGE: &str = "The app is being updated, retry in a minute.";
+
+    #[derive(Serialize, Deserialize)]
+    struct Marker {
+        /// Seconds since the Unix epoch.
+        written: u64,
+        message: String,
+    }
+
+    fn path(dir: &Path) -> PathBuf {
+        dir.join(FILE)
+    }
+
+    fn now() -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs())
+    }
+
+    /// Written by the core just before it quits for an update.
+    pub fn mark(dir: &Path) -> std::io::Result<()> {
+        let message = crate::tools::updating_message().unwrap_or_else(|| DEFAULT_MESSAGE.into());
+        let marker = Marker {
+            written: now(),
+            message,
+        };
+        std::fs::write(path(dir), serde_json::to_vec(&marker)?)
+    }
+
+    /// Removed by the core after its start; a missing file is no error.
+    pub fn clear(dir: &Path) -> std::io::Result<()> {
+        match std::fs::remove_file(path(dir)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+
+    /// The text for the agent while the marker is valid.
+    pub fn message(dir: &Path) -> Option<String> {
+        let data = std::fs::read(path(dir)).ok()?;
+        let marker: Marker = serde_json::from_slice(&data).ok()?;
+        (now().saturating_sub(marker.written) <= VALID.as_secs()).then_some(marker.message)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        struct DirGuard(PathBuf);
+
+        impl DirGuard {
+            fn path(&self) -> &Path {
+                &self.0
+            }
+        }
+
+        impl Drop for DirGuard {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+
+        #[test]
+        fn marker_is_read_until_it_expires_or_is_cleared() {
+            let dir = std::env::temp_dir().join(format!("updating-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let dir = DirGuard(dir);
+            assert_eq!(message(dir.path()), None);
+            mark(dir.path()).unwrap();
+            assert_eq!(
+                message(dir.path()).as_deref(),
+                crate::tools::updating_message()
+                    .as_deref()
+                    .or(Some(DEFAULT_MESSAGE))
+            );
+            let old = Marker {
+                written: now() - VALID.as_secs() - 1,
+                message: "x".into(),
+            };
+            std::fs::write(path(dir.path()), serde_json::to_vec(&old).unwrap()).unwrap();
+            assert_eq!(message(dir.path()), None);
+            std::fs::write(path(dir.path()), b"not json").unwrap();
+            assert_eq!(message(dir.path()), None);
+            clear(dir.path()).unwrap();
+            clear(dir.path()).unwrap();
+            assert_eq!(message(dir.path()), None);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

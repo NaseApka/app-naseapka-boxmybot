@@ -22,6 +22,16 @@ APPROVAL = """# comment
 
 
 class Growth(unittest.TestCase):
+    def test_over_the_limit_fails_even_approved_and_first(self):
+        # distribution.md criterion 15, platform/R20.
+        big = [package("a-1.1.0-x86_64-windows-setup.exe", size.MAX_BYTES + 1)]
+        records = [{"version": "1.1.0", "package": "windows-x86_64-installer", "max_bytes": 10**10, "reason": "x"}]
+        for previous in (None, [package("a-1.0.0-x86_64-windows-setup.exe", size.MAX_BYTES)]):
+            problems = size.compare(big, previous, "1.1.0", records)
+            self.assertEqual(len(problems), 1, problems)
+            self.assertIn(str(size.MAX_BYTES), problems[0])
+        self.assertEqual(size.compare([package("x", size.MAX_BYTES)], None, "1.1.0", []), [])
+
     def test_growth_over_ten_percent_fails_without_approval(self):
         old = [package("a-1.0.0-x86_64-windows-setup.exe", 100)]
         new = [package("a-1.1.0-x86_64-windows-setup.exe", 111)]

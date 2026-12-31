@@ -39,17 +39,19 @@ Rozszerzenie przygotowane w jednym systemie nie działa w innym.
 ## ChatGPT/Codex
 
 1. Naciśnij **Połącz agenta**, wybierz ChatGPT/Codex i przejdź dalej.
-2. Naciśnij **Kopiuj**, a potem **Otwórz plik**. Całą zawartość pliku
-   zastąp skopiowanym tekstem i zapisz. Jeśli Notatnik zaproponuje utworzenie
-   pliku, wybierz **Tak**. Tekst dodaje tylko połączenie, Twoje dotychczasowe
-   ustawienia w nim zostają. Aplikacja sama nie zapisuje do pliku.
+2. Naciśnij **Kopiuj**, a potem **Otwórz plik**. Wklej skopiowany blok na
+   koniec pliku i zapisz; jeśli plik nie istnieje, Notatnik zaproponuje jego
+   utworzenie, wybierz **Tak**. Blok zawiera tylko połączenie z BoxMyBot,
+   pozostałe opcje zostaną. Aplikacja sama do pliku nie zapisuje.
 3. Całkowicie zamknij Codex i uruchom ponownie.
 
 Plik ustawień to `%USERPROFILE%\.codex\config.toml`, na Macu i Linuxie
 `~/.codex/config.toml`.
 
-Jeśli obecnego pliku nie da się odczytać, aplikacja to zgłosi i przygotuje tylko
-własną część; dopisz ją do pliku, a reszty nie usuwaj.
+Aplikacja plik tylko czyta. Jeśli połączenie jest w nim już poprawne, okno powie
+**Już ustawione**. Jeśli się różni, okno pokaże tylko tabelę
+`[mcp_servers.boxmybot]` z zaznaczonymi różnicami i poprawiony blok do jej
+zastąpienia. Jeśli plik jest niepoprawny, okno pokaże wiersz z błędem.
 
 <a id="tool-approval"></a>
 

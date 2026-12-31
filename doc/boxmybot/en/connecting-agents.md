@@ -39,17 +39,19 @@ An extension prepared on one system doesn't work on another.
 ## ChatGPT/Codex
 
 1. Press **Connect agent**, choose ChatGPT/Codex and continue.
-2. Press **Copy** and then **Open file**. Replace the whole content of the file
-   with the copied text and save. If Notepad offers to create the
-   file, choose **Yes**. The text only adds the connection; your existing choices
-   stay in it. The app doesn't write to the file itself.
+2. Press **Copy** and then **Open file**. Paste the copied block at the end
+   of the file and save; if the file is missing, Notepad offers to create it,
+   choose **Yes**. The block holds only the connection with BoxMyBot; your other
+   options in the file stay. The app doesn't write to the file itself.
 3. Quit Codex completely and start it again.
 
 The settings file is `%USERPROFILE%\.codex\config.toml`, on Mac and Linux
 `~/.codex/config.toml`.
 
-If the current file can't be read, the app says so and prepares only its own part;
-add that to the file and don't delete the rest.
+The app only reads the file. If the connection in it is already right, the window
+says **Already set up**. If it differs, the window shows only the table
+`[mcp_servers.boxmybot]` with the differences marked and a corrected block to
+replace it with. If the file isn't valid, the window shows the line with the error.
 
 <a id="tool-approval"></a>
 

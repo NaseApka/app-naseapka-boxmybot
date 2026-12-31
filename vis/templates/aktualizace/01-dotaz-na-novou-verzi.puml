@@ -1,0 +1,44 @@
+' title: Dotaz na novou verzi šablony
+' type: wireframe
+' req: templates/R11, templates/R15
+@startsalt
+{
+{^"<b>1 · Nová verze šablony</b>"
+  Původ | z odkazu, nebo nahraný soubor (zip)
+  Šablona | <b>webova-aplikace</b>
+  Současná verze | <b>2.1</b>
+  Nová verze | <b>2.3</b>
+  Podpis | <color:#2E7D32>Podepsáno autorem šablony</color>
+  Chybějící verze | 2.2 a 2.3, stáhnou se po jedné
+  Obsah změn
+  {
+    <color:#9E9E9E>██████████████████████████</color>
+    <color:#9E9E9E>████████████████</color>
+    <color:#9E9E9E>████████████████████████</color>
+  }
+  Chráněné soubory, převezmou se jen po potvrzení
+  {
+    <color:#9E9E9E>████████████</color> .claude/settings.json
+    <color:#9E9E9E>████████████</color> .git/hooks/pre-commit
+  }
+  [ ] Potvrzuji převzetí chráněných souborů
+  { [ Potvrdit ] | [ Odmítnout ] }
+  <color:#555555>Odmítnutou verzi appka nabídne znovu při další kontrole.</color>
+  <color:#B35C00>Dokud dotaz nevyřešíte, ikona appky v liště je změněná.</color>
+}
+{^"<b>2 · Verze bez podpisu</b>"
+  <color:#B00020><b>POZOR: nová verze nemá podpis autora.</b></color>
+  <color:#B00020>Nemusí pocházet od autora šablony.</color>
+  Obsah změn a chráněné soubory jako u verze výše.
+  { [ Přesto přijmout ] | [ Odmítnout ] }
+  <color:#555555>Agent verzi přijmout nemůže, rozhoduje jen uživatel.</color>
+}
+{^"<b>3 · Verze podepsaná jiným klíčem</b>"
+  <color:#B00020><b>POZOR: nová verze je podepsaná jiným klíčem, než dosud.</b></color>
+  <color:#B00020>Nemusí pocházet od autora šablony.</color>
+  Obsah změn a chráněné soubory jako u verze výše.
+  { [ Přesto přijmout ] | [ Odmítnout ] }
+  <color:#555555>Agent verzi přijmout nemůže, rozhoduje jen uživatel.</color>
+}
+}
+@endsalt

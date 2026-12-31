@@ -16,8 +16,10 @@ pub enum Action {
     /// Internal: the core starts the window process with this.
     Window,
     /// Ask the running core to quit and wait for it (installer, uninstaller).
-    /// Exits with [`QUIT_STOPPED`] when a core was running.
-    Quit,
+    /// Exits with [`QUIT_STOPPED`] when a core was running. `confirm`
+    /// (`--confirm`): running work is confirmed by the user first; exits with
+    /// [`QUIT_CANCELLED`] when the user keeps the app running.
+    Quit { confirm: bool },
     /// Remove what the app created outside its directories (uninstaller).
     UninstallCleanup {
         delete_data: bool,
@@ -26,6 +28,9 @@ pub enum Action {
     },
     /// Put the app into the app list (Linux install script).
     Register,
+    /// Install script on Linux and macOS: the binary in `<dir>.new` puts its
+    /// directory at `<dir>` in one step (SPEC.md §Přerušená výměna).
+    SwapInstallation,
     /// The update replaced the program: tidy up and start like `Run`.
     AfterUpdate,
     /// Uninstall from the window on Linux and macOS: stop the app, clean up,
@@ -37,7 +42,8 @@ pub enum Action {
     Error(String),
 }
 
-/// First start after an installation for a separate account (`ui/R11`).
+/// Of installation scripts of earlier versions; ignored (spec ui.md
+/// §Úvodní obrazovka: no separate account any more).
 pub const SEPARATE_ACCOUNT: &str = "--separate-account";
 
 /// `--background` and `--window` exist only with the core process
@@ -45,6 +51,19 @@ pub const SEPARATE_ACCOUNT: &str = "--separate-account";
 /// Exit code of `--quit` when it stopped a running core (SPEC.md §Instalátor
 /// pro Windows).
 pub const QUIT_STOPPED: u8 = 10;
+/// What `--quit` found (`ipc::request_quit`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuitOutcome {
+    NotRunning,
+    /// A core was running and has ended (the installer starts it again
+    /// after a failed install).
+    Stopped,
+    /// The user kept the app running (only with `confirm`).
+    Cancelled,
+}
+
+/// Exit code of `--quit --confirm` when the user kept the app running.
+pub const QUIT_CANCELLED: u8 = 11;
 
 const HAS_BACKGROUND: bool = cfg!(core_process);
 
@@ -58,18 +77,31 @@ where
     S: AsRef<str>,
 {
     let mut action = Action::Run;
-    let (mut delete, mut report_to) = (false, None);
-    for arg in args {
+    let (mut delete, mut report_to, mut confirm) = (false, None, false);
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
         match arg.as_ref() {
+            // Read by `files_over_ssh`.
+            FILES_TRANSPORT => match args.next().as_ref().map(AsRef::as_ref) {
+                Some("ssh" | "port") => {}
+                _ => {
+                    return Action::Error(tr_args(
+                        "cli-unknown-argument",
+                        &[("argument", FILES_TRANSPORT.into())],
+                    ));
+                }
+            },
             "--version" | "-V" => action = Action::Version,
             "--background" | "--window" if !HAS_BACKGROUND => {
                 return Action::Error(no_background());
             }
             "--background" => action = Action::Background,
             "--window" => action = Action::Window,
-            "--quit" => action = Action::Quit,
+            "--quit" => action = Action::Quit { confirm: false },
+            "--confirm" => confirm = true,
             "--test" if HAS_BACKGROUND => action = Action::Test,
             "--register" if cfg!(target_os = "linux") => action = Action::Register,
+            "--swap-installation" if cfg!(unix) => action = Action::SwapInstallation,
             "--after-update" => action = Action::AfterUpdate,
             "--uninstall" if cfg!(unix) => action = Action::Uninstall { delete_data: false },
             "--uninstall-cleanup" => {
@@ -91,6 +123,8 @@ where
         }
     }
     match &mut action {
+        Action::Quit { confirm: c } if !delete && report_to.is_none() => *c = confirm,
+        _ if confirm => return Action::Error(tr("cli-confirm-only")),
         Action::UninstallCleanup {
             delete_data,
             report,
@@ -102,6 +136,26 @@ where
         _ => {}
     }
     action
+}
+
+/// The test option of the measurement of project folders (spec runtime.md
+/// §Datový port složky projektu, Měření).
+const FILES_TRANSPORT: &str = "--files-transport";
+
+/// Whether `--files-transport ssh` was given: folders go over SSH only.
+pub fn files_over_ssh<I, S>(args: I) -> bool
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut args = args.into_iter();
+    let mut over_ssh = false;
+    while let Some(arg) = args.next() {
+        if arg.as_ref() == FILES_TRANSPORT {
+            over_ssh = args.next().is_some_and(|v| v.as_ref() == "ssh");
+        }
+    }
+    over_ssh
 }
 
 /// The line printed by `--version`.
@@ -153,7 +207,12 @@ mod tests {
 
     #[test]
     fn uninstall_cleanup_with_options() {
-        assert_eq!(parse(["--quit"]), Action::Quit);
+        assert_eq!(parse(["--quit"]), Action::Quit { confirm: false });
+        assert_eq!(
+            parse(["--quit", "--confirm"]),
+            Action::Quit { confirm: true }
+        );
+        assert_eq!(parse(["--confirm"]), Action::Error(tr("cli-confirm-only")));
         assert_eq!(
             parse(["--uninstall-cleanup"]),
             Action::UninstallCleanup {
@@ -193,6 +252,8 @@ mod tests {
             assert!(matches!(parsed, Action::Error(_)));
         }
         assert_eq!(parse(["--after-update"]), Action::AfterUpdate);
+        #[cfg(unix)]
+        assert_eq!(parse(["--swap-installation"]), Action::SwapInstallation);
         let register = parse(["--register"]);
         assert_eq!(register == Action::Register, cfg!(target_os = "linux"));
     }
@@ -200,5 +261,20 @@ mod tests {
     #[test]
     fn unknown_arg_is_error() {
         assert!(matches!(parse(["--nope"]), Action::Error(_)));
+        assert_eq!(
+            parse(["--background", "--files-transport", "ssh"]),
+            parse(["--background"])
+        );
+        assert!(matches!(
+            parse(["--files-transport", "carrier-pigeon"]),
+            Action::Error(_)
+        ));
+        assert!(files_over_ssh(["--background", "--files-transport", "ssh"]));
+        assert!(!files_over_ssh([
+            "--background",
+            "--files-transport",
+            "port"
+        ]));
+        assert!(!files_over_ssh(["--background"]));
     }
 }

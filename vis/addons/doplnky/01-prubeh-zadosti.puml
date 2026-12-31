@@ -1,0 +1,37 @@
+' title: Doplněk Prohlížeč: průběh žádosti agenta
+' type: sequence
+' req: addons/R1, addons/R2, addons/R3, browser/R1, browser/R7, sandbox/R5, sandbox/R10
+@startuml
+title Doplněk Prohlížeč: průběh žádosti agenta
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+skinparam noteFontSize 12
+
+participant "Agent" as AG
+participant "Appka BoxMyBot" as APP
+actor "Uživatel" as U
+participant "Linux (izolovaný)" as LX
+participant "Povolené zdroje balíčků" as ZDR
+
+AG -> APP : Požádá o snímek stránky (MCP)
+APP -> APP : Zjistí, že doplněk Prohlížeč chybí
+APP -> U : Dotaz: nainstalovat doplněk Prohlížeč?\n(ikona v liště appky upozorní)
+
+alt Uživatel souhlasí
+  APP -> U : Zobrazí „pracuji na tom“\n(instalace, chvilku počkejte)
+  APP -> LX : Nainstaluje doplněk Prohlížeč
+  LX -> ZDR : Stáhne prohlížeč
+  ZDR --> LX : Balíček (jen z povolených zdrojů)
+  note over AG,APP : Agent čeká jako při startu Linuxu\n(nejvýš 30 sekund)
+  alt Instalace stihne 30 sekund
+    APP -> LX : Pořídí snímek stránky
+    LX --> APP : Snímek uložen do souboru projektu
+    APP --> AG : Cesta k souboru se snímkem
+  else Instalace trvá déle
+    APP --> AG : Ještě se připravuje, zopakuj volání\n(není to chyba)
+  end
+else Uživatel odmítne
+  APP --> AG : Chyba: doplněk není nainstalovaný,\nuživatel ho nepovolil
+  note over APP : Dál se na tento doplněk neptá,\ndokud ho uživatel nenainstaluje v nastavení.\nDalší volání hned vrátí stejnou chybu\ns pokynem zapnout doplněk v nastavení.
+end
+@enduml

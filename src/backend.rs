@@ -21,6 +21,9 @@ pub enum Running {
 pub trait Backend {
     fn update_status(&self) -> UpdateStatus;
     fn install_update(&self);
+    /// Install this version again (SPEC.md §Automatická aktualizace,
+    /// Přeinstalace stejné verze).
+    fn repair_app(&self);
     /// Settings were saved.
     fn settings_changed(&self, settings: &Settings);
     /// The user closes the window; `true` when `settings` changed.
@@ -29,6 +32,13 @@ pub trait Backend {
     /// Quit the whole app from the window (Linux, where the desktop may not
     /// show the icon). Without the core the user just closes the window.
     fn quit_app(&self) {}
+    /// The core asks whether to stop the app's running work before an
+    /// install or uninstall (SPEC.md §Instalátor pro Windows).
+    fn quit_question(&self) -> Option<String> {
+        None
+    }
+    /// The user's answer to `quit_question`.
+    fn answer_quit(&self, _confirmed: bool) {}
     /// Requests of agents for a domain; only the core has them.
     fn domain_requests(&self) -> Vec<crate::domain_requests::View> {
         Vec::new()
@@ -39,6 +49,11 @@ pub trait Backend {
         Vec::new()
     }
     fn deny_backup(&self, _folder: std::path::PathBuf) {}
+    /// New versions of templates waiting for the user (`templates/R11`).
+    #[cfg(feature = "mcp")]
+    fn template_requests(&self) -> Vec<crate::template_updates::UpdateRequest> {
+        Vec::new()
+    }
     /// Změny a verze: read the status or carry out `op` (`github/R15`).
     #[cfg(feature = "mcp")]
     fn git_view(&self, _folder: std::path::PathBuf, _op: Option<crate::git_changes::Op>) {}
@@ -66,6 +81,16 @@ pub trait Backend {
         Vec::new()
     }
     fn decide_project(&self, _decision: crate::project_requests::Decision) {}
+    /// Requests for add-ons and their state (`addons/R2`, `addons/R3`).
+    fn addons(&self) -> crate::addons::Info {
+        crate::addons::Info::default()
+    }
+    fn decide_addon(&self, _decision: crate::addons::Decision) {}
+    fn install_addon(&self, _id: String) {}
+    /// Opravit at a failed step of the diagnostics (`repair/R3`).
+    fn repair_system(&self) {}
+    fn repair_addon(&self, _id: String) {}
+    fn uninstall_addon(&self, _id: String) {}
     /// Odebrat: all grants of the project for the agent.
     fn revoke_grants(&self, _project_id: String, _agent: String) {}
     /// Progress of Zkontrolovat, že vše funguje (`ui/R5`).
@@ -86,7 +111,8 @@ pub trait Backend {
     /// Zapnout or Vypnout zálohu (`github/R3`, `github/R9`).
     fn backup(&self, _folder: std::path::PathBuf, _on: bool, _existing: Option<String>) {}
     /// Choice of the welcome screen (`ui/R11`).
-    fn account_choice(&self, _choice: crate::store::AccountChoice) {}
+    /// Pokračovat on the welcome screen (`ui/R11`).
+    fn accept_license(&self) {}
     fn slow_linux_noted(&self) {}
     fn stop_linux(&self) {}
     /// A question asked from the icon; taken once.
@@ -111,8 +137,41 @@ pub trait Backend {
     }
     #[cfg(feature = "mcp")]
     fn template(&self, _action: crate::templates_ui::TemplateAction) {}
+    /// The preview of a pasted link from the core, taken once.
     #[cfg(feature = "mcp")]
-    fn project_op(&self, _folder: std::path::PathBuf, _delete: bool) {}
+    fn take_template_preview(
+        &self,
+    ) -> Option<Result<crate::template_updates::LinkPreview, String>> {
+        None
+    }
+    #[cfg(feature = "mcp")]
+    fn project_op(&self, _folder: std::path::PathBuf, _delete: bool, _delete_profile: bool) {}
+    /// A choice about profiles of the browser.
+    #[cfg(feature = "mcp")]
+    fn profile(&self, _action: crate::browser_profiles::ProfileAction) {}
+    /// The last result of [`Backend::profile`], taken once: `Ok(Some(url))`
+    /// opens the window of the browser.
+    #[cfg(feature = "mcp")]
+    fn take_profile_done(&self) -> Option<Result<Option<String>, String>> {
+        None
+    }
+    /// A choice about profiles waits for its result.
+    #[cfg(feature = "mcp")]
+    fn profile_pending(&self) -> bool {
+        false
+    }
+    /// The detail opened (`sandbox/R13`).
+    #[cfg(feature = "mcp")]
+    fn measure_home(&self, _folder: std::path::PathBuf) {}
+    /// Uzavřít projekt (`projects/R19`).
+    #[cfg(feature = "mcp")]
+    fn close_project(&self, _folder: std::path::PathBuf) {}
+    /// The closing of the project: `None` none since the window opened,
+    /// `Some(None)` running, otherwise its result.
+    #[cfg(feature = "mcp")]
+    fn project_closing(&self, _folder: &std::path::Path) -> Option<Option<Result<String, String>>> {
+        None
+    }
     /// Results of Vyzkoušet připojení by server.
     #[cfg(feature = "mcp")]
     fn remote_tests(&self) -> Vec<crate::remote_service::TestResult> {
@@ -166,6 +225,10 @@ impl Backend for Local {
         self.0.install();
     }
 
+    fn repair_app(&self) {
+        self.0.repair();
+    }
+
     fn settings_changed(&self, settings: &Settings) {
         self.0.set_enabled(settings.update_check);
     }
@@ -184,7 +247,7 @@ impl Backend for Local {
 }
 
 #[cfg(feature = "tray")]
-pub use link::{Connection, CoreLink, connect};
+pub use link::{Connection, CoreLink, connect, connect_if_listening};
 
 #[cfg(feature = "tray")]
 mod link {
@@ -207,9 +270,28 @@ mod link {
 
     /// Introduces this window to the core. `None`: the app is quitting.
     pub fn connect(dir: &Path) -> Result<Option<Connection>, String> {
+        match connect_if_listening(dir) {
+            Some(connected) => connected,
+            None => Err(tr_args(
+                "core-not-responding",
+                &[("reason", "not listening".into())],
+            )),
+        }
+    }
+
+    /// Like [`connect`], but `None` while the core does not listen yet: it
+    /// is starting (`ui/R17`).
+    pub fn connect_if_listening(dir: &Path) -> Option<Result<Option<Connection>, String>> {
+        let (sender, receiver) = ipc::connect(dir).ok()?;
+        Some(handshake(sender, receiver))
+    }
+
+    fn handshake(
+        sender: ipc::Sender,
+        mut receiver: ipc::Receiver,
+    ) -> Result<Option<Connection>, String> {
         let describe =
             |e: std::io::Error| tr_args("core-not-responding", &[("reason", e.to_string().into())]);
-        let (sender, mut receiver) = ipc::connect(dir).map_err(describe)?;
         sender.send(&Message::WindowReady).map_err(describe)?;
         match receiver.receive().map_err(describe)? {
             Some(Message::Accepted) => Ok(Some(Connection { sender, receiver })),
@@ -227,7 +309,12 @@ mod link {
         running: Running,
         requests: Vec<crate::domain_requests::View>,
         project_requests: Vec<crate::project_requests::View>,
+        addons: crate::addons::Info,
         backup_requests: Vec<std::path::PathBuf>,
+        #[cfg(feature = "mcp")]
+        template_requests: Vec<crate::template_updates::UpdateRequest>,
+        #[cfg(feature = "mcp")]
+        template_preview: Option<Result<crate::template_updates::LinkPreview, String>>,
         #[cfg(feature = "mcp")]
         downloads: Vec<crate::downloads::Progress>,
         published: Vec<crate::ports::PublishedAddress>,
@@ -241,8 +328,15 @@ mod link {
         remote_tests: Vec<crate::remote_service::TestResult>,
         secret_failures: Vec<crate::project_secrets::SecretFailed>,
         #[cfg(feature = "mcp")]
+        closings: std::collections::HashMap<std::path::PathBuf, Option<Result<String, String>>>,
+        #[cfg(feature = "mcp")]
+        profile_done: Option<Result<Option<String>, String>>,
+        #[cfg(feature = "mcp")]
+        profile_pending: bool,
+        #[cfg(feature = "mcp")]
         activity: crate::activity::Snapshot,
         confirm: Option<crate::ipc::Confirm>,
+        quit_question: Option<String>,
     }
 
     /// Window side of the connection.
@@ -262,7 +356,12 @@ mod link {
                 running: Running::Yes,
                 requests: Vec::new(),
                 project_requests: Vec::new(),
+                addons: crate::addons::Info::default(),
                 backup_requests: Vec::new(),
+                #[cfg(feature = "mcp")]
+                template_requests: Vec::new(),
+                #[cfg(feature = "mcp")]
+                template_preview: None,
                 #[cfg(feature = "mcp")]
                 downloads: Vec::new(),
                 published: Vec::new(),
@@ -276,8 +375,15 @@ mod link {
                 remote_tests: Vec::new(),
                 secret_failures: Vec::new(),
                 #[cfg(feature = "mcp")]
+                closings: Default::default(),
+                #[cfg(feature = "mcp")]
+                profile_done: None,
+                #[cfg(feature = "mcp")]
+                profile_pending: false,
+                #[cfg(feature = "mcp")]
                 activity: Default::default(),
                 confirm: None,
+                quit_question: None,
             }));
             let (s, ctx) = (shared.clone(), ctx.clone());
             std::thread::spawn(move || {
@@ -287,9 +393,20 @@ mod link {
                     let mut finished = false;
                     match received {
                         Ok(Some(Message::Update(status))) => shared.update = status,
+                        Ok(Some(Message::ConfirmQuit { text })) => {
+                            shared.quit_question = Some(text)
+                        }
                         Ok(Some(Message::DomainRequests(requests))) => shared.requests = requests,
                         Ok(Some(Message::Published(list))) => shared.published = list,
                         Ok(Some(Message::BackupRequests(list))) => shared.backup_requests = list,
+                        #[cfg(feature = "mcp")]
+                        Ok(Some(Message::TemplateRequests(list))) => {
+                            shared.template_requests = list
+                        }
+                        #[cfg(feature = "mcp")]
+                        Ok(Some(Message::TemplatePreview(got))) => {
+                            shared.template_preview = Some(got)
+                        }
                         #[cfg(feature = "mcp")]
                         Ok(Some(Message::Downloads(list))) => shared.downloads = list,
                         Ok(Some(Message::WorkStopped(stopped))) => shared.work_stopped = stopped,
@@ -298,6 +415,19 @@ mod link {
                         Ok(Some(Message::Diagnostics(report))) => shared.diagnostics = report,
                         Ok(Some(Message::SecretFailed(failed))) => {
                             shared.secret_failures.push(failed);
+                        }
+                        #[cfg(feature = "mcp")]
+                        Ok(Some(Message::ProfileDone(done))) => {
+                            shared.profile_pending = false;
+                            shared.profile_done = Some(done);
+                        }
+                        #[cfg(feature = "mcp")]
+                        Ok(Some(Message::ProjectClosed(closed))) => {
+                            let (folder, shown) = match closed {
+                                Ok(c) => (c.folder.clone(), Ok(c.text())),
+                                Err((folder, e)) => (folder, Err(e)),
+                            };
+                            shared.closings.insert(folder, Some(shown));
                         }
                         #[cfg(feature = "mcp")]
                         Ok(Some(Message::Problems(problems))) => shared.problems = problems,
@@ -314,6 +444,7 @@ mod link {
                         Ok(Some(Message::ProjectRequests(list))) => {
                             shared.project_requests = list;
                         }
+                        Ok(Some(Message::Addons(info))) => shared.addons = info,
                         Ok(Some(Message::Focus)) => {
                             drop(shared);
                             ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
@@ -369,6 +500,10 @@ mod link {
             self.send(&Message::InstallUpdate);
         }
 
+        fn repair_app(&self) {
+            self.send(&Message::RepairApp);
+        }
+
         fn settings_changed(&self, _settings: &Settings) {
             self.send(&Message::SettingsChanged);
         }
@@ -390,6 +525,15 @@ mod link {
             self.send(&Message::Shutdown);
         }
 
+        fn quit_question(&self) -> Option<String> {
+            self.shared.lock().unwrap().quit_question.clone()
+        }
+
+        fn answer_quit(&self, confirmed: bool) {
+            self.shared.lock().unwrap().quit_question = None;
+            self.send(&Message::QuitAnswer { confirmed });
+        }
+
         fn domain_requests(&self) -> Vec<crate::domain_requests::View> {
             self.shared.lock().unwrap().requests.clone()
         }
@@ -400,6 +544,11 @@ mod link {
 
         fn backup_requests(&self) -> Vec<std::path::PathBuf> {
             self.shared.lock().unwrap().backup_requests.clone()
+        }
+
+        #[cfg(feature = "mcp")]
+        fn template_requests(&self) -> Vec<crate::template_updates::UpdateRequest> {
+            self.shared.lock().unwrap().template_requests.clone()
         }
 
         fn deny_backup(&self, folder: std::path::PathBuf) {
@@ -450,6 +599,30 @@ mod link {
 
         fn decide_project(&self, decision: crate::project_requests::Decision) {
             self.send(&Message::DecideProject(decision));
+        }
+
+        fn addons(&self) -> crate::addons::Info {
+            self.shared.lock().unwrap().addons.clone()
+        }
+
+        fn decide_addon(&self, decision: crate::addons::Decision) {
+            self.send(&Message::DecideAddon(decision));
+        }
+
+        fn install_addon(&self, id: String) {
+            self.send(&Message::InstallAddon(id));
+        }
+
+        fn repair_system(&self) {
+            self.send(&Message::RepairSystem);
+        }
+
+        fn repair_addon(&self, id: String) {
+            self.send(&Message::RepairAddon(id));
+        }
+
+        fn uninstall_addon(&self, id: String) {
+            self.send(&Message::UninstallAddon(id));
         }
 
         fn revoke_grants(&self, project_id: String, agent: String) {
@@ -526,8 +699,8 @@ mod link {
             self.send(&Message::SlowLinuxNoted);
         }
 
-        fn account_choice(&self, choice: crate::store::AccountChoice) {
-            self.send(&Message::AccountChoice(choice));
+        fn accept_license(&self) {
+            self.send(&Message::AcceptLicense);
         }
 
         fn stop_linux(&self) {
@@ -564,13 +737,63 @@ mod link {
         }
 
         #[cfg(feature = "mcp")]
-        fn project_op(&self, folder: std::path::PathBuf, delete: bool) {
-            self.send(&Message::ProjectOp { folder, delete });
+        fn project_op(&self, folder: std::path::PathBuf, delete: bool, delete_profile: bool) {
+            self.send(&Message::ProjectOp {
+                folder,
+                delete,
+                delete_profile,
+            });
+        }
+
+        #[cfg(feature = "mcp")]
+        fn profile(&self, action: crate::browser_profiles::ProfileAction) {
+            self.shared.lock().unwrap().profile_pending = true;
+            self.send(&Message::Profile(action));
+        }
+
+        #[cfg(feature = "mcp")]
+        fn take_profile_done(&self) -> Option<Result<Option<String>, String>> {
+            self.shared.lock().unwrap().profile_done.take()
+        }
+
+        #[cfg(feature = "mcp")]
+        fn profile_pending(&self) -> bool {
+            self.shared.lock().unwrap().profile_pending
+        }
+
+        #[cfg(feature = "mcp")]
+        fn measure_home(&self, folder: std::path::PathBuf) {
+            self.send(&Message::MeasureHome { folder });
+        }
+
+        #[cfg(feature = "mcp")]
+        fn close_project(&self, folder: std::path::PathBuf) {
+            self.shared
+                .lock()
+                .unwrap()
+                .closings
+                .insert(folder.clone(), None);
+            self.send(&Message::CloseProject { folder });
+        }
+
+        #[cfg(feature = "mcp")]
+        fn project_closing(
+            &self,
+            folder: &std::path::Path,
+        ) -> Option<Option<Result<String, String>>> {
+            self.shared.lock().unwrap().closings.get(folder).cloned()
         }
 
         #[cfg(feature = "mcp")]
         fn template(&self, action: crate::templates_ui::TemplateAction) {
             self.send(&Message::Template(action));
+        }
+
+        #[cfg(feature = "mcp")]
+        fn take_template_preview(
+            &self,
+        ) -> Option<Result<crate::template_updates::LinkPreview, String>> {
+            self.shared.lock().unwrap().template_preview.take()
         }
 
         #[cfg(feature = "mcp")]

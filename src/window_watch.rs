@@ -88,9 +88,6 @@ fn files() -> Vec<PathBuf> {
     let mut files = Vec::new();
     files.extend(crate::store::state_path());
     files.extend(crate::store::projects_path());
-    if let Some(data) = crate::linux_sizes::linux_data() {
-        files.push(crate::linux_sizes::Sizes::path(&data));
-    }
     if let Ok(dir) = crate::paths::dir(crate::paths::Kind::LocalData) {
         files.push(dir.join("templates"));
     }

@@ -1,6 +1,6 @@
 [package]
 name = "boxmybot"
-version = "0.1.1"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.100"
 description = "boxmybot — desktop app by NašeApka"
@@ -46,7 +46,7 @@ linux_verified_os = "ubuntu 26.04"
 # Switches the scripts pass to the first start of the app, space separated,
 # e.g. "separate-account": `--separate-account` in install.sh,
 # `-SeparateAccount` in install.ps1. The app must accept them (src/cli.rs).
-first_run_switches = "separate-account"
+first_run_switches = ""
 
 [lib]
 name = "boxmybot"
@@ -100,6 +100,8 @@ base64 = { version = "0.23", optional = true }
 # Záloha hesel (spec features/backup/settings.md §Šifrování).
 # "legacy" = X25519 recipients, which the backup format needs (spec settings.md §Šifrování).
 age = { version = "0.13", optional = true, default-features = false, features = ["legacy"] }
+# Archives of browser profiles in the backup (spec features/browser/control.md §Záloha profilu).
+ruzstd = { version = "0.9", optional = true }
 scrypt = { version = "0.11", optional = true, default-features = false }
 bech32 = { version = "0.11", optional = true, default-features = false, features = ["alloc"] }
 # Obnovovací kód jako QR k tisku a jeho načtení z obrázku (backup/R3, backup/R5).
@@ -131,6 +133,8 @@ toml_edit = { version = "0.25", optional = true }
 jiff = { version = "1", optional = true }
 # Templates of projects are zip files (spec features/templates/templates.md).
 zip = { version = "9", optional = true, default-features = false, features = ["deflate-flate2"] }
+# Signatures of template versions (SSHSIG, Ed25519; spec templates.md §Podpis verze).
+ssh-key = { version = "=0.7.0-rc.13", optional = true, default-features = false, features = ["alloc", "ed25519", "std"] }
 
 # Passwords in the store of the system (spec/entities.md).
 keyring-core = "1"
@@ -146,6 +150,9 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [target.'cfg(not(windows))'.dependencies]
 eframe = "0.32"
+# Swapping the program directories in one step (SPEC.md §Přerušená výměna);
+# already used by other dependencies.
+rustix = { version = "1", default-features = false, features = ["fs", "std"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The core process on Linux: StatusNotifierItem icon and notifications over
@@ -161,6 +168,7 @@ nix = { version = "0.30", optional = true, default-features = false, features = 
 zbus-secret-service-keyring-store = { version = "1", features = ["rt-tokio-crypto-rust"] }
 
 [target.'cfg(windows)'.dependencies]
+uds_windows = "1" # AF_UNIX ports of the emulator (tokio has none on Windows)
 # Direct3D 12 instead of OpenGL (SPEC.md §Vykreslování okna). `wgpu` must be
 # the same version eframe uses.
 eframe = { version = "0.32", default-features = false, features = ["accesskit", "default_fonts", "wgpu"] }
@@ -181,6 +189,7 @@ windows = { version = "0.62", optional = true, features = [
     "Win32_Security_Authorization",
     "Win32_System_Console",
     "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
 ] }
@@ -273,8 +282,14 @@ dispatch2 = { version = "0.3", optional = true }
 # An app turns capabilities on here, e.g. default = ["auto-update", "tray"].
 default = ["mcp", "auto-update"]
 # Linux in the virtual machine (spec features/sandbox/linux.md).
-vm = ["dep:jiff", "dep:landlock", "dep:nix", "dep:notify", "dep:rand", "dep:rappct", "dep:russh", "dep:russh-sftp", "dep:seccompiler", "dep:tokio", "dep:windows", "dep:objc2", "dep:block2", "dep:objc2-virtualization", "dep:dispatch2", "dep:objc2-foundation"]
-mcp = ["tray", "vm", "auto-update", "dep:base64", "dep:age", "dep:scrypt", "dep:bech32", "dep:qrcode", "dep:rqrr", "dep:image", "dep:flate2", "dep:rmcp", "dep:tokio", "dep:suppaftp", "dep:rustls", "dep:rustls-platform-verifier", "dep:zip", "dep:toml_edit", "dep:trash"]
+vm = ["dep:jiff", "dep:serde_json", "dep:landlock", "dep:nix", "dep:notify", "dep:rand", "dep:rappct", "dep:russh", "dep:russh-sftp", "dep:seccompiler", "dep:tokio", "dep:windows", "dep:objc2", "dep:block2", "dep:objc2-virtualization", "dep:dispatch2", "dep:objc2-foundation"]
+mcp = ["tray", "vm", "auto-update", "dep:base64", "dep:age", "dep:ruzstd", "dep:scrypt", "dep:bech32", "dep:qrcode", "dep:rqrr", "dep:image", "dep:flate2", "dep:rmcp", "dep:tokio", "dep:suppaftp", "dep:rustls", "dep:rustls-platform-verifier", "dep:zip", "dep:ssh-key", "dep:toml_edit", "dep:trash"]
+# BOXMYBOT_DEV_START_DELAY_MS slows the start for the check of ui/R17 (make dev and
+# make windows-dev only, never in a release).
+dev-start-delay = []
+# Lets integration tests run a command as root in Linux (tests/repair.rs damages
+# the package database); only `cargo test --all-features`, never in a build.
+test-hooks = []
 auto-update = ["dep:ureq", "dep:serde_json", "dep:ring"]
 tray = [
     "dep:block2",
@@ -305,3 +320,12 @@ undocumented_unsafe_blocks = "deny"
 # §Velikost balíčků).
 strip = true
 lto = "thin"
+
+# Fast local build for `make dev` and `make windows-dev` (SPEC.md §Build a
+# výstupy): release optimisation without LTO, built incrementally in many
+# units. Packages for users are built only with `release` on GitHub.
+[profile.fast]
+inherits = "release"
+lto = false
+incremental = true
+codegen-units = 256

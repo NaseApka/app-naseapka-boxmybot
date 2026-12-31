@@ -1,6 +1,6 @@
 # BoxMyBot
 
-Verze appky: 0.1.1
+Verze appky: 0.3.0
 
 BoxMyBot pustí agenta s umělou inteligencí, například Claude nebo ChatGPT/Codex,
 jen k jedné složce ve vašem počítači. Příkazy agenta běží odděleně v malém Linuxu.
@@ -18,7 +18,6 @@ ještě nejde použít, je označené **Zatím nefunguje**.
 - [Přehled funkcí](features.md)
 - [Co appka umí a co ne](capabilities.md)
 - [Instalace a odinstalace](installation.md)
-- [Samostatný účet počítače](separate-account.md)
 - [Propojení s Claude a Codexem](connecting-agents.md)
 - [Šablony projektů](project-templates.md)
 - [Záloha nastavení a hesel](settings-backup.md)

@@ -21,6 +21,15 @@ pub fn danger(theme: egui::Theme) -> egui::Color32 {
 
 /// Button of an irreversible action: red text and frame on the usual fill.
 /// Never the default for Enter.
+/// Green of a state that is fine, readable in both themes.
+pub fn ok_color(ui: &egui::Ui) -> egui::Color32 {
+    if ui.visuals().dark_mode {
+        egui::Color32::from_rgb(0x7f, 0xd9, 0x9a)
+    } else {
+        egui::Color32::from_rgb(0x1b, 0x7e, 0x3c)
+    }
+}
+
 pub fn danger_button<'a>(ui: &egui::Ui, text: &str) -> egui::Button<'a> {
     let color = ui.visuals().error_fg_color;
     egui::Button::new(egui::RichText::new(text).color(color))
@@ -41,6 +50,45 @@ pub fn stop_fill(visuals: &egui::Visuals) -> egui::Color32 {
 pub fn apply(ctx: &egui::Context) {
     for theme in [egui::Theme::Light, egui::Theme::Dark] {
         ctx.style_mut_of(theme, |style| adjust(style, theme));
+    }
+}
+
+/// A small window outside the app (Začít znovu, the report after an
+/// uninstall, U-99): the same look as the app, light when the system does
+/// not say.
+pub fn small_window(ctx: &egui::Context) {
+    ctx.options_mut(|options| options.fallback_theme = egui::Theme::Light);
+    apply(ctx);
+}
+
+/// Width of a small window; its height follows the content (U-99).
+pub const SMALL_WINDOW_WIDTH: f32 = 480.0;
+
+/// Asks for the height of the content of `ui` (inside a central panel), so
+/// the window has no empty area below it. Measured from the cursor, not from
+/// `min_rect`: a panel fills the whole window, so its rect would ask for a
+/// taller window every frame, until it covered the screen and, on Windows,
+/// the graphics surface exceeded its limit (U-118).
+pub fn fit_height(ui: &egui::Ui) {
+    let ctx = ui.ctx();
+    let screen = ctx.screen_rect();
+    let mut wanted = (ui.cursor().min.y - screen.min.y + ui.spacing().item_spacing.y + 12.0).ceil();
+    if let Some(monitor) = ctx.input(|i| i.viewport().monitor_size) {
+        wanted = wanted.min(monitor.y);
+    }
+    // Asked once per height: a window manager that reports another height
+    // than the one asked must not make the window grow (U-99).
+    let asked = egui::Id::new("fit_height_asked");
+    let last: Option<f32> = ctx.data(|d| d.get_temp(asked));
+    if wanted > 40.0
+        && (wanted - screen.height()).abs() > 1.0
+        && last.is_none_or(|l| (l - wanted).abs() > 1.0)
+    {
+        ctx.data_mut(|d| d.insert_temp(asked, wanted));
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+            screen.width(),
+            wanted,
+        )));
     }
 }
 
@@ -149,5 +197,80 @@ mod tests {
                 stop_fill(&style.visuals)
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod fit_height_tests {
+    use super::*;
+
+    fn asked(height: f32, lines: usize) -> Option<egui::Vec2> {
+        let ctx = egui::Context::default();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(480.0, height),
+            )),
+            ..Default::default()
+        };
+        let out = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                for _ in 0..lines {
+                    ui.label("line");
+                }
+                fit_height(ui);
+            });
+        });
+        out.viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .into_iter()
+            .flat_map(|v| v.commands.iter())
+            .find_map(|c| match c {
+                egui::ViewportCommand::InnerSize(size) => Some(*size),
+                _ => None,
+            })
+    }
+
+    /// A window manager that keeps another height than asked does not get
+    /// the same request every frame, so the window cannot grow (U-99).
+    #[test]
+    fn the_same_height_is_asked_once() {
+        let ctx = egui::Context::default();
+        let run = |ctx: &egui::Context| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(480.0, 600.0),
+                )),
+                ..Default::default()
+            };
+            ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    for _ in 0..3 {
+                        ui.label("line");
+                    }
+                    fit_height(ui);
+                });
+            })
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .map_or(0, |v| {
+                v.commands
+                    .iter()
+                    .filter(|c| matches!(c, egui::ViewportCommand::InnerSize(_)))
+                    .count()
+            })
+        };
+        let counts = [run(&ctx), run(&ctx), run(&ctx)];
+        assert_eq!(counts, [1, 0, 0]);
+    }
+
+    #[test]
+    fn a_window_fitted_to_its_content_stops_growing() {
+        let first = asked(200.0, 3).expect("a short content shrinks the window");
+        assert!(first.y < 200.0, "{first:?}");
+        assert_eq!(asked(first.y, 3), None, "the fitted height is stable");
+        let tall = asked(200.0, 30).expect("a long content grows the window");
+        assert_eq!(asked(tall.y, 30), None, "it does not grow every frame");
     }
 }

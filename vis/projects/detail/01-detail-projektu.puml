@@ -1,17 +1,34 @@
 ' title: Detail projektu – síť a přístup
 ' type: wireframe
-' req: ui/R3, ui/R12, network/R1, network/R5, network/R10, network/R18, templates/R1, ui/R13, mcp/R22, mcp/R23
+' req: ui/R3, ui/R12, network/R1, remote/R2, network/R5, network/R10, network/R18, templates/R1, ui/R13, mcp/R22, mcp/R23
 @startsalt
 {
 {^"<b>1 · Běžný stav</b>"
   Agent: <color:#27AE60>Claude, připojen od 9:12, povoleno do 7 dní bez práce</color> | [ Odebrat povolení ]
   Poslední požadavek agenta: <color:#27AE60>před 5 s</color>
-  Linux: <color:#27AE60>běží, uživatel projektu přihlášen, 1 příkaz na pozadí</color>
+  Prostředí v Linuxu: <color:#27AE60>běží</color>
+  <color:#1F5FA8><u>Otevřít stránku: localhost:6020</u></color>
+  <color:#1F5FA8><u>Vzdálené servery (2) ▸</u></color>
   Vzniklo ze šablony: Webová aplikace
   {^"Text do pokynů projektu v Claude nebo ChatGPT (nepovinné)"
     "V tomto projektu pracuj přes BoxMyBot, projekt muj-web." | [ Zkopírovat ]
   }
-  {^"Povolené výjimky nad výchozí seznam"
+  {^"Povolené adresy nad výchozí seznam"
+    <b>Doména</b> | .
+    api.example.com | [ Odebrat ]
+    cdn.example.org | [ Odebrat ]
+    "nazev-domeny.example" | [ Přidat ]
+  }
+  {^"Povolené sady adres"
+    Služba pro kód (4 adresy) | [ Odebrat ]
+    Správce balíčků (2 adresy) | [ Odebrat ]
+    [ Přidat sadu adres ]
+  }
+  ▸ Podrobnosti: protokoly, porty, zablokovaná spojení | [ ⋯ ]
+}
+{^"<b>2 · Rozbalené podrobnosti</b>"
+  Rozbaleno z řádku „▸ Podrobnosti“ nebo z nabídky „⋯“.
+  {^"Povolené adresy nad výchozí seznam"
     <b>Doména</b> | <b>Protokol</b> | <b>Port</b> | .
     api.example.com | HTTPS | 443 | [ Odebrat ]
     cdn.example.org | HTTPS | 443 | [ Odebrat ]
@@ -20,7 +37,6 @@
   {^"Povolené sady adres"
     Služba pro kód (HTTPS, 4 adresy) | [ Odebrat ]
     Správce balíčků (HTTPS, 2 adresy) | [ Odebrat ]
-    [ Přidat sadu adres ]
   }
   {^"Zablokovaná spojení (zaškrtnutím povolit)"
     <b>Povolit</b> | <b>Doména</b> | <b>Protokol</b> | <b>Port</b>
@@ -30,22 +46,19 @@
   {^"Zpřístupněné adresy"
     localhost:6020 | HTTP | { [ Otevřít ] | [ Vypnout ] }
   }
+  Linux: uživatel projektu přihlášen, 1 příkaz na pozadí
+  [ Podrobná diagnostika ]
 }
-{^"<b>2 · Nový projekt bez výjimek</b>"
-  {^"Povolené výjimky nad výchozí seznam"
+{^"<b>3 · Nový projekt bez výjimek</b>"
+  {^"Povolené adresy nad výchozí seznam"
     Zatím žádné výjimky
     [ Přidat výjimku ]
   }
-  {^"Zablokovaná spojení"
-    Zatím žádná zablokovaná spojení
-  }
 }
-{^"<b>3 · Stálý port je obsazený</b>"
-  {^"Zpřístupněné adresy"
-    localhost:6021 | HTTP | { [ Otevřít ] | [ Vypnout ] }
-  }
-  <color:#B35C00>Stálý port 6020 je obsazený programem priklad.exe.</color>
+{^"<b>4 · Stálý port je obsazený</b>"
+  <color:#B35C00>Stálý port 6020 je obsazený jiným programem.</color>
   Web je dočasně na jiné adrese.
+  ▸ Podrobnosti o zpřístupněné adrese | [ ⋯ ]
 }
 }
 @endsalt

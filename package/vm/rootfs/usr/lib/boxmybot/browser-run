@@ -1,0 +1,183 @@
+#!/bin/sh
+# browser-run <project user> <profile user|-> <profile id|-> <pipe|window> <switch>...:
+# Chromium of the add-on `browser` (spec features/browser/page.md
+# §Spuštění a izolace, control.md). Runs it in the network namespace of the
+# project with the full sandbox of Chromium:
+# - without a profile as bmb-browser with a new profile on tmpfs, deleted
+#   at the end;
+# - with a profile as its own user bmbp-<n> on /home/.bmb-profiles/<id>.
+# `pipe`: DevTools on fd 3 and 4 joined to stdin and stdout of this script.
+# `window`: the window of the user: Xvfb 1280x800, Chromium with its window,
+# x11vnc on the loopback of the project with the password read as the first
+# line of stdin, and websockify with noVNC on the port of the second line.
+# Downloads go to /run/browser/downloads-<run user>. At the end, also when
+# the core goes away, ends the whole group and leaves no process of the user.
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+user=$1 as=$2 profile_id=$3 mode=$4; shift 4
+control=
+chromium=/usr/lib/chromium/chromium
+[ -x "$chromium" ] || { echo "the browser add-on is not installed" >&2; exit 3; }
+[ -e "/run/netns/$user" ] || { echo "the network of the project does not run" >&2; exit 3; }
+mkdir -p /run/browser
+chmod 711 /run/browser
+# The last run of this user ends first, its clean-up included (U-107):
+# it holds the lock until its end; 20 s at most.
+lock=/run/browser/lock-$as
+[ "$as" = - ] && lock=/run/browser/lock-bmb-browser
+exec 9>"$lock"
+flock -w 20 9 || true
+if [ "$as" = - ]; then
+    as=bmb-browser
+    id bmb-browser >/dev/null 2>&1 ||
+        useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin bmb-browser
+    profile=$(mktemp -d /run/browser/profile.XXXXXX)
+    temporary=1
+else
+    id "$as" >/dev/null 2>&1 || { echo "the user of the profile is missing" >&2; exit 3; }
+    profile=/home/.bmb-profiles/$profile_id
+    [ -d "$profile" ] || { echo "the data of the profile are missing" >&2; exit 3; }
+    # One browser at a time (the core): the last one may still be ending and
+    # writing the profile (cookies, U-106, U-107); it gets 15 s, then goes.
+    tries=0
+    while pgrep -u "$as" >/dev/null 2>&1 && [ "$tries" -lt 300 ]; do
+        sleep 0.05; tries=$((tries + 1))
+    done
+    pkill -KILL -u "$as" 2>/dev/null || true
+    while pgrep -u "$as" >/dev/null 2>&1; do sleep 0.05; done
+    rm -f "$profile"/Singleton*
+    temporary=
+fi
+chown "$as:$as" "$profile"
+chmod 700 "$profile"
+downloads=/run/browser/downloads-$as
+rm -rf "$downloads"
+mkdir -m 700 "$downloads"
+chown "$as:$as" "$downloads"
+group=/run/cgroup/browser-$$
+mkdir "$group"
+chromium_pids() {
+    for pid in $(cat "$group/cgroup.procs" 2>/dev/null); do
+        [ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = "$chromium" ] && echo "$pid"
+    done
+    return 0
+}
+end() {
+    # Chromium writes cookies and the rest of the profile only on a clean
+    # exit, so first TERM and up to 10 s for it, then the kill.
+    if [ -f "$group/cgroup.procs" ]; then
+        # Chromium first: without its display (Xvfb of the window) it would
+        # end at once, without writing the profile (U-106).
+        if [ -n "${control:-}" ]; then
+            # The window: closed like the agent's browser (U-106).
+            printf '{"id":1,"method":"Browser.close"}\000' >&7 2>/dev/null || true
+        else
+            for pid in $(chromium_pids); do kill -TERM "$pid" 2>/dev/null || true; done
+        fi
+        tries=0
+        # Only this run's own group: a next browser of the same user may
+        # already be starting and must stay (U-107).
+        while [ -n "$(chromium_pids)" ] && [ "$tries" -lt 200 ]; do
+            sleep 0.05; tries=$((tries + 1))
+        done
+    fi
+    echo 1 > "$group/cgroup.kill" 2>/dev/null || true
+    while grep -q '^populated 1' "$group/cgroup.events" 2>/dev/null; do sleep 0.05; done
+    rmdir "$group" 2>/dev/null || find "$group" -depth -type d -exec rmdir {} + 2>/dev/null || true
+    rm -rf "$downloads"
+    [ -z "${control:-}" ] || rm -rf "$control"
+    [ -z "$temporary" ] || rm -rf "$profile"
+    rm -f "$profile"/Singleton* 2>/dev/null || true
+}
+trap end EXIT
+trap 'exit 1' HUP INT TERM
+as_user() {
+    printf 'ip netns exec %s setpriv --reuid=%s --regid=%s --init-groups env -i HOME=%s TMPDIR=%s XDG_CONFIG_HOME=%s XDG_CACHE_HOME=%s XDG_DATA_HOME=%s XDG_RUNTIME_DIR=%s PATH=/usr/bin:/bin LANG=C.UTF-8' \
+        "$user" "$as" "$as" "$profile" "$profile" "$profile" "$profile" "$profile" "$downloads"
+}
+run=$(as_user)
+if [ "$mode" = pipe ]; then
+    # The pipe: Chromium reads fd 3 and writes fd 4. A command in the
+    # background gets /dev/null as its input, so the input of this script
+    # goes through fd 5.
+    exec 5<&0
+    display=-
+    if [ -z "$temporary" ]; then
+        # A profile is shared with the window of the user, which runs with a
+        # display; headless Chromium keeps its cookies apart (they cannot be
+        # read the other way, U-106). So with a profile also the agent's
+        # Chromium has a display, an invisible one.
+        display=:$(($$ % 1000 + 2000))
+        for arg do
+            shift
+            case $arg in --headless*) ;; *) set -- "$@" "$arg" ;; esac
+        done
+    fi
+    sh -c 'echo $$ > "$1/cgroup.procs"; run=$2 profile=$3 chromium=$4 display=$5; shift 5
+    if [ "$display" != - ]; then
+        $run Xvfb "$display" -screen 0 1280x800x24 -nolisten tcp -nolisten unix -listen local >/dev/null 2>&1 &
+        sleep 1
+        run="$run DISPLAY=$display"
+    fi
+    exec $run "$chromium" --user-data-dir="$profile" --password-store=basic --remote-debugging-pipe --disable-dev-shm-usage "$@" \
+        3<&5 4>&1 5<&- 0</dev/null 1>/dev/null' \
+        sh "$group" "$run" "$profile" "$chromium" "$display" "$@" <&5 &
+    wait $! || exit $?
+    exit 0
+fi
+# The window of the user.
+IFS= read -r password
+IFS= read -r web_port
+vnc_port=$((web_port + 1))
+case $web_port in *[!0-9]*|'') echo "no port" >&2; exit 3 ;; esac
+printf '%s\n' "$password" > "$downloads/.vnc"
+chown "$as:$as" "$downloads/.vnc"
+chmod 600 "$downloads/.vnc"
+display=:$((web_port % 1000 + 100))
+# A pipe of DevTools held only by this script (root): at the end Chromium is
+# asked to close and writes the profile (U-106); the agent cannot reach it.
+control=$(mktemp -d /run/browser/control.XXXXXX)
+mkfifo "$control/in" "$control/out"
+sh -c 'echo $$ > "$1/cgroup.procs"; run=$2 profile=$3 chromium=$4 display=$5 vnc=$6 web=$7 pw=$8 control=$9; shift 9
+$run Xvfb "$display" -screen 0 1280x800x24 -nolisten tcp -nolisten unix -listen local >/dev/null 2>&1 &
+sleep 1
+$run DISPLAY="$display" "$chromium" --user-data-dir="$profile" --password-store=basic --disable-dev-shm-usage \
+    --remote-debugging-pipe --window-position=0,0 --window-size=1280,800 --start-maximized "$@" about:blank \
+    3<"$control/in" 4>"$control/out" >/dev/null 2>&1 &
+$run x11vnc -display "$display" -localhost -rfbport "$vnc" -passwdfile "$pw" -forever -shared -quiet -nopw >/dev/null 2>&1 &
+$run websockify --web /usr/share/novnc "127.0.0.1:$web" "127.0.0.1:$vnc" >/dev/null 2>&1 &
+wait' sh "$group" "$run" "$profile" "$chromium" "$display" "$vnc_port" "$web_port" "$downloads/.vnc" "$control" "$@" &
+exec 7>"$control/in"
+cat "$control/out" >/dev/null &
+echo ready
+# The window lives as long as the core keeps this script, and ends with
+# everything when Chromium ends (U-109): 137 when Linux ended it for lack of
+# memory (spec control.md §Paměť).
+oom_kills() {
+    for events in "$group/memory.events" /sys/fs/cgroup/memory.events; do
+        [ -r "$events" ] && sed -n 's/^oom_kill //p' "$events" && return 0
+    done
+    echo 0
+}
+kills_before=$(oom_kills)
+# Through another descriptor: a command in the background gets /dev/null
+# as its stdin.
+exec 6<&0
+cat <&6 >/dev/null &
+exec 6<&-
+reader=$!
+seen= tries=0
+while kill -0 "$reader" 2>/dev/null; do
+    if [ -n "$(chromium_pids)" ]; then
+        seen=1
+    elif [ -n "$seen" ] || [ "$tries" -ge 40 ]; then
+        if [ "$(oom_kills)" != "$kills_before" ] || dmesg 2>/dev/null | tail -n 20 | grep -q 'Out of memory'; then
+            echo "browser/out_of_memory: Linux ended the browser for lack of memory" >&2
+            exit 137
+        fi
+        echo "the browser ended" >&2
+        exit 4
+    fi
+    tries=$((tries + 1))
+    sleep 0.5
+done

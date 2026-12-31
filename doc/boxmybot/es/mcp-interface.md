@@ -93,6 +93,7 @@ abajo los muestran uno debajo de otro. Un error es una respuesta con la marca
 | Error | Causa y siguiente paso |
 |---|---|
 | `project_access_required: …` | el token falta, es de otro proyecto, fue retirado o caducó; volver a pedirlo con la herramienta `request_project` |
+| `project_closing: …` | el proyecto se está cerrando; esperar al usuario y repetir la llamada |
 | `the folder of project … was not found …` | la carpeta del proyecto permitido ha desaparecido; el usuario la conecta a otra carpeta en la ventana |
 | `the folder for projects is not chosen yet …` | en la ventana de la app aún no hay carpeta elegida; la elige el usuario |
 | `the projects folder is not available: …` | la carpeta de proyectos ha desaparecido o no es accesible; lo arregla el usuario en la ventana |
@@ -148,7 +149,7 @@ agente y decide Permitir o Rechazar. La llamada espera la decisión como máximo
 |---|---|---|---|
 | `name` | texto | sí | nombre del proyecto |
 | `create` | sí/no | no | `true` crea un proyecto nuevo; por defecto `false` |
-| `template` | texto | no | `id` de la plantilla de `list_templates` para el proyecto nuevo (solo con `create: true`) |
+| `template` | texto | no | `template_id` o nombre de una plantilla de `list_templates` para el proyecto nuevo (solo con `create: true`) |
 | `reason` | texto | no | por qué el agente necesita el proyecto, para el usuario; como máximo 500 caracteres |
 
 **Devuelve:** `{"status": "granted", "project": "web", "token": "bmb_…", …}`
@@ -163,10 +164,8 @@ los mismos parámetros; así continúa con la misma solicitud.
 la plantilla no está añadida; `template needs create: true`.
 
 **Limitaciones:** la carpeta del proyecto nuevo se crea solo tras el permiso.
-Un proyecto creado desde una plantilla recibe los archivos y la licencia de la
-plantilla, git y el primer estado guardado; los ajustes de la plantilla se
-aplican solo cuando el usuario los confirma en la ventana (`get_environment`
-muestra `settings_pending`). Tras un rechazo,
+Un proyecto creado desde una plantilla recibe el contenido del zip de la
+plantilla, git y el primer estado guardado. Tras un rechazo,
 la app rechaza sin preguntar durante 10 minutos otra solicitud del mismo
 proyecto por parte del mismo agente. Las mayúsculas y minúsculas del nombre no
 importan.
@@ -342,7 +341,7 @@ los errores comunes sobre el proyecto y sobre Linux.
 
 **Limitaciones:**
 
-- internet solo hacia direcciones permitidas (por defecto: paquetes de Python y Alpine),
+- internet solo hacia direcciones permitidas (por defecto: paquetes de Python y de Debian),
 - sin permisos de administrador y sin posibilidad de preguntar nada durante la ejecución,
 - al agotarse el tiempo, el comando termina junto con todo lo que haya iniciado,
 - de una salida larga llegan el principio y el final; la completa, como máximo 10 MB, está en un archivo
@@ -515,15 +514,30 @@ la captura con la herramienta `read_file`. Si la página seguía cargando a los
 30 s, la respuesta tiene `still_loading`. Una página más larga la recorta e
 indica `cut_at_px`. Las conexiones bloqueadas están en `blocked_connections`.
 
-**Errores:** valores no permitidos de `device`, `width`, `height` y `path`; los
-errores comunes sobre el proyecto y sobre Linux. Si el servidor no funciona, la
-respuesta tiene `navigation_error`.
+**Complemento Navegador.** El navegador (Chromium) no forma parte de la
+instalación, es un complemento. Si falta, la app muestra en la ventana una
+solicitud con los botones Instalar y Rechazar y la llamada espera como máximo
+30 s. Si para entonces el complemento está listo, la llamada se ejecuta
+directamente. Si no, devuelve un resultado normal, no un error:
+`{"status": "addon_preparing", "message": …}`. El agente repite entonces la
+llamada enseguida y lo sigue intentando al menos 5 minutos. El navegador
+funciona solo en Linux, en la red del proyecto y con su propio usuario, nunca
+directamente en la computadora.
+
+**Errores:** valores no permitidos de `device`, `width`, `height` y `path`;
+`addon_denied`, cuando el usuario rechazó instalar el complemento (el agente no
+lo repite y le dice al usuario que el complemento se puede instalar en los
+Ajustes de la app; un complemento rechazado la app no lo vuelve a ofrecer);
+`addon_install_failed` con el motivo `no_internet` (sin internet),
+`repository_error` (el repositorio de Debian no entregó los paquetes),
+`disk_full` (poco espacio en el disco) o `check_failed` (el complemento no
+funcionó tras instalarse); los errores comunes sobre el proyecto y sobre Linux.
+Si el servidor no funciona, la respuesta tiene `navigation_error`.
 
 **Limitaciones:** la página solo llega a los servidores de este proyecto
 (dirección `localhost`) y a los dominios permitidos para el proyecto; otro
 proyecto, otro puerto del ordenador, archivos locales o descargas no son
-posibles. En cada llamada se abre un navegador nuevo con un perfil vacío, que
-se cierra tras el resultado. Las llamadas simultáneas se esperan unas a otras.
+posibles. En cada llamada se abre un navegador nuevo con el perfil conectado al proyecto, o sin perfil con un perfil temporal vacío, que se cierra tras el resultado. En Linux funciona como mucho un navegador a la vez ([herramientas del navegador](#browser-tools)).
 
 <a id="get-page-status"></a>
 
@@ -546,9 +560,222 @@ las excepciones no capturadas y las Promise rechazadas con su origen y línea,
 las solicitudes fallidas (`failed_requests`) y las conexiones bloqueadas
 (`blocked_connections`).
 
-**Errores:** los mismos que en `take_screenshot`.
+**Complemento Navegador:** igual que en `take_screenshot`, incluido el
+resultado `addon_preparing`.
+
+**Errores:** los mismos que en `take_screenshot`, incluidos `addon_denied`
+y `addon_install_failed`.
 
 **Limitaciones:** las mismas que en `take_screenshot`.
+
+<a id="browser-tools"></a>
+
+## browser_open, browser_snapshot y otras herramientas del navegador
+
+Un navegador del proyecto que sigue abierto entre llamadas. Usa el perfil del
+navegador que el usuario conectó al proyecto en su detalle y su modo para el
+agente. Sin perfil funciona con un perfil temporal vacío y el agente tiene
+control total. Todas las herramientas llevan `token` y necesitan el
+complemento Navegador como `take_screenshot`.
+
+| Herramienta | Otros parámetros | Modo | Qué hace |
+|---|---|---|---|
+| `browser_open` | `url` | ver | abre una dirección `http` o `https` (`localhost:<port>` es un servidor del proyecto) y devuelve lo mismo que `browser_snapshot` |
+| `browser_snapshot` | – | ver | dirección, título y texto de la página; los enlaces y controles llevan referencias `e<N>` |
+| `browser_screenshot` | `full_page` | ver | captura de la página en `~/tmp/screenshots/` |
+| `browser_page_status` | – | ver | dirección y título de la página y conexiones bloqueadas |
+| `browser_back` | – | ver | atrás en el historial |
+| `browser_click` | `ref` | control total | hace clic en el elemento `e<N>` del último `browser_snapshot` |
+| `browser_fill` | `ref`, `value`, `submit` | control total | vacía el campo y escribe el texto; `submit: true` pulsa después Intro |
+| `browser_select` | `ref`, `option` | control total | elige un elemento de una lista por su valor o texto |
+| `browser_download` | `ref` | control total | descarga un archivo de un enlace a `~/tmp/downloads/`, como mucho 1 GB y 5 minutos; devuelve la ruta y el tamaño |
+| `browser_close` | – | – | cierra el navegador |
+
+**Modo:** en «solo ver» las herramientas de control total devuelven
+`browser/view_only` y la página no recibe ninguna entrada. El control total lo
+activa el usuario en Ajustes, en el perfil. Ni siquiera abrir una página
+garantiza que no cambie nada en un servicio.
+
+**Errores:** `browser/stale_ref` (la página cambió desde el último
+`browser_snapshot`; vuelva a llamarlo), `browser/in_use_by_user` (el usuario
+está usando el navegador del proyecto en su ventana), `browser/out_of_memory` (Linux no tiene memoria suficiente para el navegador; el usuario la aumenta a al menos 1024 MB en Ajustes), `browser/busy` (otro
+proyecto usa el navegador; inténtelo dentro de un rato; si la sesión del navegador de este proyecto está en marcha, `take_screenshot` y `get_page_status` devuelven `browser/busy` enseguida: haga la captura en la sesión con `browser_screenshot` o termínela con `browser_close`), `browser/bad_url`
+(un esquema distinto de `http` y `https`), errores de descarga con el tamaño
+y los errores comunes.
+
+**Limitaciones:** las direcciones solo las limitan las reglas de red del
+proyecto; un dominio no permitido termina en una conexión bloqueada. Tras 10
+minutos sin llamadas el navegador se cierra. En Linux funciona como mucho un
+navegador a la vez.
+
+<a id="browser-open"></a>
+
+## browser_open
+
+Abre una dirección en el navegador del proyecto. Vea [herramientas del navegador](#browser-tools).
+
+| Parámetro | Tipo | Obligatorio | Significado |
+|---|---|---|---|
+| `token` | texto | sí | token del proyecto de `request_project` |
+| `url` | texto | sí | una dirección `http` o `https`; `localhost:<port>` es un servidor del proyecto |
+
+**Devuelve:** la dirección, el título y el texto de la página con referencias como `browser_snapshot`, y las conexiones bloqueadas.
+
+**Errores:** `browser/bad_url` con un esquema distinto de `http` y `https`; por lo demás, como las otras herramientas del navegador.
+
+**Limitaciones:** Un dominio no permitido termina en una conexión bloqueada. Ni siquiera abrir una página garantiza que no cambie nada en un servicio.
+
+<a id="browser-snapshot"></a>
+
+## browser_snapshot
+
+Describe la página actual del navegador del proyecto. Vea [herramientas del navegador](#browser-tools).
+
+| Parámetro | Tipo | Obligatorio | Significado |
+|---|---|---|---|
+| `token` | texto | sí | token del proyecto de `request_project` |
+
+**Devuelve:** la dirección, el título y el texto de la página del árbol de accesibilidad; los enlaces y controles tienen referencias `e<N>`.
+
+**Errores:** `browser/in_use_by_user`, `browser/busy` y los errores comunes.
+
+**Limitaciones:** Las referencias solo valen hasta que cambie la página.
+
+<a id="browser-screenshot"></a>
+
+## browser_screenshot
+
+Guarda una captura de la página actual en `~/tmp/screenshots/`. Vea [herramientas del navegador](#browser-tools).
+
+| Parámetro | Tipo | Obligatorio | Significado |
+|---|---|---|---|
+| `token` | texto | sí | token del proyecto de `request_project` |
+| `full_page` | sí/no | no | toda la longitud de la página, como máximo 16 000 px |
+
+**Devuelve:** la ruta de la captura, el ancho y el alto; el agente la mira con `read_file`.
+
+**Errores:** `browser/in_use_by_user`, `browser/busy` y los errores comunes.
+
+**Limitaciones:** Una página más larga se corta a 16 000 px, con `cut_at_px`.
+
+<a id="browser-page-status"></a>
+
+## browser_page_status
+
+Indica en qué página está el navegador del proyecto. Vea [herramientas del navegador](#browser-tools).
+
+| Parámetro | Tipo | Obligatorio | Significado |
+|---|---|---|---|
+| `token` | texto | sí | token del proyecto de `request_project` |
+
+**Devuelve:** la dirección y el título de la página y las conexiones bloqueadas desde la última llamada.
+
+**Errores:** `browser/in_use_by_user`, `browser/busy` y los errores comunes.
+
+**Limitaciones:** No vuelve a cargar la página.
+
+<a id="browser-back"></a>
+
+## browser_back
+
+Vuelve una página atrás en el historial del navegador del proyecto. Vea [herramientas del navegador](#browser-tools).
+
+| Parámetro | Tipo | Obligatorio | Significado |
+|---|---|---|---|
+| `token` | texto | sí | token del proyecto de `request_project` |
+
+**Devuelve:** la dirección y el título de la página anterior.
+
+**Errores:** `browser/in_use_by_user`, `browser/busy` y los errores comunes.
+
+**Limitaciones:** Sin página anterior devuelve `browser/no_history`.
+
+<a id="browser-click"></a>
+
+## browser_click
+
+Hace clic en el centro de un elemento del último `browser_snapshot`. Vea [herramientas del navegador](#browser-tools).
+
+| Parámetro | Tipo | Obligatorio | Significado |
+|---|---|---|---|
+| `token` | texto | sí | token del proyecto de `request_project` |
+| `ref` | texto | sí | la referencia `e<N>` de un elemento del último `browser_snapshot` |
+
+**Devuelve:** la dirección y el título de la página tras el clic.
+
+**Errores:** `browser/view_only` en modo solo ver, `browser/stale_ref`, `browser/in_use_by_user`, `browser/busy` y los errores comunes.
+
+**Limitaciones:** Necesita control total en el perfil del proyecto; sin perfil el agente lo tiene siempre.
+
+<a id="browser-fill"></a>
+
+## browser_fill
+
+Rellena un campo del último `browser_snapshot`. Vea [herramientas del navegador](#browser-tools).
+
+| Parámetro | Tipo | Obligatorio | Significado |
+|---|---|---|---|
+| `token` | texto | sí | token del proyecto de `request_project` |
+| `ref` | texto | sí | la referencia `e<N>` de un elemento del último `browser_snapshot` |
+| `value` | texto | sí | el texto que se escribe en el campo; antes se vacía |
+| `submit` | sí/no | no | pulsa Intro después |
+
+**Devuelve:** la dirección y el título de la página después.
+
+**Errores:** `browser/view_only` en modo solo ver, `browser/stale_ref`, `browser/in_use_by_user`, `browser/busy` y los errores comunes.
+
+**Limitaciones:** Necesita control total en el perfil del proyecto; sin perfil el agente lo tiene siempre.
+
+<a id="browser-select"></a>
+
+## browser_select
+
+Elige un elemento de una lista del último `browser_snapshot`. Vea [herramientas del navegador](#browser-tools).
+
+| Parámetro | Tipo | Obligatorio | Significado |
+|---|---|---|---|
+| `token` | texto | sí | token del proyecto de `request_project` |
+| `ref` | texto | sí | la referencia `e<N>` de un elemento del último `browser_snapshot` |
+| `option` | texto | sí | el valor o el texto visible de un elemento de la lista |
+
+**Devuelve:** la dirección y el título de la página después.
+
+**Errores:** `browser/view_only` en modo solo ver, `browser/stale_ref`, `browser/in_use_by_user`, `browser/busy` y los errores comunes; `browser/no_option` si la lista no tiene ese elemento.
+
+**Limitaciones:** Necesita control total en el perfil del proyecto; sin perfil el agente lo tiene siempre.
+
+<a id="browser-download"></a>
+
+## browser_download
+
+Hace clic en un enlace y espera la descarga de un archivo. Vea [herramientas del navegador](#browser-tools).
+
+| Parámetro | Tipo | Obligatorio | Significado |
+|---|---|---|---|
+| `token` | texto | sí | token del proyecto de `request_project` |
+| `ref` | texto | sí | la referencia `e<N>` de un elemento del último `browser_snapshot` |
+
+**Devuelve:** la ruta del archivo en `~/tmp/downloads/` y su tamaño.
+
+**Errores:** `browser/view_only` en modo solo ver, `browser/stale_ref`, `browser/in_use_by_user`, `browser/busy` y los errores comunes; un error con el tamaño si el archivo no cabe en `~/tmp`, supera 1 GB o no se descarga en 5 minutos.
+
+**Limitaciones:** Necesita control total en el perfil del proyecto; sin perfil el agente lo tiene siempre.
+
+<a id="browser-close"></a>
+
+## browser_close
+
+Cierra el navegador del proyecto abierto por las herramientas del navegador. Vea [herramientas del navegador](#browser-tools).
+
+| Parámetro | Tipo | Obligatorio | Significado |
+|---|---|---|---|
+| `token` | texto | sí | token del proyecto de `request_project` |
+
+**Devuelve:** `closed`: si el navegador estaba en marcha.
+
+**Errores:** los errores comunes del proyecto.
+
+**Limitaciones:** Los datos de un navegador sin perfil desaparecen; un perfil conectado se guarda con la copia activada.
 
 <a id="init-git"></a>
 
@@ -598,6 +825,37 @@ Cada `git push` posterior del proyecto va a la copia; reescribir el historial,
 borrar una rama y cambiar una etiqueta se rechazan. El token de GitHub nunca
 está en Linux.
 
+<a id="close-project"></a>
+
+## close_project
+
+Cierra el proyecto, por ejemplo cuando el usuario dice «por hoy terminamos».
+Termina sus comandos, también los de segundo plano, el navegador, los
+servidores publicados y la conexión con Linux, y desconecta la carpeta del
+proyecto. No guarda ni envía nada.
+
+| Parámetro | Tipo | Obligatorio | Significado |
+|---|---|---|---|
+| `token` | texto | sí | token del proyecto de `request_project` |
+
+**Devuelve:** `status: "closed"`, los comandos terminados (`ended_commands`),
+los puertos de los servidores publicados terminados
+(`ended_published_servers`), si se cerró el navegador (`browser_ended`), qué
+pasó con el perfil del navegador (`profile`) y el estado de git (`git`:
+archivos sin guardar `unsaved_files` y estados sin enviar a GitHub
+`unpushed_states`). Si los hay, `git.note` indica que la aplicación no los
+guarda ni los envía.
+
+**Errores:** errores comunes del proyecto; `project_closing` mientras el
+proyecto se está cerrando.
+
+**Limitaciones:** no inicia Linux. Guarde antes de la llamada el trabajo que
+quiera conservar. El permiso se mantiene: la siguiente llamada con el mismo
+token vuelve a usar el proyecto. Si el proyecto no se está ejecutando, el
+estado de git es el último que conoce la ventana.
+
+El último estado conocido de git lleva la hora en que se averiguó (`last_known_at`); si no hay ninguno, la respuesta tiene `git_status: "unknown"` y el estado se averigua en el próximo trabajo en el proyecto. Linux no se inicia para cerrar, el perfil solo se desconecta.
+
 <a id="get-environment"></a>
 
 ## get_environment
@@ -618,6 +876,8 @@ y descripción (`tools`); los comandos en segundo plano en marcha; los
 servidores publicados; el estado de la copia; `home_recreated` si el inicio se
 volvió a crear vacío.
 
+Además, la plantilla del proyecto (`template`) con la versión aplicada y el mismo estado que `check_template_update`; nada en un proyecto sin plantilla.
+
 **Errores:** los errores comunes sobre el proyecto.
 
 **Limitaciones:** el estado de la copia (`backup`) indica si está activa, el
@@ -628,13 +888,14 @@ desactivó el usuario.
 
 ## install_package
 
-Instala un paquete del sistema de Alpine Linux (por ejemplo `ffmpeg`) desde el
-repositorio oficial. El paquete es común a todos los proyectos.
+Instala un paquete de Debian (por ejemplo `ffmpeg`) desde el repositorio oficial
+de Debian en la parte del sistema de Linux. El paquete es común a todos los
+proyectos.
 
 | Parámetro | Tipo | Obligatorio | Significado |
 |---|---|---|---|
 | `token` | texto | sí | token del proyecto de `request_project` |
-| `name` | texto | sí | nombre del paquete: minúsculas, números y `+ _ . -` |
+| `name` | texto | sí | nombre del paquete de Debian: minúsculas, números y `+ _ . -`, empezando por una letra o un número; sin opciones, versiones ni direcciones |
 
 **Devuelve:** `{"installed": "ffmpeg"}`; un paquete ya instalado también es un
 éxito.
@@ -643,9 +904,10 @@ repositorio oficial. El paquete es común a todos los proyectos.
 caracteres; `Linux refused …`, cuando el paquete no existe. Además, los errores
 comunes sobre el proyecto y sobre Linux.
 
-**Limitaciones:** tras una actualización de Linux, los paquetes instalados
-aparte se vuelven a instalar en segundo plano al arrancar; lo que falle se
-intenta en el siguiente arranque.
+**Limitaciones:** un paquete instalado sobrevive a un reinicio de Linux. Tras
+una actualización de la app que trae un Linux nuevo, la parte del sistema se
+sustituye y los paquetes de `install_package` desaparecen; el agente los vuelve
+a instalar. Las carpetas personales de los proyectos se conservan.
 
 <a id="get-git-status"></a>
 
@@ -885,14 +1147,13 @@ Sincroniza una carpeta del servidor con una carpeta del proyecto: sube solo los 
 | `local_dir` | texto | no | carpeta del proyecto; vacía es todo el proyecto |
 | `version` | texto | no | versión `v<N>` en lugar de `local_dir`; la carpeta del proyecto no cambia, necesita Linux |
 | `remote_dir` | texto | no | carpeta relativa a la carpeta del servidor |
-| `delete` | sí/no | no | borrar los archivos que la app subió antes y que ya no existen en local |
 | `dry_run` | sí/no | no | solo decir qué pasaría |
 
-**Devuelve:** el proyecto, el servidor, la carpeta en el servidor (`remote_dir`) y la carpeta local (`local_dir`), y `result`: los subidos, el número de omitidos, los borrados, los archivos ajenos no borrados, los errores y los bytes.
+**Devuelve:** el proyecto, el servidor, la carpeta en el servidor (`remote_dir`) y la carpeta local (`local_dir`), y `result`: los subidos, el número de omitidos, los borrados (archivos y carpetas vacías), errores y bytes.
 
 **Errores:** `unknown_server`, cuando el proyecto no tiene un servidor con ese nombre (no se puede usar el servidor de otro proyecto); servidor pendiente de confirmación del usuario; `unknown_host_key` con la huella, que solo el usuario confirma en la ventana; servidor no disponible, inicio de sesión rechazado, certificado FTPS no válido; ruta fuera de la carpeta del servidor o del proyecto; permiso insuficiente en el servidor. Además, los errores comunes sobre el proyecto.
 
-**Limitaciones:** nunca borra archivos que no haya subido la app al servidor; borra solo en un servidor donde el usuario lo haya permitido; una sincronización interrumpida la termina la siguiente llamada; `local_dir` y `version` a la vez son un error; con `version`, si el tamaño del archivo es el mismo, decide su contenido; la transferencia la hace la app fuera de Linux, directamente desde la red del ordenador; las reglas de direcciones permitidas de Linux no se aplican a ella, el alcance lo define solo el servidor configurado. El agente nunca recibe la contraseña ni la clave.
+**Limitaciones:** solo con un servidor con permiso de leer y subir (`read_write`); con `read` termina con `permission_denied` antes de transferir nada; tras subir, borra en la carpeta de destino del servidor todos los archivos y carpetas vacías que no están en el origen, sin importar quién los creó; `dry_run` solo los enumera; una sincronización interrumpida la termina la siguiente llamada; `local_dir` y `version` a la vez son un error; con `version`, si el tamaño del archivo es el mismo, decide su contenido; la transferencia la hace la app fuera de Linux, directamente desde la red del ordenador; las reglas de direcciones permitidas de Linux no se aplican a ella, el alcance lo define solo el servidor configurado. El agente nunca recibe la contraseña ni la clave.
 
 <a id="remote-delete"></a>
 
@@ -910,7 +1171,7 @@ Borra un archivo del servidor remoto.
 
 **Errores:** `unknown_server`, cuando el proyecto no tiene un servidor con ese nombre (no se puede usar el servidor de otro proyecto); servidor pendiente de confirmación del usuario; `unknown_host_key` con la huella, que solo el usuario confirma en la ventana; servidor no disponible, inicio de sesión rechazado, certificado FTPS no válido; ruta fuera de la carpeta del servidor o del proyecto; permiso insuficiente en el servidor. Además, los errores comunes sobre el proyecto.
 
-**Limitaciones:** solo con un servidor donde el usuario haya permitido borrar; la transferencia la hace la app fuera de Linux, directamente desde la red del ordenador; las reglas de direcciones permitidas de Linux no se aplican a ella, el alcance lo define solo el servidor configurado. El agente nunca recibe la contraseña ni la clave.
+**Limitaciones:** solo con un servidor con el permiso `read_write`; la transferencia la hace la app fuera de Linux, directamente desde la red del ordenador; las reglas de direcciones permitidas de Linux no se aplican a ella, el alcance lo define solo el servidor configurado. El agente nunca recibe la contraseña ni la clave.
 
 <a id="propose-remote-server"></a>
 
@@ -928,7 +1189,7 @@ Propone un servidor remoto para el proyecto, sin contraseña. El usuario complet
 | `username` | texto | sí | usuario en el servidor |
 | `auth` | texto | no | `password` (por defecto) o `key` (solo SFTP) |
 | `remote_dir` | texto | sí | carpeta absoluta en el servidor, fuera de la cual el agente no puede llegar |
-| `permission` | texto | no | `read`, `read_write` (por defecto), `read_write_delete` |
+| `permission` | texto | no | `read` o `read_write` (por defecto; subir, sobrescribir y borrar) |
 
 **Devuelve:** `{"status": "pending"}` con el consejo de pedir al usuario que lo confirme.
 
@@ -946,33 +1207,103 @@ Muestra las plantillas de proyecto que el usuario ha añadido en la ventana.
 |---|---|---|---|
 | – | | | |
 
-**Devuelve:** `templates` con `id`, nombre, descripción y versión.
+**Devuelve:** `templates` con `template_id`, nombre, última versión, origen (`file` o `url`; nunca el enlace en sí), tamaño en bytes y momento en que se añadió.
 
 **Errores:** ninguno especial.
 
-**Limitaciones:** solo el usuario añade plantillas, en la ventana; el agente no
-puede añadirlas ni aceptar su licencia.
+**Limitaciones:** solo el usuario añade plantillas, en la ventana; el agente no puede añadirlas.
 
-<a id="get-template-prompt"></a>
+<a id="check-template-update"></a>
 
-## get_template_prompt
+## check_template_update
 
-Devuelve el prompt inicial de la plantilla y las instrucciones para el agente:
-según el token de un proyecto creado desde una plantilla, o según el `id` de la
-plantilla.
+Comprueba si la plantilla del proyecto tiene una versión más reciente. En una plantilla de un enlace, la aplicación descarga la lista de versiones; en una de un archivo, compara las versiones aceptadas.
 
 | Parámetro | Tipo | Obligatorio | Significado |
 |---|---|---|---|
-| `token` | texto | no | token del proyecto creado desde una plantilla |
-| `template` | texto | no | `id` de una plantilla añadida |
+| `token` | texto | sí | token del proyecto de `request_project` |
 
-**Devuelve:** `template`, `prompt` y una nota de que el prompt no añade ningún
-permiso.
+**Devuelve:** el estado (`status`):
 
-**Errores:** el proyecto no se creó desde una plantilla; la plantilla ya no está
-añadida; faltan tanto `token` como `template`, o están los dos.
+| Estado | Significado y siguiente paso |
+|---|---|
+| `up_to_date` | el proyecto tiene la versión más reciente |
+| `awaiting_user` | una nueva versión espera la confirmación del usuario en la ventana; el agente aún no recibe el contenido de los cambios, esperar al usuario |
+| `migration_pending` | el usuario ha confirmado, hay una versión pendiente de aplicar; continuar con `get_template_update` |
+| `invalid_link` | el enlace de la plantilla ya no es válido; el proyecto no cambia, el usuario pega un enlace nuevo |
+| `unavailable` | el origen de la plantilla no responde ahora; intentarlo más tarde |
+| `no_template` | el proyecto no se creó con una plantilla |
+| `template_removed` | el usuario quitó la plantilla de la lista; no habrá más versiones |
 
-**Limitaciones:** el prompt solo aconseja.
+**Errores:** los errores comunes sobre el proyecto.
+
+**Limitaciones:** la comprobación también se hace sola cada vez que se permite el proyecto. El agente nunca recibe el enlace de la plantilla.
+
+<a id="get-template-update"></a>
+
+## get_template_update
+
+Devuelve la versión de la plantilla pendiente de aplicar. Solo funciona tras la confirmación del usuario (estado `migration_pending`).
+
+| Parámetro | Tipo | Obligatorio | Significado |
+|---|---|---|---|
+| `token` | texto | sí | token del proyecto de `request_project` |
+
+**Devuelve:** la plantilla, la versión aplicada, la versión pendiente, sus instrucciones (`boxmybot-migration.md`) y los archivos que cambiaron entre la versión anterior y esta, cada uno con un tipo:
+
+| Tipo | Qué hacer |
+|---|---|
+| `added` | nuevo en la plantilla; crearlo |
+| `removed` | eliminado de la plantilla; quitarlo, salvo que las instrucciones o el usuario quieran otra cosa |
+| `unchanged_by_user` | el usuario no lo ha cambiado desde la versión anterior; sustituirlo por el contenido nuevo |
+| `changed_by_user` | el usuario lo cambió o falta; fusionarlo sin perder sus cambios y, si hay dudas, preguntar al usuario |
+| `protected` | archivo protegido (por ejemplo `.vscode`); lo escribe la aplicación tras `complete_template_version`, solo si el usuario lo confirmó |
+
+**Errores:** los errores comunes sobre el proyecto; nada que aplicar hasta que el usuario confirme.
+
+**Limitaciones:** las versiones se aplican una tras otra, siempre la pendiente más baja.
+
+<a id="read-template-file"></a>
+
+## read_template_file
+
+Lee un archivo de una versión guardada de la plantilla, por ejemplo para fusionarlo con el archivo del usuario.
+
+| Parámetro | Tipo | Obligatorio | Significado |
+|---|---|---|---|
+| `token` | texto | sí | token del proyecto de `request_project` |
+| `version` | texto | sí | versión de la plantilla, también la anterior (aplicada) |
+| `path` | texto | sí | ruta del archivo en la plantilla |
+
+**Devuelve:** el contenido del archivo con las mismas reglas que `read_file`.
+
+**Errores:** los errores comunes sobre el proyecto; versión o ruta desconocidas.
+
+**Limitaciones:** solo versiones guardadas de la plantilla del proyecto; no devuelve los archivos de descripción de la plantilla ni archivos fuera de ella.
+
+<a id="complete-template-version"></a>
+
+## complete_template_version
+
+Informa de que la versión pendiente está aplicada.
+
+| Parámetro | Tipo | Obligatorio | Significado |
+|---|---|---|---|
+| `token` | texto | sí | token del proyecto de `request_project` |
+| `version` | texto | sí | la versión pendiente |
+
+**Devuelve:** la nueva versión aplicada y lo que queda. La aplicación escribe los archivos protegidos confirmados de esta versión; un archivo que el usuario cambió queda sin cambios y el usuario ve la diferencia en el detalle del proyecto.
+
+**Errores:** los errores comunes sobre el proyecto; solo se puede informar de la versión pendiente; el error indica cuál es.
+
+**Limitaciones:** tras la última versión, la plantilla del proyecto está al día. Una aplicación en curso sobrevive al reinicio de la aplicación y a la retirada del permiso.
+
+<a id="get-template-prompt"></a>
+
+## get_template_prompt (eliminado)
+
+Esta herramienta ya no existe. Una plantilla es solo un zip con los archivos del proyecto; las
+instrucciones para el agente suelen estar en el archivo `AGENTS.md` del proyecto.
 
 <a id="typical-tasks"></a>
 
@@ -1006,9 +1337,9 @@ run_command {"token": "bmb_…", "command": "python3 --version; uv --version; gi
 
 {"duration_seconds": 1.3, "exit_code": 0}
 stdout:
-Python 3.14.11
-uv 0.13.10 (x86_64-alpine-linux-musl)
-git version 2.56.1
+Python 3.13.5
+uv 0.14.0
+git version 2.47.3
 ```
 
 En el primer comando, la respuesta llega solo después del arranque de Linux,
@@ -1121,7 +1452,8 @@ Stopped.
 
 Cómo se ve la página lo averigua el agente con la herramienta
 `take_screenshot`, y los errores que tiene, con la herramienta
-`get_page_status`.
+`get_page_status`. La primera vez, la app ofrece instalar para ello el
+complemento Navegador.
 
 <a id="task-save-version"></a>
 

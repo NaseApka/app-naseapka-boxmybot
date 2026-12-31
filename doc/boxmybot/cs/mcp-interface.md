@@ -83,6 +83,7 @@ pod sebou. Chyba je odpověď s příznakem `isError` a anglickým vysvětlením
 | Chyba | Příčina a další krok |
 |---|---|
 | `project_access_required: …` | token chybí, je cizí, odebraný nebo prošlý; požádat znovu nástrojem `request_project` |
+| `project_closing: …` | projekt se právě uzavírá; počkat na uživatele a pak volání opakovat |
 | `the folder of project … was not found …` | složka povoleného projektu zmizela; uživatel ji v okně připojí k jiné složce |
 | `the folder for projects is not chosen yet …` | v okně appky ještě není vybraná složka; vybere ji uživatel |
 | `the projects folder is not available: …` | složka pro projekty zmizela nebo není přístupná; opraví to uživatel v okně |
@@ -134,7 +135,7 @@ nebo Zamítnout. Volání čeká na rozhodnutí nejvýš 60 s.
 |---|---|---|---|
 | `name` | text | ano | název projektu |
 | `create` | ano/ne | ne | `true` založí nový projekt; výchozí `false` |
-| `template` | text | ne | `id` šablony z `list_templates` pro nový projekt (jen s `create: true`) |
+| `template` | text | ne | `template_id` nebo název šablony z `list_templates` pro nový projekt (jen s `create: true`) |
 | `reason` | text | ne | proč agent projekt potřebuje, pro uživatele; nejvýš 500 znaků |
 
 **Vrací:** `{"status": "granted", "project": "web", "token": "bmb_…", …}` po
@@ -149,9 +150,7 @@ parametry; naváže tím na tutéž žádost.
 šablona není přidaná; `template needs create: true`.
 
 **Omezení:** složka nového projektu vznikne až po povolení. Projekt ze šablony
-dostane soubory a licenci šablony, git a první uložený stav; nastavení ze
-šablony platí až po potvrzení uživatelem v okně (`get_environment` ukáže
-`settings_pending`). Po zamítnutí
+dostane obsah zipu šablony, git a první uložený stav. Po zamítnutí
 appka další žádost o tentýž projekt od téhož agenta 10 minut odmítá bez
 dotazu. Na velikosti písmen v názvu nezáleží.
 
@@ -319,7 +318,7 @@ a o Linuxu.
 
 **Omezení:**
 
-- internet jen na povolené adresy (výchozí: balíčky pro Python a Alpine),
+- internet jen na povolené adresy (výchozí: balíčky pro Python a Debian),
 - bez práv správce a bez možnosti na něco se během běhu zeptat,
 - po vypršení času skončí příkaz se vším, co spustil,
 - z dlouhého výstupu přijde začátek a konec; celý, nejvýš 10 MB, je v souboru
@@ -486,13 +485,26 @@ nástrojem `read_file`. Načítala-li se stránka i po 30 s, odpověď má
 `still_loading`. Delší stránku ořízne a uvede `cut_at_px`. Zablokovaná spojení
 jsou v `blocked_connections`.
 
-**Chyby:** nepovolené hodnoty `device`, `width`, `height` a `path`; společné
-chyby o projektu a o Linuxu. Neběží-li server, odpověď má `navigation_error`.
+**Doplněk Prohlížeč.** Prohlížeč (Chromium) není součástí instalace, je to
+doplněk. Chybí-li, appka ukáže v okně žádost s tlačítky Nainstalovat
+a Odmítnout a volání počká nejvýš 30 s. Je-li doplněk do té doby připravený,
+volání se rovnou provede. Jinak vrátí běžný výsledek, ne chybu:
+`{"status": "addon_preparing", "message": …}`. Agent pak volání hned
+zopakuje a zkouší to aspoň 5 minut. Prohlížeč běží jen v Linuxu, v síti
+projektu a pod vlastním uživatelem, nikdy přímo v počítači.
+
+**Chyby:** nepovolené hodnoty `device`, `width`, `height` a `path`;
+`addon_denied`, když uživatel instalaci doplňku odmítl (agent to neopakuje
+a řekne uživateli, že doplněk jde nainstalovat v Nastavení appky; odmítnutý
+doplněk appka znovu nenabízí); `addon_install_failed` s důvodem
+`no_internet` (bez internetu), `repository_error` (repozitář Debianu balíčky
+nevydal), `disk_full` (málo místa na disku) nebo `check_failed` (doplněk po
+instalaci nefungoval); společné chyby o projektu a o Linuxu. Neběží-li
+server, odpověď má `navigation_error`.
 
 **Omezení:** stránka dosáhne jen na servery tohoto projektu (adresa
 `localhost`) a na domény povolené projektu; jiný projekt, jiný port počítače,
-místní soubory ani stahování nejdou. Pro každé volání se spustí nový prohlížeč
-s prázdným profilem a po výsledku skončí. Současná volání čekají na sebe.
+místní soubory ani stahování nejdou. Pro každé volání se spustí nový prohlížeč s profilem připojeným k projektu, nebo bez profilu s prázdným dočasným profilem, a po výsledku skončí. V Linuxu běží nejvýš jeden prohlížeč najednou ([nástroje prohlížeče](#browser-tools)).
 
 <a id="get-page-status"></a>
 
@@ -514,9 +526,220 @@ stalo. Snímek nepořizuje.
 a odmítnuté Promise se zdrojem a řádkem, neúspěšné požadavky
 (`failed_requests`) a zablokovaná spojení (`blocked_connections`).
 
-**Chyby:** stejné jako u `take_screenshot`.
+**Doplněk Prohlížeč:** stejně jako u `take_screenshot`, včetně výsledku
+`addon_preparing`.
+
+**Chyby:** stejné jako u `take_screenshot`, včetně `addon_denied`
+a `addon_install_failed`.
 
 **Omezení:** stejná jako u `take_screenshot`.
+
+<a id="browser-tools"></a>
+
+## browser_open, browser_snapshot a další nástroje prohlížeče
+
+Prohlížeč projektu, který zůstane otevřený mezi voláními. Používá profil
+prohlížeče, který uživatel k projektu připojil v detailu projektu, a jeho
+režim pro agenta. Bez profilu běží s prázdným dočasným profilem a agent má
+plné ovládání. Všechny nástroje mají parametr `token` a potřebují doplněk
+Prohlížeč jako `take_screenshot`.
+
+| Nástroj | Další parametry | Režim | Co dělá |
+|---|---|---|---|
+| `browser_open` | `url` | prohlížení | otevře adresu `http` nebo `https` (`localhost:<port>` je server projektu) a vrátí totéž co `browser_snapshot` |
+| `browser_snapshot` | – | prohlížení | adresa, titulek a text stránky; odkazy a ovládací prvky mají označení `e<N>` |
+| `browser_screenshot` | `full_page` | prohlížení | snímek stránky do `~/tmp/screenshots/` |
+| `browser_page_status` | – | prohlížení | adresa a titulek stránky a zablokovaná spojení |
+| `browser_back` | – | prohlížení | zpět v historii |
+| `browser_click` | `ref` | plné ovládání | klikne na prvek `e<N>` z posledního `browser_snapshot` |
+| `browser_fill` | `ref`, `value`, `submit` | plné ovládání | smaže pole a vloží text; `submit: true` pak stiskne Enter |
+| `browser_select` | `ref`, `option` | plné ovládání | vybere položku seznamu podle hodnoty nebo textu |
+| `browser_download` | `ref` | plné ovládání | stáhne soubor z odkazu do `~/tmp/downloads/`, nejvýš 1 GB a 5 minut; vrátí cestu a velikost |
+| `browser_close` | – | – | ukončí prohlížeč |
+
+**Režim:** v režimu „pouze prohlížení“ vrátí nástroje plného ovládání chybu
+`browser/view_only` a stránka nedostane žádný vstup. Plné ovládání zapíná
+uživatel v Nastavení u profilu. Ani samotné otevření stránky nezaručuje, že se
+na službě nic nezmění.
+
+**Chyby:** `browser/stale_ref` (stránka se od posledního `browser_snapshot`
+změnila, zavolejte ho znovu), `browser/in_use_by_user` (prohlížeč projektu
+právě používá uživatel v ručním okně), `browser/out_of_memory` (Linux nemá pro prohlížeč dost paměti; uživatel ji má zvýšit v Nastavení aspoň na 1024 MB), `browser/busy` (prohlížeč používá jiný
+projekt; zkuste to za chvíli; běží-li relace prohlížeče tohoto projektu, `take_screenshot` a `get_page_status` vrátí `browser/busy` hned – snímek udělejte v relaci přes `browser_screenshot`, nebo ji ukončete `browser_close`), `browser/bad_url` (jiné schéma než `http`
+a `https`), chyby stahování s velikostí a společné chyby.
+
+**Omezení:** adresy omezují jen pravidla sítě projektu; nepovolená doména
+skončí zablokovaným spojením. Po 10 minutách bez volání se prohlížeč ukončí.
+V Linuxu běží nejvýš jeden prohlížeč najednou.
+
+<a id="browser-open"></a>
+
+## browser_open
+
+Otevře adresu v prohlížeči projektu. Viz [nástroje prohlížeče](#browser-tools).
+
+| Parametr | Typ | Povinný | Význam |
+|---|---|---|---|
+| `token` | text | ano | token projektu z `request_project` |
+| `url` | text | ano | adresa `http` nebo `https`; `localhost:<port>` je server projektu |
+
+**Vrací:** adresu, titulek a text stránky s označeními prvků jako `browser_snapshot` a zablokovaná spojení.
+
+**Chyby:** `browser/bad_url` u jiného schématu než `http` a `https`; dále jako u ostatních nástrojů prohlížeče.
+
+**Omezení:** Nepovolená doména skončí zablokovaným spojením. Ani otevření stránky nezaručuje, že se na službě nic nezmění.
+
+<a id="browser-snapshot"></a>
+
+## browser_snapshot
+
+Popíše aktuální stránku prohlížeče projektu. Viz [nástroje prohlížeče](#browser-tools).
+
+| Parametr | Typ | Povinný | Význam |
+|---|---|---|---|
+| `token` | text | ano | token projektu z `request_project` |
+
+**Vrací:** adresu, titulek a text stránky ze stromu přístupnosti; odkazy a ovládací prvky mají označení `e<N>`.
+
+**Chyby:** `browser/in_use_by_user`, `browser/busy` a společné chyby.
+
+**Omezení:** Označení platí jen do další změny stránky.
+
+<a id="browser-screenshot"></a>
+
+## browser_screenshot
+
+Uloží snímek aktuální stránky prohlížeče projektu do `~/tmp/screenshots/`. Viz [nástroje prohlížeče](#browser-tools).
+
+| Parametr | Typ | Povinný | Význam |
+|---|---|---|---|
+| `token` | text | ano | token projektu z `request_project` |
+| `full_page` | ano/ne | ne | celá délka stránky, nejvýš 16 000 px |
+
+**Vrací:** cestu ke snímku, šířku a výšku; snímek si agent prohlédne nástrojem `read_file`.
+
+**Chyby:** `browser/in_use_by_user`, `browser/busy` a společné chyby.
+
+**Omezení:** Delší stránku ořízne na 16 000 px a uvede `cut_at_px`.
+
+<a id="browser-page-status"></a>
+
+## browser_page_status
+
+Řekne, na jaké stránce prohlížeč projektu je. Viz [nástroje prohlížeče](#browser-tools).
+
+| Parametr | Typ | Povinný | Význam |
+|---|---|---|---|
+| `token` | text | ano | token projektu z `request_project` |
+
+**Vrací:** adresu a titulek stránky a spojení zablokovaná od posledního volání.
+
+**Chyby:** `browser/in_use_by_user`, `browser/busy` a společné chyby.
+
+**Omezení:** Stránku znovu nenačítá.
+
+<a id="browser-back"></a>
+
+## browser_back
+
+Vrátí se v historii prohlížeče projektu o stránku zpět. Viz [nástroje prohlížeče](#browser-tools).
+
+| Parametr | Typ | Povinný | Význam |
+|---|---|---|---|
+| `token` | text | ano | token projektu z `request_project` |
+
+**Vrací:** adresu a titulek předchozí stránky.
+
+**Chyby:** `browser/in_use_by_user`, `browser/busy` a společné chyby.
+
+**Omezení:** Bez předchozí stránky vrátí `browser/no_history`.
+
+<a id="browser-click"></a>
+
+## browser_click
+
+Klikne doprostřed prvku z posledního `browser_snapshot`. Viz [nástroje prohlížeče](#browser-tools).
+
+| Parametr | Typ | Povinný | Význam |
+|---|---|---|---|
+| `token` | text | ano | token projektu z `request_project` |
+| `ref` | text | ano | označení prvku `e<N>` z posledního `browser_snapshot` |
+
+**Vrací:** adresu a titulek stránky po kliknutí.
+
+**Chyby:** `browser/view_only` v režimu pouze prohlížení, `browser/stale_ref`, `browser/in_use_by_user`, `browser/busy` a společné chyby.
+
+**Omezení:** Potřebuje plné ovládání v profilu projektu; bez profilu ho agent má vždy.
+
+<a id="browser-fill"></a>
+
+## browser_fill
+
+Vyplní pole z posledního `browser_snapshot`. Viz [nástroje prohlížeče](#browser-tools).
+
+| Parametr | Typ | Povinný | Význam |
+|---|---|---|---|
+| `token` | text | ano | token projektu z `request_project` |
+| `ref` | text | ano | označení prvku `e<N>` z posledního `browser_snapshot` |
+| `value` | text | ano | text, který se do pole vloží; pole se nejdřív smaže |
+| `submit` | ano/ne | ne | po vložení stiskne Enter |
+
+**Vrací:** adresu a titulek stránky po vyplnění.
+
+**Chyby:** `browser/view_only` v režimu pouze prohlížení, `browser/stale_ref`, `browser/in_use_by_user`, `browser/busy` a společné chyby.
+
+**Omezení:** Potřebuje plné ovládání v profilu projektu; bez profilu ho agent má vždy.
+
+<a id="browser-select"></a>
+
+## browser_select
+
+Vybere položku seznamu z posledního `browser_snapshot`. Viz [nástroje prohlížeče](#browser-tools).
+
+| Parametr | Typ | Povinný | Význam |
+|---|---|---|---|
+| `token` | text | ano | token projektu z `request_project` |
+| `ref` | text | ano | označení prvku `e<N>` z posledního `browser_snapshot` |
+| `option` | text | ano | hodnota nebo viditelný text položky seznamu |
+
+**Vrací:** adresu a titulek stránky po výběru.
+
+**Chyby:** `browser/view_only` v režimu pouze prohlížení, `browser/stale_ref`, `browser/in_use_by_user`, `browser/busy` a společné chyby; `browser/no_option`, když seznam položku nemá.
+
+**Omezení:** Potřebuje plné ovládání v profilu projektu; bez profilu ho agent má vždy.
+
+<a id="browser-download"></a>
+
+## browser_download
+
+Klikne na odkaz a počká na stažení souboru. Viz [nástroje prohlížeče](#browser-tools).
+
+| Parametr | Typ | Povinný | Význam |
+|---|---|---|---|
+| `token` | text | ano | token projektu z `request_project` |
+| `ref` | text | ano | označení prvku `e<N>` z posledního `browser_snapshot` |
+
+**Vrací:** cestu k souboru v `~/tmp/downloads/` a jeho velikost.
+
+**Chyby:** `browser/view_only` v režimu pouze prohlížení, `browser/stale_ref`, `browser/in_use_by_user`, `browser/busy` a společné chyby; chyba s velikostí, když se soubor nevejde do `~/tmp`, je větší než 1 GB nebo se nestáhne do 5 minut.
+
+**Omezení:** Potřebuje plné ovládání v profilu projektu; bez profilu ho agent má vždy.
+
+<a id="browser-close"></a>
+
+## browser_close
+
+Ukončí prohlížeč projektu otevřený nástroji prohlížeče. Viz [nástroje prohlížeče](#browser-tools).
+
+| Parametr | Typ | Povinný | Význam |
+|---|---|---|---|
+| `token` | text | ano | token projektu z `request_project` |
+
+**Vrací:** `closed`: zda prohlížeč běžel.
+
+**Chyby:** společné chyby o projektu.
+
+**Omezení:** Data prohlížeče bez profilu zmizí; připojený profil se při zapnuté záloze uloží.
 
 <a id="init-git"></a>
 
@@ -561,6 +784,35 @@ a výchozím `.gitignore`, uloží první stav a odešle ho. Každý další `gi
 projektu jde do zálohy; přepsání historie, smazání větve a změna značky se
 odmítnou. Token k GitHubu v Linuxu nikdy není.
 
+<a id="close-project"></a>
+
+## close_project
+
+Uzavře projekt, například na pokyn „dneska končíme“. Ukončí jeho příkazy
+včetně příkazů na pozadí, prohlížeč, zpřístupněné servery a spojení
+s Linuxem a odpojí složku projektu. Nic neukládá ani neodesílá.
+
+| Parametr | Typ | Povinný | Význam |
+|---|---|---|---|
+| `token` | text | ano | token projektu z `request_project` |
+
+**Vrací:** `status: "closed"`, ukončené příkazy (`ended_commands`),
+porty skončených zpřístupněných serverů (`ended_published_servers`), zda se
+zavřel prohlížeč (`browser_ended`), co se stalo s profilem prohlížeče
+(`profile`) a stav gitu (`git`: počet neuložených souborů `unsaved_files`
+a stavů neodeslaných na GitHub `unpushed_states`). Má-li projekt neuložené
+nebo neodeslané změny, `git.note` říká, že je appka neukládá ani neodesílá.
+
+**Chyby:** společné chyby o projektu; `project_closing`, když se projekt
+právě uzavírá.
+
+**Omezení:** Linux nespouští. Rozpracovanou práci, kterou chcete zachovat,
+uložte před voláním. Povolení zůstává: další volání se stejným tokenem
+projekt hned znovu použije. Když projekt neběží, stav gitu je poslední
+známý z okna.
+
+Poslední známý stav gitu má čas zjištění (`last_known_at`); není-li žádný, odpověď má `git_status: "unknown"` a stav se zjistí při příští práci v projektu. Linux se kvůli uzavření nespouští, profil se jen odpojí.
+
 <a id="get-environment"></a>
 
 ## get_environment
@@ -577,7 +829,9 @@ domény (`allowed_domains`: výchozí, výjimky projektu, sady); jména tajemstv
 (`secret_names`, nikdy hodnoty); doinstalované balíčky
 (`installed_packages`); předinstalované nástroje obrazu s verzí a popisem
 (`tools`); běžící příkazy na pozadí; zpřístupněné servery;
-stav zálohy; `home_recreated`, když byl domov vytvořen znovu prázdný.
+stav zálohy; `home_recreated`, když byl domov vytvořen znovu prázdný;
+šablonu projektu (`template`) se zapracovanou verzí a stavem stejným jako
+u `check_template_update`, u projektu bez šablony nic.
 
 **Chyby:** společné chyby o projektu.
 
@@ -588,13 +842,13 @@ vzdálený repozitář v gitu, čas posledního odeslání a zda ji vypnul uživ
 
 ## install_package
 
-Nainstaluje systémový balíček Alpine Linuxu (například `ffmpeg`)
-z oficiálního repozitáře. Balíček je společný všem projektům.
+Nainstaluje balíček Debianu (například `ffmpeg`) z oficiálního repozitáře
+Debianu do systémové části Linuxu. Balíček je společný všem projektům.
 
 | Parametr | Typ | Povinný | Význam |
 |---|---|---|---|
 | `token` | text | ano | token projektu z `request_project` |
-| `name` | text | ano | jméno balíčku: malá písmena, číslice a `+ _ . -` |
+| `name` | text | ano | jméno balíčku Debianu: malá písmena, číslice a `+ _ . -`, na začátku písmeno nebo číslice; bez voleb, verzí a adres |
 
 **Vrací:** `{"installed": "ffmpeg"}`; už nainstalovaný balíček je také
 úspěch.
@@ -602,8 +856,10 @@ z oficiálního repozitáře. Balíček je společný všem projektům.
 **Chyby:** jméno s volbou, adresou nebo jinými znaky odmítne; `Linux refused
 …`, když balíček neexistuje. Dále společné chyby o projektu a o Linuxu.
 
-**Omezení:** po aktualizaci Linuxu se doinstalované balíčky při jeho startu
-nainstalují znovu na pozadí; co se nepovede, zkusí se při dalším startu.
+**Omezení:** nainstalovaný balíček přečká restart Linuxu. Po aktualizaci
+appky, která přinese nový Linux, se systémová část vymění a balíčky
+z `install_package` zmizí; agent je nainstaluje znovu. Domovy projektů
+zůstanou.
 
 <a id="get-git-status"></a>
 
@@ -843,14 +1099,13 @@ Srovná složku na serveru se složkou projektu: nahraje jen změněné soubory 
 | `local_dir` | text | ne | složka projektu; prázdná je celý projekt |
 | `version` | text | ne | verze `v<N>` místo `local_dir`; složka projektu se nezmění, potřebuje Linux |
 | `remote_dir` | text | ne | složka vůči složce serveru |
-| `delete` | ano/ne | ne | smazat soubory, které appka dřív nahrála a místně už nejsou |
 | `dry_run` | ano/ne | ne | jen říct, co by se stalo |
 
-**Vrací:** projekt, server, složku na serveru (`remote_dir`) a místní složku (`local_dir`) a `result`: nahrané, počet přeskočených, smazané, nesmazané cizí soubory, chyby a bajty.
+**Vrací:** projekt, server, složku na serveru (`remote_dir`) a místní složku (`local_dir`) a `result`: nahrané, počet přeskočených, smazané (soubory a prázdné složky), chyby a bajty.
 
 **Chyby:** `unknown_server`, když projekt server toho názvu nemá (server jiného projektu nejde použít); server čekající na potvrzení uživatelem; `unknown_host_key` s otiskem, který potvrdí jen uživatel v okně; nedostupný server, odmítnuté přihlášení, neplatný certifikát FTPS; cesta mimo složku serveru nebo projektu; nedostatečné oprávnění serveru. Dále společné chyby o projektu.
 
-**Omezení:** soubory, které na server nenahrála appka, nesmaže nikdy; mazání jen se serverem, kde ho uživatel povolil; přerušené srovnání dokončí další volání; `local_dir` a `version` najednou jsou chyba; u `version` rozhoduje při stejné velikosti souboru jeho obsah; přenos dělá appka mimo Linux přímo ze sítě počítače; pravidla povolených adres Linuxu se na něj nevztahují, rozsah určuje jen nastavený server. Heslo ani klíč agent nikdy nedostane.
+**Omezení:** jen se serverem s oprávněním číst a nahrávat (`read_write`), se `read` skončí chybou `permission_denied` dřív, než cokoli přenese; po nahrání smaže v cílové složce na serveru všechny soubory a prázdné složky, které ve zdroji nejsou, bez ohledu na to, kdo je vytvořil; `dry_run` je jen vypíše; přerušené srovnání dokončí další volání; `local_dir` a `version` najednou jsou chyba; u `version` rozhoduje při stejné velikosti souboru jeho obsah; přenos dělá appka mimo Linux přímo ze sítě počítače; pravidla povolených adres Linuxu se na něj nevztahují, rozsah určuje jen nastavený server. Heslo ani klíč agent nikdy nedostane.
 
 <a id="remote-delete"></a>
 
@@ -868,7 +1123,7 @@ Smaže soubor na vzdáleném serveru.
 
 **Chyby:** `unknown_server`, když projekt server toho názvu nemá (server jiného projektu nejde použít); server čekající na potvrzení uživatelem; `unknown_host_key` s otiskem, který potvrdí jen uživatel v okně; nedostupný server, odmítnuté přihlášení, neplatný certifikát FTPS; cesta mimo složku serveru nebo projektu; nedostatečné oprávnění serveru. Dále společné chyby o projektu.
 
-**Omezení:** jen se serverem, kde uživatel povolil mazání; přenos dělá appka mimo Linux přímo ze sítě počítače; pravidla povolených adres Linuxu se na něj nevztahují, rozsah určuje jen nastavený server. Heslo ani klíč agent nikdy nedostane.
+**Omezení:** jen se serverem s oprávněním `read_write`; přenos dělá appka mimo Linux přímo ze sítě počítače; pravidla povolených adres Linuxu se na něj nevztahují, rozsah určuje jen nastavený server. Heslo ani klíč agent nikdy nedostane.
 
 <a id="propose-remote-server"></a>
 
@@ -886,7 +1141,7 @@ Navrhne vzdálený server projektu bez hesla. Uživatel v okně doplní heslo ne
 | `username` | text | ano | uživatel na serveru |
 | `auth` | text | ne | `password` (výchozí) nebo `key` (jen SFTP) |
 | `remote_dir` | text | ano | absolutní složka na serveru, mimo kterou se agent nedostane |
-| `permission` | text | ne | `read`, `read_write` (výchozí), `read_write_delete` |
+| `permission` | text | ne | `read` nebo `read_write` (výchozí; nahrávání, přepisování i mazání) |
 
 **Vrací:** `{"status": "pending"}` s radou požádat uživatele o potvrzení.
 
@@ -904,32 +1159,115 @@ Vypíše šablony projektů, které uživatel přidal v okně.
 |---|---|---|---|
 | – | | | |
 
-**Vrací:** `templates` s `id`, názvem, popisem a verzí.
+**Vrací:** `templates` s `template_id`, názvem, poslední verzí, zdrojem
+(`file`, nebo `url`; samotný odkaz nikdy), velikostí v bajtech a časem přidání.
 
 **Chyby:** žádné zvláštní.
 
-**Omezení:** šablonu přidává jen uživatel v okně; agent ji přidat ani
-souhlasit s její licencí nemůže.
+**Omezení:** šablonu přidává jen uživatel v okně; agent ji přidat nemůže.
 
-<a id="get-template-prompt"></a>
+<a id="check-template-update"></a>
 
-## get_template_prompt
+## check_template_update
 
-Vrátí úvodní prompt šablony a pokyny pro agenta: podle tokenu projektu ze
-šablony, nebo podle `id` šablony.
+Zkontroluje, jestli má šablona projektu novější verzi. U šablony z odkazu
+appka stáhne seznam verzí, u šablony ze souboru porovná přijaté verze.
 
 | Parametr | Typ | Povinný | Význam |
 |---|---|---|---|
-| `token` | text | ne | token projektu ze šablony |
-| `template` | text | ne | `id` přidané šablony |
+| `token` | text | ano | token projektu z `request_project` |
 
-**Vrací:** `template`, `prompt` a poznámku, že prompt žádná oprávnění
-nepřidává.
+**Vrací:** stav (`status`):
 
-**Chyby:** projekt nevznikl ze šablony; šablona už není přidaná; chybí
-`token` i `template`, nebo jsou oba.
+| Stav | Význam a další krok |
+|---|---|
+| `up_to_date` | projekt má nejnovější verzi |
+| `awaiting_user` | nová verze čeká na potvrzení uživatelem v okně; obsah změn agent zatím nedostane, počkat na uživatele |
+| `migration_pending` | uživatel potvrdil, verze je na řadě k zapracování; pokračovat `get_template_update` |
+| `invalid_link` | odkaz šablony už neplatí; projekt se nemění, nový odkaz vloží uživatel |
+| `unavailable` | zdroj šablony teď neodpovídá; zkusit později |
+| `no_template` | projekt nevznikl ze šablony |
+| `template_removed` | uživatel šablonu odebral ze seznamu; další verze nebudou |
 
-**Omezení:** prompt jen radí.
+**Chyby:** společné chyby o projektu.
+
+**Omezení:** kontrola stejně proběhne i sama při každém povolení projektu.
+Odkaz šablony agent nikdy nedostane.
+
+<a id="get-template-update"></a>
+
+## get_template_update
+
+Vrátí verzi šablony na řadě k zapracování. Funguje jen po potvrzení
+uživatelem (stav `migration_pending`).
+
+| Parametr | Typ | Povinný | Význam |
+|---|---|---|---|
+| `token` | text | ano | token projektu z `request_project` |
+
+**Vrací:** šablonu, zapracovanou verzi, verzi na řadě, její pokyny
+(`boxmybot-migration.md`) a soubory, které se mezi předchozí a touto verzí
+změnily, každý s jedním druhem:
+
+| Druh | Co s ním dělat |
+|---|---|
+| `added` | nový v šabloně; vytvořit |
+| `removed` | v šabloně zrušený; odebrat, pokud to pokyny nebo uživatel nechtějí jinak |
+| `unchanged_by_user` | uživatel ho od předchozí verze neměnil; nahradit novým obsahem |
+| `changed_by_user` | uživatel ho změnil nebo chybí; sloučit tak, aby se jeho změny neztratily, a když si nejste jistí, zeptat se uživatele |
+| `protected` | chráněný soubor (například `.vscode`); zapíše ho appka sama po `complete_template_version`, jen když ho uživatel potvrdil |
+
+**Chyby:** společné chyby o projektu; nic k zapracování, dokud uživatel
+nepotvrdí.
+
+**Omezení:** verze se zapracovávají postupně, vždy nejnižší čekající.
+
+<a id="read-template-file"></a>
+
+## read_template_file
+
+Přečte soubor uložené verze šablony, třeba kvůli sloučení se souborem
+uživatele.
+
+| Parametr | Typ | Povinný | Význam |
+|---|---|---|---|
+| `token` | text | ano | token projektu z `request_project` |
+| `version` | text | ano | verze šablony, i předchozí (zapracovaná) |
+| `path` | text | ano | cesta souboru v šabloně |
+
+**Vrací:** obsah souboru se stejnými pravidly jako `read_file`.
+
+**Chyby:** společné chyby o projektu; neznámá verze nebo cesta.
+
+**Omezení:** jen uložené verze šablony projektu; soubory popisu šablony a soubory mimo šablonu nevrací.
+
+<a id="complete-template-version"></a>
+
+## complete_template_version
+
+Ohlásí, že verze na řadě je zapracovaná.
+
+| Parametr | Typ | Povinný | Význam |
+|---|---|---|---|
+| `token` | text | ano | token projektu z `request_project` |
+| `version` | text | ano | verze na řadě |
+
+**Vrací:** novou zapracovanou verzi a co zbývá. Appka zapíše potvrzené
+chráněné soubory této verze; soubor, který uživatel změnil, nechá beze změny
+a uživateli v detailu projektu ukáže rozdíl.
+
+**Chyby:** společné chyby o projektu; ohlásit jde jen verzi na řadě, chyba
+uvádí, která to je.
+
+**Omezení:** po poslední verzi je šablona projektu aktuální. Rozpracované
+zapracování přežije restart appky i odebrání povolení.
+
+<a id="get-template-prompt"></a>
+
+## get_template_prompt (zrušeno)
+
+Nástroj už neexistuje. Šablona je jen zip se soubory projektu; pokyny pro
+agenta jsou v projektu ze šablony obvykle v souboru `AGENTS.md`.
 
 <a id="typical-tasks"></a>
 
@@ -942,7 +1280,7 @@ nástroje a parametry, pod ním odpověď.
 
 ### Zjištění prostředí
 
-Samostatný nástroj na to zatím není, agent se zeptá příkazem.
+Zvláštní nástroj na to zatím není, agent se zeptá příkazem.
 
 ```text
 list_projects {}
@@ -961,9 +1299,9 @@ run_command {"token": "bmb_…", "command": "python3 --version; uv --version; gi
 
 {"duration_seconds": 1.3, "exit_code": 0}
 stdout:
-Python 3.14.11
-uv 0.13.10 (x86_64-alpine-linux-musl)
-git version 2.56.1
+Python 3.13.5
+uv 0.14.0
+git version 2.47.3
 ```
 
 Při prvním příkazu odpověď přijde až po startu Linuxu, obvykle za 10 až 25 sekund.
@@ -1070,7 +1408,8 @@ Stopped.
 ```
 
 Jak stránka vypadá, zjistí agent nástrojem `take_screenshot`, chyby na ní
-nástrojem `get_page_status`.
+nástrojem `get_page_status`. Poprvé k tomu appka nabídne nainstalovat doplněk
+Prohlížeč.
 
 <a id="task-save-version"></a>
 

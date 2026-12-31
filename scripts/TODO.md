@@ -1,132 +1,61 @@
-## Stav při přerušení (21. 12. 2026 dopoledne)
-- Hotové: rc.2 (0.1.0) – přepínač jazyka, U-71–U-81 včetně U-76 (ve Windows VM ověřeno po čerstvé instalaci: limit serveru 60 s, první stránka Chromia 120 s), U-83 (de šablony), U-91 (tlačítko Kopírovat na webu, test), U-82 v okně (chyba s důvodem a kódem app/change_secret, konec „Ukládám…“) a `cause` v záznamu error_shown (keyring_unavailable / keyring_write / project_state / invalid_value). CHANGELOG.yaml obnoven v 8 jazycích (AI překlad, lidsky nezkontrolovaný) + nové záznamy. `make check` prošel (472 testů); dist 0.1.0 21. 12. 08:15–08:32, web 07:42. Všechny doručené generace potvrzené.
-- Rozpracované: skutečná příčina U-82 u testera. Zápis do klíčenky v ui-shot u mě funguje; podezření na jádro přeživší ze staršího sezení ui-shot. Zpráva testerovi 1d099f42477c čekala na schválení.
-- Další krok: počkat na nový běh testera (text chyby z okna a `cause`); podle něj opravit. Vedoucí vydání dostal zprávu 4e40e55a7250 (rc.2 připravené) – po nových opravách mu stav sdělí staging.
-- Neověřeno: chyba tajemství v okně skutečné appky, tlačítko webu v Edge s tmavým motivem, odinstalátor s Dokončit ve Windows v okně.
+# Stav 30. 12. 2026
 
-## Osm jazyků (spec-b4c12c19, spec-efd31d5d; 19. 12. 2026)
-- Hotové: `locales/` a `doc/boxmybot/<jazyk>/` v 8 jazycích (překlad AI, lidsky nezkontrolovaný), `i18n` s `en` jako náhradním, volba jazyka v Nastavení jako rozbalovací seznam, web `/<jazyk>/` s přesměrováním, testy.
-- Šablona v52/v53 převzatá (instalace v 8 jazycích, `locales/<jazyk>/install.ftl`). Ve Windows neověřené: instalátor a `install.ps1` v angličtině a jednom dalším jazyce (distribution krit. 17).
-- Ruční kontrola (ui krit. 16, documentation krit. 9): každý jazyk v okně 800 × 600 a namátkou soubor dokumentace; přeložené popisky Windows/macOS/Ubuntu v `installation.md` a `separate-account.md` jsou odhadem.
+## Hotové v pracovní kopii (necommitnuto – commituje app-release-lead)
+- ui/R17 + U-144: okno hned při startu (src/starting.rs, src/starting_ui.rs, WindowSpawned v background.rs, kroky v main.rs, 8 jazyků, CHANGELOG, doc/operations.md); ui-shot ověřen (průběh, antivirus po 30 s, přechod na běžný obsah). Zpoždění pro test: BOXMYBOT_DEV_START_DELAY_MS (jen debug).
+- U-143: přerušená opakovaná instalace doplňku se při dalším startu Linuxu zopakuje (repair::interrupted_addon_installs, addon_service::due_again) + unit testy.
+- make check, audit, check_docs, check_reqvis, make dev OK (30. 12. odpoledne).
+- rc.8 opravy (U-130..U-142, unsafe-io, purge, actor "app"); U-146 purge jen z ADDED.
+- Fronta a selhání odinstalace doplňků (Shown::Waiting/UninstallFailed, AK 11, AK 12).
+- Migrace šablony v61–v63 (resume.rs, put_in_place, swap-installation, Opravit appku, test_interrupted_install.py), template.yaml v63.
+- Samooprava repair/R1–R4: src/repair.rs, project_health.rs, report_problem.rs; Opravit/Opravit appku/Nahlásit problém v diagnostice, oprava projektu v detailu, informační položky v okně; system-apt repair + dpkg --audit; CHANGELOG, doc/operations.md §Samooprava, doc/concepts.md.
+- make check, check-macos, cargo audit, check_docs, check_reqvis OK.
 
-## Stav při přerušení (18. 12. 2026 odpoledne)
-- Hotové: šablona v47 převzatá včetně opravy z 18. 12. večer (mazání staré verze až po převzetí zámku), `dist/` přestavěné po ní; (`template.yaml` v47), všechny doručené generace potvrzené; tajemství na Macu v `vault.bin` (`src/vault_file.rs`, testy, Nastavení nabídne smazání nečitelných, `doc/operations.md`); na Macu ověřeny krit. 2, 6, 8, aktualizace z `~/Applications`, Codex přes spojku, Chromium, místo na disku; `make check` prošel; `dist/` přestavěné (0.1.0, Linux `.tar.xz`, Windows zip + instalátor) 15:34.
-- Mac (virtuál `macos`) od 18. 12. odpoledne funguje i s obrazovkou. Na Macu je nainstalovaná 0.1.1 (zkušební verze z `~/bmb2`), projekty `mactest`, `macweb`, účet `test2`.
-- Nová ChatGPT (Chat, Work a Codex v jedné appce, `com.openai.codex`, ne „ChatGPT Classic“ `com.openai.chat`) je od 18. 12. v `/Applications` (26.1215.22330, ze zipu z Homebrew caska `chatgpt`; `persistent.oaistatic.com/sidekick/public/ChatGPT.dmg` je stará Classic). Codex CLI je uvnitř: `/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`, `mcp list` vidí boxmybot.
-- 18. 12. ověřeno v nové ChatGPT (Codex, přihlášený účet Jarka): chat bez textu v pokynech projektu sám našel BoxMyBot, požádal o `mactest`, po Povolit spustil `uname -a` v Linuxu; přístup k místní síti zamítnut, nevadí. Uspání Macu člověk zakázal (otázka d7cd5520d0d7), bod 4 „čas po uspání“ na Macu neověřujeme.
-- 18. 12. ověřeno v Claude Desktop (účet Jarka): `open -a Claude ~/Downloads/boxmybot.mcpb` otevře rovnou instalaci (Install → Install), v chatu `request_project` na `macweb` a `cat /etc/alpine-release` → 3.25.1. Upozornění na Macu fungují (18. 12.): žádost přijde do Centra oznámení, klik otevře okno se žádostí. Bannery na tomto Macu nebyly vidět, protože „Allow notifications“ bylo u boxmybot vypnuté (dotaz systému dřív nikdo nezodpověděl; další žádost appky pak macOS odmítne chybou UNErrorDomain 1 = záznam `app/permission_failed`, není to chyba kódu). V Nastavení systému se appka jmenuje malým „boxmybot“ (CFBundleName ze šablony). V náhledu instalace `.mcpb` Claude nezobrazí „Made by“ a „Version“, i když je manifest má (u neověřených rozšíření; ne naše chyba); složka rozšíření je `local.mcpb.naeapka.boxmybot`.
-- Krit. 10 v Claude chatu ověřeno 18. 12.: Zkopírovat dá do schránky „V tomto projektu pracuj přes BoxMyBot, projekt macweb.“, v projektu Claude s tímto pokynem běžný úkol (vytvořit hello.txt, verze jádra) – Claude sám požádal o macweb, soubor vznikl v `~/BoxMyBot/macweb`.
-- Záložka Code v Claude ověřena 18. 12. (request_project na mactest, `cat /etc/os-release` → Alpine v3.25).
-- Krit. 10 v Codexu ověřeno 18. 12.: projekt Codexu = složka `~/codexproj`, pokyny projektu = `AGENTS.md` s textem z appky; běžný úkol bez zmínky o BoxMyBotu → Codex sám požádal o macweb, `codex.txt` vznikl v `~/BoxMyBot/macweb`, ne ve složce Codexu.
-- Krit. 5 ověřeno 18. 12. (odinstalace z Nastavení bez volby dat): neběží žádný proces appky ani Linux, v Klíčence 0 položek `boxmybot/`, `vault.bin`, `vault.lock`, `connector`, `logs` i LaunchAgent pryč, `.app` pryč z `~/Applications`; zůstaly `settings.yaml`, `state.yaml`, `linux` a složky projektů. Znovu nainstalovaná 0.1.1 (z `~/bmb2/dist`) data i povolení převzala. Upozornění macOS „boxmybot can run in the background“ je od LaunchAgentu.
-- `MACOS := 1` od 18. 12. (Mac se vydává), doc upravené. `.dmg` s U-61 v `dist/` (SHA-256 362f65ec…2f07), na Macu `mac_dev.sh test` 455 + linux 11/11 prošlo, `make check` 499 prošlo. U-58/U-59 předané šabloně (d0bba5bea3ec).
-- Zbývá na Macu: instalace příkazem (po vydání v0.1.0, případně napodobit místním serverem podle tests/test_install_script.py, až UX tester Mac uvolní). macOS 15 a uspání člověk 18. 12. netestuje. Nejdřív UX testy (rozhodl člověk 18. 12.).
+## Rozpracováno
+- Zápis bez vyprazdňování (addons.md AK 9) hotový: QMP + -blockdev v vm_process.rs, addon_service writes_without_flush, test tests/linux.rs addon_installation_writes_the_system_part_without_flushing prošel (TCG, 667 s), make check/audit/check_docs/check_reqvis/make dev OK. Neověřeno: Windows (QMP přes uds_windows v AppContainer), čas ≤300 s.
+- Obraz přestavěný, make dev hotový (dist/boxmybot-0.3.0-x86_64-linux).
+- Generace spec-6943086c..90b4be7a jsou potvrzené (hromadně s spec-a4e788f4), ale body níže z nich ještě nejsou hotové.
 
-## Mac – stav 18. 12. (pronajatý Mac)
-- 18. 12. odpoledne ověřeno na Macu: první nastavení v okně, propojení Codexu (text z appky do `~/.codex/config.toml`, `codex mcp list`, spojka: nástroje, `request_project`, `run_command` s tajemstvím, okno ukáže „Propojeno“), `.mcpb` se spojkou arm64, vracení místa na disku (1,5 GB hned zpět), čas v Linuxu, Chromium se sandboxem (`take_screenshot`, `get_page_status`), soket jádra 0700 bez TCP, aktualizace 0.1.0 → 0.1.1 z `~/Applications` bez dotazu Gatekeeperu.
-- Opraveno šablonou v47 (převzato, `ipc::acquire_after_update` s testy): po aktualizaci nová verze čeká na starou; ověřeno na Macu.
-- Tajemství na Macu v `vault.bin` (spec macos.md §Tajemství, `src/vault_file.rs`): ověřeno 18. 12. – okno i jádro vidí stejná tajemství, soubor bez čitelných hodnot, po aktualizaci 0.1.0 → 0.1.1 jediný dotaz Klíčenky (krit. 8; GitHub nepřipojený, token je ve stejném souboru). Krit. 5 (odinstalace smaže i `vault.bin`) na Macu znovu nevyzkoušené. Ve Windows/Linuxu beze změny. V Klíčence virtuálu zůstaly staré položky z dřívější verze (`mactest`).
-- Krit. 6 ověřeno 18. 12.: účet `test2` (heslo `Test2-bmb-pass`, jen zkušební) se k soketu nedostane, spojka se nepřipojí. Klíčenka odemčená přes Always Allow pro verzi z `~/bmb`.
-- Neověřeno dál: Claude Desktop, uspání, čistý Mac s macOS 15 a instalace příkazem (krit. 3, potřebuje vydání).
-- Odpoledne 18. 12. přenesena verze se šablonou v46 (`~/bmb`), `mac_dev.sh` i `mac_dev.sh test` prošly (446 + tests/linux.rs 11/11), `--test` 7/7 (prohlížeč a agent bez člověka), `--quit` vrací 10 při běžícím jádru a 0 bez něj.
-- Ověřeno na Macu: build `.app` + dmg (`sh scripts/mac_dev.sh`), `--test` 7/7, okno, ikona a menu v liště, unit testy, project_access, tests/linux.rs 11/11, test kritéria 1 (`macos_vz::tests`), zátěž v klidu (0,08 % s Linuxem, 0,03–0,08 % bez), paměť virtualizačního procesu 248 MB při 512 MB, pád jádra (Linux i Chromium skončí, okno nabídne Spustit znovu), odinstalace s daty (nic nezůstane, složka projektů ano).
-- Opraveno: LSUIElement v Info.plist, mode soketu na Macu, jméno projektu „.“/„..“ na Macu, zaseknutí SFTP (buffer socketpair 1 MiB), limit otevřených souborů, testy s pravidly Windows/GNU jen mimo Mac, `mac_dev.sh test`.
-- Neověřeno: propojení s Claude Desktop / Codexem (na Macu nejsou), aktualizace z `~/Applications` bez dotazu systému, čas po uspání, Klíčenka s uloženým tajemstvím (GitHub), čistý Mac s macOS 15.
-- Kritérium 2 (`lo` a `gate0`, žádný soubor mimo projekt) testuje `tests/linux.rs` `projects_reach_only_allowed_addresses`, na Macu prošlo 18. 12.; prototyp (QEMU) čeká `gate0 lo`.
+## Hotovo pro rc.10 (30. 12., necommitnuto, ohlášeno vedoucímu id 0b00d7deaa74)
+- tests/repair.rs AK1+AK2, U-147, U-148, U-149, U-151, U-152, U-154, dist/templates; všechny kontroly OK.
 
-## Čeká na člověka nebo na jinou vrstvu
-- `cml_metadata.yaml` ukazuje na zrušenou složku `doc/mcp-buddy/` (má být artefakt `doc_boxmybot`, `doc/boxmybot/`); požadavek na architekturu
-  `749d82613c74` poslal editor požadavků.
-- Jméno OAuth aplikace na GitHubu (vidí ho uživatel při připojení) a název repozitáře ověří člověk.
+## rc.11 (31. 12. noc, necommitnuto, ohlášeno vedoucímu)
+- U-155 hotové; U-145 změřeno, závěr v doc/development.md §Doba instalace doplňku; čeká na spec editora (referenční stroj AK 9, zpráva 4b617b6ab531). Kontroly + make dev + make windows-dev OK.
 
-Níže zbývající body (přepsáno 15. 12. 2026; drobnosti a body k ověření jsou převzaté ze starého seznamu bez nové kontroly v kódu).
+## rc.12 (31. 12., necommitnuto, ohlášeno vedoucímu 1119ba1130df, testerovi 1e9a895cbeb2)
+- U-156/157/158 hotové; tests/repair.rs „file system“ prošel (881 s, REPAIR_TEST_DAMAGE, BOXMYBOT_VM ze scripts/test_vm.sh).
+- AK 13 integračně prošel (the_browser_installed_again…, 462 s); neověřeno jen take_screenshot → addon_preparing integračně.
 
-## Linux na Macu (varianta B, rozhodl člověk 18. 12. 2026)
-Hotové a ověřené tady (18. 12.): zámek `image-alpine-aarch64.lock`, obraz `aarch64` v `make prebuilt` (naběhne v `qemu-system-aarch64` za 5 s, klíče přes řídicí port), `src/macos/vz.rs` (konfigurace, kontrola bez sítě/vsock/sdílení, start, stav, stop), macOS větev `vm_process.rs` (řídké `data.img`/`swap.img`, porty jako sokety, klíče), Klíčenka (`apple-native-keyring-store`), Chromium `Mac_Arm` v `Helpers/` se seznamem souborů, `prepare.sh macos`, oprávnění `installer/entitlements/boxmybot.plist`, antivirus ze `systemextensionsctl`, `MACOS_MIN := 15.0`, `scripts/mac_dev.sh`. Vše jen přeložené (`make check-macos`), na Macu nespuštěné.
-Na Macu (postup v `doc/development.md` §Verze pro Mac): nahrát zdroje i s `dist/prebuilt/vm-aarch64`, `sh scripts/mac_dev.sh`, pak `macos.md` §Co ověřit prototypem 1–8, krit. 1–6, `measure_idle.py`, odinstalace z Nastavení, `--test`. Test kritéria 1 (konfigurace se sítí neprojde) napsat jako test jen pro macOS.
-(Zdroje `aarch64` v `release_sources.py` a hlavička `THIRD_PARTY.md` pro Linux hotové 18. 12., `make release-files` s nimi zatím neběžel.)
-Virtuál `macos` zatím není nastavený (chybí ve `vms.yaml`); připraví člověk podle postupu „Den s Macem“.
+## rc.13 (31. 12., necommitnuto, ohlášeno vedoucímu i testerovi)
+- U-159, U-160, spec-01f6760d (--test před souhlasem → kód 1) hotové; kontroly, make dev, make windows-dev OK; ohlášeno vedoucímu.
 
-## Web
-- Člověk: DNS, Pages, prostředí `github-pages` (postup v `doc/development.md`); v Settings → Pages přepnout zdroj na **GitHub Actions**. Ruční kontrola po prvním vydání.
+## Zbývá
+3. (AK1/AK2 viz výše.) Kontrola .venv hotová (repair::check_homes, Call::broken_venvs, project_health::homes_broken). ui-shot stavů dělá tester.
+4. (U-144 vyřešen přes ui/R17; časové značky startu do logu jen pokud je spec chce.)
+5. Hotovo 30. 12. večer: make check, audit, check_docs, check_reqvis, make dev, make windows-dev OK; rc.9 ohlášeno (pořadí: samooprava, U-143, R17/U-144, U-146, QMP – vše kromě bodu 3 hotové).
+6. Odpověď testerovi (U-143..146; předání rozpracovaného a cesty „Spustit při“ odeslány 30. 12., id 6f7cd6949f73) a app-release-lead (rc.9) po bodech výše.
 
-## Záznamy (`features/app/logging.md`), zbývá
-- Windows: odhlášení ukončí jádro bez smazání `logs/running`, po novém přihlášení ve stejném běhu počítače falešný pád (zachytit konec relace).
-- Události, které se ještě nezapisují: použití a přidání šablony (selhání už ano), selhání kroků diagnostiky, spojení na jádro od jiného uživatele. (Stažení z GitHubu a vytvoření repozitáře hotové 18. 12.)
-- Test kritéria 1 a 2 pro každou část (hotový pro nástroje, soubory, start Linuxu, vytvoření repozitáře), kritérium 8 ve Windows.
+## Čeká
+- Odpovědi spec editora: U-145 (05cfee5b2328), U-146 UI (b674ba0f81a6), U-143 (4041aafc48a5), U-144 (3cb97779619c).
+- Neověřeno: Windows (make windows-dev), výpadek ve Windows/Macu, Opravit appku živě.
+- Stále otevřené U-116, U-117.
 
-## Nálezy UX testera (zpráva 49c3210e898c)
-Hotové a ve Windows VM ověřené: U-28, U-29, U-31, U-8 (odezva), stav Linuxu u projektu. Jen testem nebo kódem: U-30 (chyba pod
-tlačítkem), U-26 (kontrast), U-33, U-8 „Použít výchozí složku“, U-27 (klíčenka GNOME v kontejneru). U-25 hotové, zkoušené v kontejneru. Kritérium 10 v `connection.md` (text do pokynů v Claude i Codexu) ověřuje člověk.
+## Trvalé poznámky
+- Po každém vm_* (i jen čtení stavu) hned vm_release; ubuntu používá tester.
+- Pokyn člověka: při dalších instrukcích primárně aktualizovat dokumentaci (doc/).
+- pc-mamka a pc-tatka teď nepoužívat (pokyn 30. 12.).
+- Testovací klíče v scripts/template-fixture-keys/ jsou jen pro testy.
+- Neověřeno: šablona z odkazu proti skutečnému serveru, Windows ARM, macOS.
 
-Zpráva 2031bead6ad7: U-34, U-35, U-36 a U-27 (rada v okně) hotové.
+## Při restartu (30. 12.)
+- Nový obraz x86_64 (system-apt repair + dpkg --audit) je přestavěný a zkopírovaný do dist/prebuilt/vm-x86_64 (zkontrolovat, že má všech 10 souborů; zdroj ve scratchpadu může po restartu chybět, pak přestavět: `sh package/vm/build.sh ~/.cache/cargo-target/vm-image <výstup>`).
 
-Zpráva cf034fe1ff39: U-45 (ověřeno v kontejneru bez klíčenky; zamčená klíčenka jen na skutečném Ubuntu) a U-46 hotové.
-Zpráva 3799b4a195d6: U-38 až U-44 hotové. Ve Windows VM ověřené U-40, U-42, U-43 a paměť v Nastavení; U-38, U-39, U-41 jen testem, U-44 jen kódem.
-Spec k U-39 a k `remote_sync` s `version` je doplněná a kód jí odpovídá.
+## rc.14 (31. 12., necommitnuto, ohlášeno vedoucímu i testerovi)
+- U-161, U-162 hotové (unit testy), kontroly + make dev + make windows-dev OK.
+- U-157 hotové (spec-79dda20e), integrační testy header + system.qcow2 OK; ohlášeno.
 
-## Windows x86-64
-- Ukončení s diskem Linuxu nad 1 GB: `qemu-img measure` ve Windows trvá přes 4 s, takže appka skončí až po 5 s limitu (data jsou v pořádku).
+## Další vydání (po 0.3.0)
+- U-163: na Linuxu je ve zprávě pro podporu a v textu pro AI „antivirus“ bez hodnoty. Odloženo rozhodnutím člověka (zpráva od lead 13ea65770939). Oprava: v `diagnostics_run.rs` převést prázdný `reported_antivirus()` na `None`, aby se vypsalo „unknown“. K tomu unit test a záznam v changelogu.
 
-## Ubuntu (`spec/ubuntu.md`)
-- Hotovo: klíčenka, výběr složky přes portál, balíček s `vm/` a Chromiem, QEMU z Alpine se zámkem, izolace (`vm_isolation.rs`),
-  hláška o softwarovém režimu, archiv zdrojů. Z balíčku v kontejneru prošly v `--test` kroky Linux, Soubory, Příkaz.
-- Nevyzkoušeno: KVM (v kontejneru není), sandbox Chromia pod AppArmorem, skutečná plocha (ikona, portál, upozornění), odinstalace,
-  instalační skript s tímto balíčkem. Zkoušky na čistém Ubuntu 26.04 dělá člověk (`ubuntu.md` §Co ověřit prototypem).
-
-## Mac, Windows na ARM
-- Mac (`spec/macos.md`): virtualizace, Klíčenka, obraz `aarch64`; `MACOS := 0`. Nejdřív prototyp na fyzickém Macu (člověk).
-- Windows na ARM: obraz a QEMU pro `aarch64`, `WINDOWS_ARCHS`.
-
-## Ověřit ve Windows VM
-- Úvodní obrazovka s licencí a okno Záznamy (ve VM je od 17. 12. 2026 nainstalovaná verze se šablonou v42, projekty `uxweb`, `uxnovy`).
-- Odinstalace se smazáním dat (s oknem bez smazání prošla 17. 12. 2026); `remote_sync` s `version` na skutečný server; přerušený přenos a push v okně po Zastavit práci; Claude a Codex zároveň ve dvou projektech; vzdálené servery; šablony; chat v Claude; přetažení
-  `.mcpb`; studený start jádra u Codexu; smazaný `vm/kernel` → karta o antiviru; Zastavit práci do 5 s; `linux.md` krit. 7;
-  `projects.md` krit. 10; síť krit. 5, 7, 8, 9, 12; stejná adresa webu po aktualizaci.
-- S účtem Jarka: záloha na GitHub, push, stažení, záloha nastavení a hesel, obnova.
-
-## Ručně před vydáním (člověk, zpráva e107934e6f8d; výsledky poslat `app-requirements-editor`)
-1. Čistý Windows 10 a 11 s výchozím Defenderem: instalace příkazem z návodu, první start, Zkontrolovat, že vše funguje. Na Windows 11 se Smart App Control
-   **zapnutým** (ne ve vyhodnocovacím režimu, ten je v naší VM): nezablokuje instalátor, `boxmybot.exe`, `qemu-system-x86_64.exe`, `chrome.exe`?
-2. Claude (chat i záložka Code) a ChatGPT/Codex: text z detailu projektu vložit do pokynů projektu, začít nový chat s běžným úkolem. Požádá agent sám
-   o správný projekt a pracuje přes BoxMyBot? Po aktualizaci appky zopakovat bez nového propojení.
-3. Připojení z druhého účtu Windows ke spuštěné appce musí selhat (účet SYSTEM odmítnut 17. 12. 2026).
-4. Vývojový server Vite v projektu: soubor nový, smazaný a přejmenovaný v počítači se projeví do 1 s (ověřeny jen události, ne Vite).
-5. Mac s procesorem Apple: instalace příkazem a vše z `spec/macos.md` §Co ověřit prototypem.
-
-## Vydání
-- Po prvním vydání celý instalační příkaz z návodu ve Windows a na Macu: vypíše „Hotovo“ a vrátí příkazovou řádku, i když appka běží;
-  bez sítě ukáže krok a kód a appka záznam po startu převezme.
-- Při prvním vydání ověřit cestu šablony v40 (žádné vydání jí neprošlo): `gh attestation verify` u každého balíčku
-  (distribution krit. 12) a ruční zveřejnění konceptu podle `doc/development.md`.
-- Před vydáním: `make update-locks` a postup z `doc/operations.md`. Zdroje jsou ve třech archivech, každý pod 2 GiB.
-- `make release-files` potřebuje zdroje z archivu Alpine; pár hodin po vydání balíčku tam ještě nemusí být a původní adresy
-  blokuje firewall kontejneru. Pak příkaz zopakovat (16. 12. 2026 prošel celý).
-- Člověk: veřejný repozitář, neměnná vydání, `RELEASE_SIGNING_KEY`; skutečný počítač a Windows 10, postupy z `doc/boxmybot/`.
-
-## Poznámky k prostředí
-- Kontrolovat návratový kód, ne grep. Bez `BOXMYBOT_VM` testy v `tests/linux.rs` nic nezkouší a projdou.
-- Emulátor: `sh scripts/test_vm.sh <složka>`. Instalátor do VM: `vm_put` bez `path`, zkopírovat na `C:`, porovnat SHA-256.
-- Instalace `/S` přes `vm_run` (SYSTEM) spustí okno bez plochy → panika wgpu; instalovat z plochy.
-- VM: vedle BoxMyBot je tam dál i stará zkušební appka s propojením agentů; BoxMyBot s agenty propojený není.
-- VM: propojení agentů zůstalo (Claude rozšířením, Codex kopií spojky), záloha nastavení v `C:\cml\agentbak`;
-  projekt `demo2` má zkušební soubory; hesla a tajemství smazala zkušební odinstalace.
-
-## Čeká na odpověď (18. 12. 2026)
-- Editor specifikace (6baa4eb18a2c): xz pro balíček Linuxu (−68 MB), rozhoduje šablona.
-- Šablona: U-58, U-59 (hláška instalátoru, spuštění staré verze po zrušení; požadavek 6b553705c046), U-60 a `strip` (3cbba5d02f1b). U-60 je v Makefile appky už opravené.
-
-## Zbývá ověřit
-- U-47 (obrazovka Samostatný účet ve Windows): v kódu verze systému zjišťovaná jednou ve vlákně; ve VM neprohlédnuté (vyžaduje první spuštění).
-- U-54 na skutečném Ubuntu (v kódu `PRETTY_NAME`, test).
-- U-50: zámek v `project-git` (flock) prošel `tests/linux.rs`; souběh dvou prvních příkazů ve Windows nezopakován.
-- `scripts/measure_idle.py` nikdy celý nespuštěný; ve Windows měřeno `C:\cml\idle.ps1`. Limit s Linuxem je teď 3 %. Chybí Ubuntu s KVM, Mac, Windows ARM.
-- `check_package_size.py` proti skutečnému předchozímu vydání (žádné ještě není).
-- Doba instalace ve Windows VM 3–4 min (pomalý disk virtuálu), dřívější hodnota neznámá.
-
-- `features.md` krit. 6 (každý prvek okna dohledatelný) a `settings-backup.md` ověří člověk při ruční kontrole před vydáním; postupy zálohy hesel podle návodu nikdo neprošel.
-
-## Nálezy UX testera na Macu (zprávy a6924976cc7d, ac5c9d34b71e)
-- Šablona v48–v50 převzatá 18. 12. (`template.yaml` v50): U-58/U-59 (instalátor), U-64 (spojka), U-62/U-63 (název, česká nabídka okna, hláška z dmg s ikonou, šablonová ikona v liště ze `assets/media/tray/macos/`). Zobrazovaný název bere Makefile z `DISPLAY_NAME` (v appce je `APP_NAME` technické id). `make check` a `make check-macos` prošly.
-- Na Macu ověřeno 18. 12. večer (dmg v `dist/`, SHA-256 cb8fe575…f86a): česká nabídka okna se „Zavřít okno“, jednobarevná ikona v liště, hláška z dmg s názvem a ikonou BoxMyBot. Zbývá: ikona na světlé liště (Mac má tmavou), U-64 v živém agentovi, ve Windows VM závěrečná stránka instalátoru při zamčeném souboru (U-58/U-59).
-- U-65 (odinstalace na Macu bez potvrzení) → šablona (požadavek 18. 12.). Na Macu tester odinstaloval appku s daty: je tam 0.1.0 z dmg, propojení s Claude/Codexem a tajemství smazané; záloha 0.1.1 v `~/cml/boxmybot/impl-0.1.1-backup.app`.
+## rc.16 (31. 12., necommitnuto, ohlášeno vedoucímu c99eb2a69fda a testerovi 7f12f3576163)
+- U-164/B-35 (spec-2176b74f, AK 14 + purge nechá závislosti zůstávajících balíčků), U-165, U-166, U-167 hotové; obraz x86_64 přestavěný (image-packages, system-apt install-addon); kontroly, AK 14, regrese Prohlížeče, make dev, make windows-dev OK.
+- Neověřeno: Windows živě, aarch64 obraz, U-166 souběh živě.

@@ -1,7 +1,7 @@
 """Writes the generated part of THIRD_PARTY.md (spec features/app/distribution.md
 §Zdrojové kódy GPL): QEMU and its packages from package/qemu-msys2.lock (for
-one processor) or package/qemu-alpine.lock and the copyleft packages of the Linux image from
-copyleft.tsv. Never written by hand.
+one processor) or package/qemu-alpine.lock, the copyleft Debian packages of the Linux
+image from copyleft.tsv and uv from package/uv.lock. Never written by hand.
 
   third_party.py <lock file or -> <processor> <copyleft.tsv>  > section.md
 """
@@ -11,6 +11,8 @@ from pathlib import Path
 
 MSYS2 = "https://repo.msys2.org/mingw/sources/{base}-{version}.src.tar.zst"
 APORTS = "https://gitlab.alpinelinux.org/alpine/aports/-/commit/{commit} ({origin})"
+DEBIAN = "https://sources.debian.org/src/{source}/{version}/"
+ROOT = Path(__file__).resolve().parent
 
 
 def alpine(lock: str) -> list[str]:
@@ -68,16 +70,24 @@ def main(lock: str, processor: str, copyleft: str) -> None:
         "",
         "## Programy pod GPL a podobnými licencemi v obrazu Linuxu",
         "",
-        "Balíčky Alpine Linux, jejichž licence vyžaduje poskytnout zdrojový kód. Zdroje i postup",
-        "sestavení (`APKBUILD`) jsou v archivu `sources-alpine-<verze>.tar`.",
+        "Balíčky Debianu, jejichž licence vyžaduje poskytnout zdrojový kód. Zdrojové balíčky",
+        "(`.dsc` a jeho soubory) jsou v archivu `sources-debian-<verze>.tar` vedle balíčku.",
         "",
-        "| Balíček Alpine | Verze | Licence | Zdrojový kód |",
-        "| --- | --- | --- | --- |",
+        "| Balíček Debianu | Verze | Zdrojový balíček | Licence | Zdrojový kód |",
+        "| --- | --- | --- | --- | --- |",
     ]
     for line in Path(copyleft).read_text().splitlines():
-        package, version, origin, commit, licence = line.split("\t")
-        url = APORTS.format(commit=commit, origin=origin)
-        out.append(f"| {package} | {version} | {licence} | {url} |")
+        package, version, source, source_version, licence = line.split("\t")
+        url = DEBIAN.format(source=source, version=source_version)
+        out.append(f"| {package} | {version} | {source} {source_version} | {licence} | {url} |")
+    uv = [l.split("\t") for l in (ROOT / "uv.lock").read_text().splitlines() if l.strip() and not l.startswith("#")]
+    out += [
+        "",
+        "## uv v obrazu Linuxu",
+        "",
+        f"uv {uv[0][0]} z vydání https://github.com/astral-sh/uv/releases/tag/{uv[0][0]},",
+        "licence MIT OR Apache-2.0; znění obou licencí je v `licenses/uv/`.",
+    ]
     print("\n".join(out))
 
 

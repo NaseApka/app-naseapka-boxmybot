@@ -1,6 +1,6 @@
 # BoxMyBot
 
-Version de l'appli : 0.1.1
+Version de l'appli : 0.3.0
 
 BoxMyBot donne à un agent d'intelligence artificielle, par exemple Claude ou
 ChatGPT/Codex, accès à un seul dossier de votre ordinateur. Les commandes de
@@ -19,7 +19,6 @@ Ce qui est prévu mais pas encore utilisable est marqué **Pas encore disponible
 - [Aperçu des fonctions](features.md)
 - [Ce que l'appli sait faire ou non](capabilities.md)
 - [Installation et désinstallation](installation.md)
-- [Compte d'ordinateur distinct](separate-account.md)
 - [Connexion à Claude et Codex](connecting-agents.md)
 - [Modèles de projets](project-templates.md)
 - [Sauvegarde des réglages et des mots de passe](settings-backup.md)

@@ -1,10 +1,14 @@
 //! Application logic kept apart from the window so it is testable without
 //! a display (SPEC.md §Testy).
 
+pub mod acceleration;
 #[cfg(feature = "mcp")]
 pub mod access;
 #[cfg(feature = "mcp")]
 pub mod activity;
+#[cfg(feature = "mcp")]
+pub mod addon_service;
+pub mod addons;
 #[cfg(feature = "mcp")]
 pub mod agent_setup;
 #[cfg(feature = "mcp")]
@@ -25,16 +29,30 @@ pub mod backup_crypto;
 #[cfg(feature = "mcp")]
 pub mod backup_requests;
 #[cfg(feature = "mcp")]
+pub mod backup_side;
+pub mod backup_sync;
+#[cfg(feature = "mcp")]
 pub mod browser;
 #[cfg(feature = "mcp")]
-pub mod browser_proxy;
+pub mod browser_profile_ops;
+pub mod browser_profiles;
+#[cfg(feature = "mcp")]
+pub mod browser_session;
+#[cfg(feature = "mcp")]
+pub mod browser_window;
+#[cfg(feature = "mcp")]
 pub mod changelog;
 pub mod cleanup;
 pub mod cli;
+#[cfg(feature = "mcp")]
+pub mod closing;
 pub mod computer;
 #[cfg(feature = "mcp")]
 pub mod connect;
+pub mod data_format;
+pub mod data_format_ui;
 #[cfg(feature = "mcp")]
+pub mod data_port;
 pub mod decisions;
 pub mod desktop;
 pub mod diagnostics;
@@ -86,9 +104,12 @@ pub mod output;
 pub mod paths;
 pub mod picker;
 pub mod ports;
+#[cfg(feature = "mcp")]
+pub mod profiles_ui;
 pub mod project_access;
 pub mod project_detail;
 pub mod project_fs;
+pub mod project_health;
 pub mod project_requests;
 pub mod project_secrets;
 pub mod projects;
@@ -97,6 +118,7 @@ pub mod proxy_policy;
 #[cfg(feature = "vm")]
 pub mod published;
 pub mod pulse;
+pub mod pumped_port;
 #[cfg(feature = "mcp")]
 pub mod recovery_code;
 #[cfg(feature = "mcp")]
@@ -105,10 +127,13 @@ pub mod remote;
 pub mod remote_client;
 #[cfg(feature = "mcp")]
 pub mod remote_service;
+pub mod repair;
+pub mod report_problem;
 #[cfg(feature = "mcp")]
 pub mod restore;
 #[cfg(feature = "mcp")]
 pub mod restore_ui;
+pub mod resume;
 pub mod root_choice;
 pub mod root_dir;
 #[cfg(feature = "vm")]
@@ -121,8 +146,15 @@ pub mod settings_backup;
 pub mod settings_backup_ui;
 #[cfg(feature = "vm")]
 pub mod sftp;
+pub mod starting;
+#[cfg(feature = "tray")]
+pub mod starting_ui;
 pub mod store;
 pub mod style;
+#[cfg(feature = "mcp")]
+pub mod template_source;
+#[cfg(feature = "mcp")]
+pub mod template_updates;
 #[cfg(feature = "mcp")]
 pub mod templates;
 #[cfg(feature = "mcp")]

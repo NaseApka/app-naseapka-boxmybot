@@ -8,7 +8,7 @@ use crate::window_watch::Reading;
 
 use eframe::egui;
 
-use crate::agent_setup::{self, Agent, Connection, SettingsText};
+use crate::agent_setup::{self, Agent, CodexSetup, CodexState, Connection};
 use crate::agents;
 use crate::i18n::{tr, tr_args};
 
@@ -25,8 +25,10 @@ enum Page {
 
 #[derive(Debug)]
 struct Guide {
-    /// Only Codex has a text to paste.
-    text: Option<SettingsText>,
+    /// Only Codex has a block to paste.
+    text: Option<CodexSetup>,
+    /// „Zobrazit nastavení“ when it is already set.
+    show_block: bool,
     file: PathBuf,
     /// Seconds since 1970.
     since: u64,
@@ -61,10 +63,10 @@ fn home() -> Result<PathBuf, String> {
         .ok_or_else(|| tr("home-not-found"))
 }
 
-fn codex_text() -> Result<SettingsText, String> {
+fn codex_text() -> Result<CodexSetup, String> {
     let local = crate::paths::dir(crate::paths::Kind::LocalData).map_err(|e| e.to_string())?;
     let connector = agent_setup::connector_copy(&local);
-    Ok(agent_setup::codex_text(&home()?, &connector))
+    Ok(agent_setup::codex_setup(&home()?, &connector))
 }
 
 impl Guide {
@@ -75,6 +77,7 @@ impl Guide {
                 Agent::Claude => None,
                 Agent::Codex => Some(codex_text()?),
             },
+            show_block: false,
             file: agent_setup::codex_file(&home()?),
             since,
             read: Reading::now(),
@@ -245,6 +248,12 @@ fn show_guide(ui: &mut egui::Ui, agent: Agent, guide: &mut Guide) {
             Ok(connection) => guide.connection = connection,
             Err(e) => guide.error = Some((Place::Connection, e)),
         }
+        // The user may have edited the file meanwhile (`mcp/R2`).
+        if guide.text.is_some()
+            && let Ok(text) = codex_text()
+        {
+            guide.text = Some(text);
+        }
     }
     // On top: seen without scrolling the moment the agent connects.
     show_connection(ui, agent, guide);
@@ -308,46 +317,78 @@ fn show_error(ui: &mut egui::Ui, guide: &Guide, place: Place) {
     }
 }
 
-/// The text with the connection for the settings of Codex.
+/// The block with the connection for the settings of Codex; the file is
+/// only read (`mcp/R2`, `mcp/R20`).
 fn codex_steps(ui: &mut egui::Ui, number: &mut u32, guide: &mut Guide) {
-    let Some(text) = &guide.text else { return };
-    let only_ours = text.only_ours.clone();
+    let Some(setup) = guide.text.clone() else {
+        return;
+    };
+    let path = guide.file.display().to_string();
+    match &setup.state {
+        CodexState::Configured => {
+            ui.strong(format!("✔ {}", tr("agent-setup-codex-done")));
+            ui.toggle_value(&mut guide.show_block, tr("agent-setup-codex-show"));
+            if !guide.show_block {
+                return;
+            }
+        }
+        CodexState::Differs { table, keys } => {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                tr_args(
+                    "agent-setup-codex-differs",
+                    &[
+                        ("path", path.as_str().into()),
+                        ("keys", keys.join(", ").into()),
+                    ],
+                ),
+            );
+            ui.label(tr("agent-setup-codex-current"));
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                for line in table.lines() {
+                    let key = line.split('=').next().unwrap_or("").trim();
+                    let text = egui::RichText::new(line).monospace();
+                    if keys.iter().any(|k| k == key) {
+                        ui.label(text.color(ui.visuals().warn_fg_color).strong());
+                    } else {
+                        ui.label(text);
+                    }
+                }
+            });
+        }
+        CodexState::Invalid { line } => {
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                tr_args(
+                    "agent-setup-codex-invalid",
+                    &[("path", path.as_str().into()), ("line", (*line).into())],
+                ),
+            );
+        }
+        CodexState::Unreadable(reason) => {
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                tr_args(
+                    "agent-setup-codex-unreadable",
+                    &[
+                        ("path", path.as_str().into()),
+                        ("reason", reason.as_str().into()),
+                    ],
+                ),
+            );
+        }
+        CodexState::Missing => {}
+    }
     step(ui, number, &tr("agent-setup-codex-copy"));
     ui.label(tr("agent-setup-codex-copy-text"));
-    if let Some(reason) = &only_ours {
-        ui.colored_label(
-            ui.visuals().warn_fg_color,
-            tr_args(
-                "agent-setup-only-ours",
-                &[
-                    ("path", guide.file.display().to_string().into()),
-                    ("reason", reason.as_str().into()),
-                ],
-            ),
-        );
-    }
     egui::Frame::group(ui.style()).show(ui, |ui| {
-        egui::ScrollArea::both()
-            .scroll_source(crate::app::scroll_source(ui.ctx()))
-            .id_salt("agent-setup-text")
-            .max_height(110.0)
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                let text = egui::RichText::new(&text.text).monospace();
-                ui.add(egui::Label::new(text).extend());
-            });
+        let text = egui::RichText::new(&setup.block).monospace();
+        ui.add(egui::Label::new(text).extend());
     });
     ui.horizontal_wrapped(|ui| {
         if ui.button(tr("agent-setup-copy")).clicked() {
-            // The file may have changed since the page was opened.
-            match codex_text() {
-                Ok(text) => {
-                    ui.ctx().copy_text(text.text.clone());
-                    guide.text = Some(text);
-                    (guide.copied, guide.error) = (true, None);
-                }
-                Err(e) => guide.error = Some((Place::Copy, e)),
-            }
+            ui.ctx().copy_text(setup.block.clone());
+            (guide.copied, guide.error) = (true, None);
         }
         if guide.copied {
             ui.label(format!("✔ {}", tr("agent-setup-copied")));
@@ -355,20 +396,14 @@ fn codex_steps(ui: &mut egui::Ui, number: &mut u32, guide: &mut Guide) {
     });
     show_error(ui, guide, Place::Copy);
     step(ui, number, &tr("agent-setup-paste"));
-    ui.label(if only_ours.is_some() {
-        tr("agent-setup-paste-part")
-    } else {
-        let keys = if cfg!(target_os = "macos") {
-            "Cmd + A"
-        } else {
-            "Ctrl + A"
-        };
-        tr_args("agent-setup-paste-text", &[("keys", keys.into())])
+    ui.label(match setup.state {
+        CodexState::Differs { .. } | CodexState::Configured => tr("agent-setup-paste-replace"),
+        _ => tr("agent-setup-paste-text"),
     });
     if cfg!(windows) {
         ui.label(tr("agent-setup-paste-notepad"));
     }
-    ui.monospace(guide.file.display().to_string());
+    ui.monospace(path);
     if ui.button(tr("agent-setup-open-file")).clicked() {
         guide.error = open_settings(&guide.file).err().map(|e| (Place::Open, e));
     }

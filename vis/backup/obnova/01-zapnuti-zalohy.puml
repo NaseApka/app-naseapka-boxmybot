@@ -5,9 +5,9 @@
 {
 {^"<b>1 · Nabídka po připojení GitHubu</b>"
   Připojili jste GitHub. Zálohovat nastavení?
-  Appka založí soukromý repozitář ve vašem účtu a uloží do něj
-  seznam projektů, výjimky sítě, vzdálené servery bez hesel
-  a zašifrovaná hesla.
+  Appka založí soukromý repozitář ve vašem účtu. Uloží do něj sdílené nastavení
+  appky a projektů, zašifrovaná hesla a profily prohlížeče.
+  Nastavení tohoto počítače (které projekty jsou stažené a kde) zůstane jen na něm.
   [ ] Souhlasím se zálohou nastavení
   --
   <color:#B35C00>Kdo získá kód i přístup ke GitHubu, přečte i zálohovaná hesla.</color>
@@ -27,9 +27,9 @@
   { [ Zapnout zálohu ] | [ Teď ne ] }
   <color:#27AE60>Záloha se zakládá. Dál si uschovejte obnovovací kód.</color>
 }
-{^"<b>3 · Záloha už existuje</b>"
-  <color:#B35C00>Do Hlavní zálohy už zálohoval jiný počítač.</color>
-  <color:#B35C00>Zálohy se budou přepisovat. Platí stav počítače, který zálohoval naposledy.</color>
+{^"<b>3 · Záloha v účtu už existuje</b>"
+  <color:#B35C00>Na GitHubu už záloha je, založená jiným počítačem.</color>
+  <color:#B35C00>Sdílené nastavení se sloučí po položkách. U téže položky platí novější změna a appka upozorní, co přepsala.</color>
   --
   Zadejte stávající obnovovací kód. Nový kód se nevytváří.
   Obnovovací kód:
@@ -40,7 +40,8 @@
 {^"<b>4 · Záloha vypnutá</b>"
   Záloha nastavení je vypnutá.
   Zapnout ji můžete kdykoli v nastavení.
-  <color:#757575>Projekty na GitHubu zatím nejsou zálohované.</color>
+  <color:#757575>Sdílené nastavení se zatím nesynchronizuje na jiné počítače.</color>
+  <color:#757575>Profily prohlížeče zůstávají jen na tomto počítači.</color>
   [ Zapnout zálohu ]
 }
 }

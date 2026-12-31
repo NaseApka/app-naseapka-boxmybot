@@ -4,6 +4,8 @@
 # "GO <nonce>"; everything else before it is a remainder of the previous
 # connection.
 port=/dev/vport$(echo /sys/class/virtio-ports/vport*p"$1" | sed 's/.*vport//')
+# Its mount namespace is the one of the project (project-mount).
+echo $$ > "/run/boxmybot/serve-$1.pid"
 config=/run/boxmybot/sshd-$1
 cat > "$config" <<EOF
 HostKey /run/boxmybot/host_key

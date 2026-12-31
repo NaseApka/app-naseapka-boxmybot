@@ -148,10 +148,12 @@ impl<W: Write> Relay<W> {
             Event::CoreClosed => {
                 self.core = None;
                 self.asked.clear();
-                let lost = tr_args(
-                    "connector-interrupted",
-                    &[("app", crate::DISPLAY_NAME.into())],
-                );
+                let lost = crate::mcp::updating::message(&self.dir).unwrap_or_else(|| {
+                    tr_args(
+                        "connector-interrupted",
+                        &[("app", crate::DISPLAY_NAME.into())],
+                    )
+                });
                 for (_, line) in std::mem::take(&mut self.pending) {
                     let message: Value = serde_json::from_str(&line)?;
                     if is_opening(&message) && self.mode == Mode::Reconnect {
@@ -215,10 +217,12 @@ impl<W: Write> Relay<W> {
                     return self
                         .write(&json!({"jsonrpc": "2.0", "id": id, "result": {}}).to_string());
                 } else {
-                    let reason = tr_args(
-                        "connector-not-running",
-                        &[("app", crate::DISPLAY_NAME.into())],
-                    );
+                    let reason = crate::mcp::updating::message(&self.dir).unwrap_or_else(|| {
+                        tr_args(
+                            "connector-not-running",
+                            &[("app", crate::DISPLAY_NAME.into())],
+                        )
+                    });
                     return self.fail(id, &reason);
                 }
             }
@@ -655,6 +659,33 @@ mod tests {
             answer["result"]["content"][0]["text"],
             r#"{"projects":[{"access":false,"name":"web"}]}"#
         );
+        agent.close().unwrap();
+        core.stop();
+    }
+
+    #[test]
+    fn calls_during_an_update_get_the_updating_text() {
+        let dir = TempDir::new();
+        let core = Core::start(&dir.0);
+        let mut agent = Agent::start(&dir.0, Mode::Reconnect);
+        agent.initialize();
+        crate::mcp::updating::mark(&dir.0).unwrap();
+        core.stop();
+        // The first call may still reach the old pipe; the next one surely
+        // finds no core.
+        agent.list(1, json!({}));
+        assert_eq!(
+            agent.read()["error"]["message"],
+            crate::tools::APP_UPDATING_MESSAGE
+        );
+        agent.list(2, json!({}));
+        assert_eq!(
+            agent.read()["error"]["message"],
+            crate::tools::APP_UPDATING_MESSAGE
+        );
+        crate::mcp::updating::clear(&dir.0).unwrap();
+        let core = Core::start(&dir.0);
+        assert_eq!(agent.read()["method"], "notifications/tools/list_changed");
         agent.close().unwrap();
         core.stop();
     }

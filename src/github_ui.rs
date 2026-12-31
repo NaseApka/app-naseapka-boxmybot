@@ -22,11 +22,39 @@ enum Step {
         copied: bool,
     },
     Failed(String),
+    /// Signed in on GitHub, but the token could not be kept (a locked or
+    /// missing keyring): Try again only saves it again (U-122).
+    NotSaved {
+        error: String,
+        unsaved: Unsaved,
+    },
+}
+
+/// A token and its account that are not saved yet; only in memory.
+#[derive(Clone)]
+struct Unsaved {
+    token: String,
+    account: GithubAccount,
+}
+
+/// Why connecting failed; with the token when only saving failed.
+struct Failure {
+    error: String,
+    unsaved: Option<Unsaved>,
+}
+
+impl From<String> for Failure {
+    fn from(error: String) -> Self {
+        Failure {
+            error,
+            unsaved: None,
+        }
+    }
 }
 
 enum Done {
     Code(Result<DeviceCode, String>),
-    Connected(Result<GithubAccount, String>),
+    Connected(Result<GithubAccount, Failure>),
 }
 
 /// Stáhnout projekty (`github/R6`): the repositories of the account.
@@ -116,34 +144,55 @@ fn save_account(account: Option<GithubAccount>) -> Result<(), String> {
     })
 }
 
+/// Keeps the token and the account; on failure hands the token back so that
+/// Try again does not sign in again (U-122).
+fn keep(unsaved: Unsaved) -> Result<GithubAccount, Failure> {
+    keep_with(unsaved, |u| {
+        crate::vault::open()
+            .and_then(|vault| vault.set(github::TOKEN_ITEM, u.token.as_bytes()))
+            .and_then(|()| save_account(Some(u.account.clone())))
+    })
+}
+
+fn keep_with(
+    unsaved: Unsaved,
+    save: impl FnOnce(&Unsaved) -> Result<(), String>,
+) -> Result<GithubAccount, Failure> {
+    match save(&unsaved) {
+        Ok(()) => Ok(unsaved.account),
+        Err(error) => Err(Failure {
+            error,
+            unsaved: Some(unsaved),
+        }),
+    }
+}
+
 /// Waits for the user in the browser, then keeps the token and the account.
 #[cfg(feature = "auto-update")]
-fn finish_sign_in(code: DeviceCode) -> Result<GithubAccount, String> {
+fn finish_sign_in(code: DeviceCode) -> Result<GithubAccount, Failure> {
     let http = github::Ureq::default();
     let deadline = Instant::now() + Duration::from_secs(code.expires_in.max(60));
     let mut interval = code.interval.max(5);
     let token = loop {
         if Instant::now() >= deadline {
-            return Err(tr("github-expired"));
+            return Err(tr("github-expired").into());
         }
         std::thread::sleep(Duration::from_secs(interval));
         match github::poll_sign_in(&http, &code).map_err(|e| e.to_string())? {
             Poll::Pending => {}
             Poll::SlowDown(seconds) => interval = seconds.max(interval + 5),
             Poll::Token(token) => break token,
-            Poll::Denied => return Err(tr("github-denied")),
-            Poll::Expired => return Err(tr("github-expired")),
+            Poll::Denied => return Err(tr("github-denied").into()),
+            Poll::Expired => return Err(tr("github-expired").into()),
         }
     };
     let account = github::account(&http, &token).map_err(|e| e.to_string())?;
-    crate::vault::open()?.set(github::TOKEN_ITEM, token.as_bytes())?;
-    save_account(Some(account.clone()))?;
-    Ok(account)
+    keep(Unsaved { token, account })
 }
 
 #[cfg(not(feature = "auto-update"))]
-fn finish_sign_in(_: DeviceCode) -> Result<GithubAccount, String> {
-    Err("this build cannot reach GitHub".into())
+fn finish_sign_in(_: DeviceCode) -> Result<GithubAccount, Failure> {
+    Err(String::from("this build cannot reach GitHub").into())
 }
 
 #[cfg(feature = "auto-update")]
@@ -193,12 +242,27 @@ impl GithubPanel {
                     copied: false,
                 };
             }
-            Done::Code(Err(e)) | Done::Connected(Err(e)) => self.step = Step::Failed(e),
+            Done::Code(Err(e)) => self.step = Step::Failed(e),
+            Done::Connected(Err(Failure {
+                error,
+                unsaved: Some(unsaved),
+            })) => self.step = Step::NotSaved { error, unsaved },
+            Done::Connected(Err(Failure { error, .. })) => self.step = Step::Failed(error),
             Done::Connected(Ok(account)) => {
                 self.account = Some(Ok(Some(account)));
                 self.step = Step::Idle;
             }
         }
+    }
+
+    /// Try again after only saving failed: the same token, no new sign-in.
+    fn save_again(&mut self, unsaved: Unsaved) {
+        let (send, receive) = channel();
+        std::thread::spawn(move || {
+            let _ = send.send(Done::Connected(keep(unsaved)));
+        });
+        self.worker = Some(receive);
+        self.step = Step::Starting;
     }
 
     fn connect(&mut self) {
@@ -220,6 +284,7 @@ impl GithubPanel {
         }
         let account = self.account.get_or_insert_with(load_account).clone();
         let mut connect = false;
+        let mut save_again = None;
         let mut disconnect_now = false;
         let open = crate::app::dialog(ctx, "github", &tr("github-title"), |ui| {
             ui.set_max_width(520.0);
@@ -237,7 +302,11 @@ impl GithubPanel {
                     self.download_part(ui);
                     #[cfg(feature = "mcp")]
                     self.restore.show(ui);
+                    // Apart from the actions above, so a click on them never
+                    // lands on it after the content changes (U-123).
                     ui.add_space(8.0);
+                    ui.separator();
+                    ui.add_space(crate::style::DANGER_GAP);
                     if ui
                         .add(crate::style::danger_button(ui, &tr("github-disconnect")))
                         .clicked()
@@ -259,7 +328,7 @@ impl GithubPanel {
                         }
                     });
                 }
-                Ok(None) => self.not_connected(ui, &mut connect),
+                Ok(None) => self.not_connected(ui, &mut connect, &mut save_again),
             }
         });
         if !open {
@@ -268,6 +337,9 @@ impl GithubPanel {
         }
         if connect {
             self.connect();
+        }
+        if let Some(unsaved) = save_again {
+            self.save_again(unsaved);
         }
         if disconnect_now {
             self.disconnect_asked = false;
@@ -384,7 +456,12 @@ impl GithubPanel {
         }
     }
 
-    fn not_connected(&mut self, ui: &mut egui::Ui, connect: &mut bool) {
+    fn not_connected(
+        &mut self,
+        ui: &mut egui::Ui,
+        connect: &mut bool,
+        save_again: &mut Option<Unsaved>,
+    ) {
         if self.disconnected {
             ui.label(tr("github-disconnected"));
             ui.hyperlink_to(tr("github-revoke"), github::REVOKE_URL);
@@ -431,12 +508,51 @@ impl GithubPanel {
                     *connect = true;
                 }
             }
+            Step::NotSaved { error, unsaved } => {
+                ui.colored_label(ui.visuals().error_fg_color, error.as_str());
+                if ui.button(tr("github-try-again")).clicked() {
+                    *save_again = Some(unsaved.clone());
+                }
+            }
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_token_that_was_not_saved_stays_for_try_again() {
+        // U-122: a locked or missing keyring; Try again only saves again.
+        let account = GithubAccount {
+            id: 1,
+            login: "someone".into(),
+            name: None,
+        };
+        let unsaved = Unsaved {
+            token: "token-1".into(),
+            account,
+        };
+        let Err(failure) = keep_with(unsaved, |_| Err("keyring".into())) else {
+            panic!("saving failed");
+        };
+        let kept = failure.unsaved.clone().expect("the token stays");
+        assert_eq!(kept.token, "token-1");
+
+        let mut panel = GithubPanel::default();
+        let (send, receive) = channel();
+        send.send(Done::Connected(Err(failure))).unwrap();
+        panel.worker = Some(receive);
+        panel.poll_worker();
+        assert!(matches!(panel.step, Step::NotSaved { .. }));
+
+        let again = keep_with(kept, |u| {
+            assert_eq!(u.token, "token-1");
+            Ok(())
+        });
+        assert!(again.is_ok());
+    }
+
     use super::*;
 
     fn draw(panel: &mut GithubPanel, account: Option<GithubAccount>) -> String {

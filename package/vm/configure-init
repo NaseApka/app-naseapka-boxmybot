@@ -1,0 +1,32 @@
+#!/bin/sh
+# Init of the build machine (build.sh): installs the downloaded Debian
+# packages with their scripts in an emulated Linux of the target processor,
+# so that the host needs neither root nor an emulator of user programs.
+# Disk 1: tar of minbase with the downloaded packages, disk 2: the result.
+export PATH=/bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+for module in /modules/*.ko; do insmod "$module"; done
+mount -t tmpfs -o size=3g,mode=755 root /new
+tar xf /dev/vda -C /new || { echo "BOXMYBOT-FAIL unpack"; poweroff -f; }
+mount -t proc proc /new/proc
+mount -t sysfs sys /new/sys
+mount --bind /dev /new/dev
+cat > /new/tmp/configure <<'G'
+set -e
+export DEBIAN_FRONTEND=noninteractive PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8
+cd /var/cache/apt/archives
+dpkg -i --force-depends ./*.deb > /tmp/dpkg.log 2>&1 || true
+dpkg --configure -a >> /tmp/dpkg.log 2>&1 || { tail -40 /tmp/dpkg.log; exit 1; }
+[ -z "$(dpkg --audit)" ] || { dpkg --audit; exit 1; }
+rm -f /var/cache/apt/archives/*.deb /tmp/dpkg.log /tmp/configure
+G
+if chroot /new /bin/sh /tmp/configure; then
+    umount /new/proc /new/sys /new/dev
+    (cd /new && tar cf /dev/vdb .) && echo "BOXMYBOT-CONFIGURED"
+else
+    echo "BOXMYBOT-FAIL configure"
+fi
+sync
+poweroff -f

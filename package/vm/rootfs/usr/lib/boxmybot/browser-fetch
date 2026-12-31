@@ -1,0 +1,21 @@
+#!/bin/sh
+# browser-fetch <run user> <project user> <download> <file name>: moves a download of
+# the browser into ~/tmp/downloads of the project, written as the user of
+# the project, so the limit of ~/tmp holds (spec control.md §Ovládání
+# agentem). Prints the path and the size.
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+as=$1 user=$2 guid=$3 name=$4
+case $guid in */*|.*|'') echo "bad download" >&2; exit 2 ;; esac
+case $name in */*|.*|'') echo "bad name" >&2; exit 2 ;; esac
+src=/run/browser/downloads-$as/$guid
+[ -f "$src" ] || { echo "the download is missing" >&2; exit 3; }
+size=$(stat -c %s "$src")
+setpriv --reuid="$user" --regid="$user" --init-groups mkdir -p "/home/$user/tmp/downloads"
+if ! setpriv --reuid="$user" --regid="$user" --init-groups sh -c 'cat > "$1"' sh "/home/$user/tmp/downloads/$name" < "$src"; then
+    rm -f "/home/$user/tmp/downloads/$name"
+    echo "no_space $size" >&2
+    exit 4
+fi
+rm -f "$src"
+echo "/home/$user/tmp/downloads/$name $size"

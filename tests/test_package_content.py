@@ -1,7 +1,8 @@
 """Content of the built packages (spec features/app/distribution.md §Velikost
-balíčků, criterion 16): only files allowed by the lists in package/, no debug
-symbols, manual pages or build leftovers. Checks the package folders in dist/
-made by `make dist`; without them there is nothing to check."""
+balíčků, criterion 16; features/app/addons.md criterion 1): no browser, no
+debug symbols, manual pages or build leftovers. Checks the package folders in
+dist/ made by `make dist` or `make dev`; without them there is nothing to
+check."""
 
 import re
 import unittest
@@ -10,20 +11,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 FOLDER = re.compile(r"^boxmybot-.+-(x86_64|aarch64)-(linux|windows)$")
-# Added by prepare.sh next to the listed files of the archive.
-CHROMIUM_EXTRA = {"REVISION", "CHROMIUM_LICENSES.txt"}
 FORBIDDEN = re.compile(r"(\.pdb|\.debug|\.part|\.tmp|~)$|(^|/)(man|doc)/|(^|/)share/man/", re.I)
 
 
+VERSION = re.search(r'^version = "([^"]+)"', (ROOT / "Cargo.toml").read_text(encoding="utf-8"), re.M)[1]
+
+
 def folders():
+    """Package folders of the version in Cargo.toml; older ones may stay in dist/."""
     if not DIST.is_dir():
         return []
-    return [(p, FOLDER.match(p.name).group(2)) for p in sorted(DIST.iterdir()) if p.is_dir() and FOLDER.match(p.name)]
-
-
-def listed(platform):
-    text = (ROOT / "package" / "chromium" / f"files-{platform}.txt").read_text(encoding="utf-8")
-    return {line for line in text.splitlines() if line and not line.startswith("#")}
+    return [
+        (p, FOLDER.match(p.name).group(2))
+        for p in sorted(DIST.iterdir())
+        if p.is_dir() and FOLDER.match(p.name) and p.name.startswith(f"boxmybot-{VERSION}-")
+    ]
 
 
 def section_names(data: bytes) -> list[str]:
@@ -58,12 +60,11 @@ def elf_has_symbols(data: bytes) -> bool:
 
 
 class PackageContent(unittest.TestCase):
-    def test_chromium_has_only_listed_files(self):
-        for folder, platform in folders():
+    def test_no_browser_in_the_package(self):
+        for folder, _platform in folders():
             with self.subTest(folder=folder.name):
-                chromium = folder / "chromium"
-                found = {str(p.relative_to(chromium)).replace("\\", "/") for p in chromium.rglob("*") if p.is_file()}
-                self.assertEqual(found - CHROMIUM_EXTRA, listed(platform))
+                found = [p for p in folder.rglob("*") if "chrom" in p.name.lower()]
+                self.assertEqual(found, [])
 
     def test_no_debug_symbols_manuals_or_leftovers(self):
         for folder, platform in folders():
@@ -74,13 +75,6 @@ class PackageContent(unittest.TestCase):
                 self.assertEqual(bad, [])
                 program = folder / ("boxmybot.exe" if platform == "windows" else "boxmybot")
                 self.assertFalse(elf_has_symbols(program.read_bytes()), f"{program} has debug symbols")
-
-    def test_lists_name_no_test_programs_or_unused_languages(self):
-        for platform in ("linux", "windows"):
-            files = listed(platform)
-            self.assertFalse([f for f in files if "test" in f.lower() or f.endswith(".pak.info")])
-            languages = {f for f in files if f.startswith("locales/")}
-            self.assertEqual(languages, {"locales/cs.pak", "locales/en-US.pak"})
 
 
 if __name__ == "__main__":

@@ -60,16 +60,15 @@ irm https://github.com/NaseApka/app-naseapka-boxmybot/releases/latest/download/i
 5. Appka se po instalaci sama otevře. Příště ji najdete v nabídce Start jako
    **BoxMyBot**.
 
-Stejnou instalaci udělá i soubor `boxmybot-0.1.1-x86_64-windows-setup.exe`
+Stejnou instalaci udělá i soubor `boxmybot-0.3.0-x86_64-windows-setup.exe`
 z vydání appky.
 
 <a id="first-start"></a>
 
 ### První spuštění
 
-1. Úvodní obrazovka se zeptá, zda chcete appku používat v tomto účtu počítače,
-   nebo v samostatném. Samostatný účet odděluje vaše data od agenta nejlépe.
-   Odtud jde zobrazit i licenci.
+1. Úvodní obrazovka vás přivítá. Tlačítkem **Zobrazit licenci** si přečtete
+   licenci, tlačítkem **Pokračovat** s ní souhlasíte.
 2. Vyberte složku pro projekty:
 
    - Appka nabídne složku `BoxMyBot` ve vaší uživatelské složce. Nechte ji, nebo
@@ -103,7 +102,10 @@ kterému pošlete tento text a doplníte název svého antiviru:
 
 Appka na novou verzi upozorní v okně. Instalaci spustíte tam, nebo znovu
 příkazem pro instalaci. Starou verzi předem neodinstalovávejte. Příkazy, které
-agent právě spouštěl, se přeruší. Nastavení, projekty a Linux zůstanou.
+agent právě spouštěl, se přeruší. Nastavení, projekty a domovy projektů
+v Linuxu zůstanou. Přinese-li nová verze nový Linux, programy, které si agent
+doinstaloval, zmizí a agent si o ně řekne znovu; nainstalované doplňky appka
+při prvním spuštění Linuxu nainstaluje znovu sama.
 
 <a id="windows-uninstall"></a>
 

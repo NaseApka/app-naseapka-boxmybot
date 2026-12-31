@@ -271,7 +271,7 @@ pub fn list_directory(fs: &ProjectFs, path: &str) -> Result<Listing> {
 }
 
 /// `2026-12-10T09:30:00Z`
-fn timestamp(time: std::time::SystemTime) -> String {
+pub(crate) fn timestamp(time: std::time::SystemTime) -> String {
     let seconds = match time.duration_since(std::time::UNIX_EPOCH) {
         Ok(d) => d.as_secs(),
         Err(_) => return "-".to_owned(),

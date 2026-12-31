@@ -1,0 +1,15 @@
+#!/bin/sh
+# profile-import <user> <profile id>: unpacks a profile restored from the
+# backup from stdin into its directory, owned by its user (spec control.md
+# §Záloha profilu, Obnova). The tar is untrusted: no absolute paths, no
+# links out, no owners.
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+user=$1 id=$2
+case $id in *[!0-9a-f]*|'') echo "not an id of a profile" >&2; exit 2 ;; esac
+dir=/home/.bmb-profiles/$id
+rm -rf "$dir"
+mkdir -m 700 "$dir"
+chown "$user:$user" "$dir"
+setpriv --reuid="$user" --regid="$user" --init-groups \
+    tar -C "$dir" --no-same-owner --no-same-permissions --no-overwrite-dir -xf -

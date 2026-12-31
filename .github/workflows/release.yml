@@ -6,6 +6,13 @@ name: Release
 # environment `release` (secret RELEASE_SIGNING_KEY, only for tags v*) and
 # publishes the release, or leaves a draft for a human, by the channel and
 # `publish` in Cargo.toml (SPEC.md §Cesty vydání).
+#
+# Tag v<version>-rc.<n> is a release candidate (SPEC.md §Kandidát na vydání):
+# the same build, but it always stays a draft marked as a prerelease. It is
+# never published here, never becomes "latest", so the update channel and the
+# web never see it.
+#
+# Jobs run in parallel; only publish waits for all of them.
 on:
   push:
     tags: ["v*"]
@@ -14,20 +21,25 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  prepare:
     if: ${{ !startsWith(github.repository, 'NaseApka/template-') }}
     runs-on: ubuntu-24.04
     outputs:
       macos: ${{ steps.platforms.outputs.macos }}
-      prebuilt: ${{ steps.platforms.outputs.prebuilt }}
+      rc: ${{ steps.tag.outputs.rc }}
     steps:
       - uses: actions/checkout@v7
 
       - name: Tag odpovídá verzi v Cargo.toml
+        id: tag
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
-          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
-            echo "tag ${GITHUB_REF_NAME} neodpovídá verzi ${version} v Cargo.toml" >&2
+          if [ "${GITHUB_REF_NAME}" = "v${version}" ]; then
+            echo "rc=0" >> "$GITHUB_OUTPUT"
+          elif printf '%s\n' "${GITHUB_REF_NAME}" | grep -Eqx "v${version//./\\.}-rc\.[0-9]+"; then
+            echo "rc=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag ${GITHUB_REF_NAME} neodpovídá verzi ${version} v Cargo.toml (v${version} nebo v${version}-rc.<n>)" >&2
             exit 1
           fi
 
@@ -41,39 +53,25 @@ jobs:
         id: platforms
         run: |
           echo "macos=$(sed -n 's/^MACOS := *\([01]\) *$/\1/p' Makefile)" >> "$GITHUB_OUTPUT"
-          if [ -f package/prebuild.sh ]; then echo "prebuilt=1" >> "$GITHUB_OUTPUT"; fi
 
-      # Same toolchain shape as ci.yml and the aibox-rust image.
-      - name: Toolchain, mingw-w64 a NSIS
-        run: |
-          rustup toolchain install stable --profile minimal --component clippy,rustfmt
-          rustup default stable
-          rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-gnu
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 nsis zip
+  # Files only Linux can build (SPEC.md §Soubory sestavené na Linuxu), made
+  # once, in parallel with prepare and check, and shared by all packages.
+  prebuilt:
+    if: ${{ !startsWith(github.repository, 'NaseApka/template-') }}
+    runs-on: ubuntu-24.04
+    outputs:
+      prebuilt: ${{ steps.prebuilt.outputs.prebuilt }}
+    steps:
+      - uses: actions/checkout@v7
 
-      # release-files: other files of the release made by the app's
-      # package/release-files.sh, e.g. sources (SPEC.md §Automatická aktualizace).
-      - run: make check prebuilt dist release-files
-        env:
-          # The GitHub mirror of Alpine aports (package/release_sources.py).
-          GH_TOKEN: ${{ github.token }}
+      - id: prebuilt
+        run: if [ -f package/prebuild.sh ]; then echo "prebuilt=1" >> "$GITHUB_OUTPUT"; fi
+
+      - run: make prebuilt
+        if: ${{ steps.prebuilt.outputs.prebuilt == '1' }}
 
       - uses: actions/upload-artifact@v7
-        with:
-          name: packages-linux-windows
-          path: |
-            dist/*.zip
-            dist/*.tar.xz
-            dist/*-setup.exe
-            dist/release-files/
-          if-no-files-found: error
-          retention-days: 1
-          compression-level: 0
-
-      # Files only Linux can build (SPEC.md §Soubory sestavené na Linuxu).
-      - uses: actions/upload-artifact@v7
-        if: ${{ steps.platforms.outputs.macos == '1' && steps.platforms.outputs.prebuilt == '1' }}
+        if: ${{ steps.prebuilt.outputs.prebuilt == '1' }}
         with:
           name: prebuilt
           path: dist/prebuilt/
@@ -81,9 +79,121 @@ jobs:
           include-hidden-files: true
           retention-days: 1
 
+  # Same toolchain shape as ci.yml and the aibox-rust image.
+  check:
+    if: ${{ !startsWith(github.repository, 'NaseApka/template-') }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Toolchain a mingw-w64
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+          rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-gnu
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
+
+      - run: make check
+
+  linux:
+    needs: [prepare, prebuilt]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add x86_64-unknown-linux-gnu
+
+      - uses: actions/download-artifact@v8
+        if: ${{ needs.prebuilt.outputs.prebuilt == '1' }}
+        with:
+          name: prebuilt
+          path: dist/prebuilt/
+
+      - run: make linux
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-linux
+          path: dist/*.tar.xz
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  windows:
+    needs: [prepare, prebuilt]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Toolchain, mingw-w64 a NSIS
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add x86_64-pc-windows-gnu
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 nsis zip
+
+      - uses: actions/download-artifact@v8
+        if: ${{ needs.prebuilt.outputs.prebuilt == '1' }}
+        with:
+          name: prebuilt
+          path: dist/prebuilt/
+
+      - run: make windows
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-windows
+          path: |
+            dist/*.zip
+            dist/*-setup.exe
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  # Other files of the release made by the app's package/release-files.sh,
+  # e.g. sources (SPEC.md §Automatická aktualizace).
+  release-files:
+    needs: [prepare, prebuilt]
+    runs-on: ubuntu-24.04
+    outputs:
+      files: ${{ steps.files.outputs.files }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        if: ${{ needs.prebuilt.outputs.prebuilt == '1' }}
+        with:
+          name: prebuilt
+          path: dist/prebuilt/
+
+      - run: make release-files
+        env:
+          # The GitHub mirror of Alpine aports (package/release_sources.py).
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Má appka další soubory vydání?
+        id: files
+        run: if [ -n "$(ls -A dist/release-files)" ]; then echo "files=1" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ steps.files.outputs.files == '1' }}
+        with:
+          name: release-files
+          path: dist/release-files/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
+          compression-level: 0
+
   macos:
-    needs: build
-    if: ${{ needs.build.outputs.macos == '1' }}
+    needs: [prepare, prebuilt]
+    if: ${{ needs.prepare.outputs.macos == '1' }}
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
@@ -98,7 +208,7 @@ jobs:
       - run: cargo test --all-features --locked
 
       - uses: actions/download-artifact@v8
-        if: ${{ needs.build.outputs.prebuilt == '1' }}
+        if: ${{ needs.prebuilt.outputs.prebuilt == '1' }}
         with:
           name: prebuilt
           path: dist/prebuilt/
@@ -114,8 +224,12 @@ jobs:
           compression-level: 0
 
   publish:
-    needs: [build, macos]
-    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.macos.result == 'success' || needs.macos.result == 'skipped') }}
+    needs: [prepare, prebuilt, check, linux, windows, release-files, macos]
+    if: >-
+      ${{ !cancelled() && needs.prepare.result == 'success' && needs.check.result == 'success'
+      && needs.linux.result == 'success' && needs.windows.result == 'success'
+      && needs.release-files.result == 'success'
+      && (needs.macos.result == 'success' || needs.macos.result == 'skipped') }}
     runs-on: ubuntu-24.04
     # Holds RELEASE_SIGNING_KEY; allowed only for tags v* (doc/development.md §Nové vydání).
     environment: release
@@ -132,6 +246,12 @@ jobs:
           pattern: packages-*
           path: dist/
           merge-multiple: true
+
+      - uses: actions/download-artifact@v8
+        if: ${{ needs.release-files.outputs.files == '1' }}
+        with:
+          name: release-files
+          path: dist/release-files/
 
       # Growth over 10 % against the last release needs a record in
       # package/size-approvals.yaml (spec distribution.md §Velikost balíčků).
@@ -169,21 +289,25 @@ jobs:
       # signed description last; publishing makes it "latest" and, with
       # immutable releases on, locks its files. Nothing older is deleted.
       # With publish = "manual" the draft stays for a human to publish.
+      # A release candidate stays a draft prerelease whatever `publish` says.
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          RC: ${{ needs.prepare.outputs.rc }}
         run: |
           [ "$(python3 scripts/release.py channel "${GITHUB_REPOSITORY}")" = github ]
-          gh release create "${GITHUB_REF_NAME}" --verify-tag --draft \
+          if [ "$RC" = 1 ]; then prerelease=--prerelease; else prerelease=; fi
+          gh release create "${GITHUB_REF_NAME}" --verify-tag --draft $prerelease \
             --title "${GITHUB_REF_NAME}" --generate-notes --notes-file dist/release-notes.md
           gh release upload "${GITHUB_REF_NAME}" \
             dist/*.zip dist/*.tar.xz $(ls dist/*-setup.exe dist/*.dmg 2>/dev/null) \
             $(ls dist/release-files/* 2>/dev/null) dist/install/install.sh dist/install/install.ps1
           gh release upload "${GITHUB_REF_NAME}" dist/release.json dist/release.json.sig
-          publish=$(python3 scripts/release.py publish)
-          if [ "$publish" = auto ]; then
+          url=$(gh release view "${GITHUB_REF_NAME}" --json url --jq .url)
+          if [ "$RC" = 1 ]; then
+            echo "Kandidát na vydání (koncept, předběžné vydání, nezveřejňuje se): ${url}" | tee -a "$GITHUB_STEP_SUMMARY"
+          elif [ "$(python3 scripts/release.py publish)" = auto ]; then
             gh release edit "${GITHUB_REF_NAME}" --draft=false --latest
           else
-            url=$(gh release view "${GITHUB_REF_NAME}" --json url --jq .url)
             echo "Koncept vydání čeká na zveřejnění člověkem: ${url}" | tee -a "$GITHUB_STEP_SUMMARY"
           fi

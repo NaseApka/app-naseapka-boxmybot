@@ -1,0 +1,17 @@
+{
+  "DefaultSearchProviderEnabled": false,
+  "BrowserSignin": 0,
+  "SyncDisabled": true,
+  "ComponentUpdatesEnabled": false,
+  "MetricsReportingEnabled": false,
+  "SafeBrowsingProtectionLevel": 0,
+  "SearchSuggestEnabled": false,
+  "NetworkPredictionOptions": 2,
+  "PromotionalTabsEnabled": false,
+  "TranslateEnabled": false,
+  "SpellcheckEnabled": false,
+  "BackgroundModeEnabled": false,
+  "ShowHomeButton": false,
+  "HomepageIsNewTabPage": true,
+  "RestoreOnStartup": 5
+}

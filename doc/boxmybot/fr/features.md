@@ -47,8 +47,10 @@ guides cités.
   vérification « tout fonctionne » ne peut pas être lancée quand le travail est
   arrêté.
 - **Demandes de l'agent** en haut de la fenêtre : pour un projet, une adresse
-  sur Internet, l'activation de la sauvegarde, un serveur distant ou des
-  réglages issus d'un modèle. Vous autorisez ou refusez chacune.
+  sur Internet, l'activation de la sauvegarde, ou un serveur distant. Vous autorisez ou refusez chacune. Une demande
+  de module (par exemple **Navigateur**) a les boutons **Installer** et
+  **Refuser** et affiche la progression de l'installation ; l'appli ne
+  propose plus un module refusé, qu'on peut installer dans les Paramètres.
 - **Erreurs avec conseil** : quand quelque chose ne fonctionne plus (Linux
   s'arrête de manière inattendue ou ne répond pas, la même erreur se répète),
   la fenêtre le signale et propose une vérification.
@@ -65,7 +67,16 @@ guides cités.
   une commande, le serveur web, Internet, une adresse autorisée et une non
   autorisée, votre navigateur et la connexion avec l'agent. En cas d'erreur,
   donne un conseil et propose de **Copier** un texte pour l'IA. On peut aussi
-  la lancer avec la commande `boxmybot --test`.
+  la lancer avec la commande `boxmybot --test`. Si le module Navigateur n'est
+  pas installé, sa vérification est ignorée.
+- **Mode de Linux** près de la taille du disque de Linux : « Linux fonctionne
+  avec la virtualisation rapide. » ou « Linux fonctionne en mode logiciel
+  lent. ». Sous Windows, le mode lent a un bouton **Accélérer** : il active la
+  fonctionnalité Windows Hypervisor Platform (Windows demande les droits
+  d'administrateur). L'accélération prend effet après un redémarrage de
+  Windows que vous planifiez vous-même ; l'appli ne redémarre pas
+  l'ordinateur. Si la virtualisation est désactivée dans les réglages
+  BIOS/UEFI de l'ordinateur, l'appli le signale.
 - **Sauvegarde sur GitHub** : connexion du compte GitHub, téléchargement des
   projets depuis GitHub (**Télécharger des projets depuis GitHub**) et
   déconnexion.
@@ -77,9 +88,7 @@ guides cités.
 
 - **Adresses autorisées** : les adresses sur Internet auxquelles le projet a
   droit en plus de la liste par défaut. Vous ajoutez ou retirez une adresse ;
-  les **ensembles d'adresses** (p. ex. GitHub ou npm) s'ajoutent en un clic. En
-  mode avancé, s'affichent aussi le protocole, le port et la liste des
-  connexions bloquées, que l'on peut autoriser en les cochant.
+  les **ensembles d'adresses** (p. ex. GitHub ou npm) s'ajoutent en un clic. Après avoir déplié **Détails**, s'affichent aussi le protocole, le port et la liste des connexions bloquées, que l'on peut autoriser en les cochant.
 - **Modifications et versions** : l'agent travaille dans des modifications
   nommées et enregistre des états. Vous pouvez **Accepter**, **Mettre de
   côté** ou **Abandonner** une modification, **Revenir à un état antérieur**,
@@ -104,20 +113,33 @@ guides cités.
 - **Texte pour les instructions du projet** : texte facultatif pour Claude ou
   Codex avec un bouton Copier ; l'agent sait alors qu'il doit passer par
   BoxMyBot.
+- **Fermer le projet** : arrête les commandes, le navigateur et la connexion
+  du projet avec Linux et indique ce qui a été arrêté et quelles modifications
+  restent non enregistrées ou non envoyées. L’agent garde son accès.
 - **Réinitialiser l'environnement** (supprime le dossier personnel du projet
   dans Linux, les fichiers du projet restent) et **Supprimer le projet**.
+- **Navigateur du projet** : rattachement d'un profil du navigateur des
+  Réglages (**Rattacher** et **Détacher**) et **Ouvrir le navigateur** : le
+  navigateur du projet dans un onglet de votre navigateur habituel. Vous
+  pouvez vous y connecter à des services ; l'agent travaille ensuite avec
+  cette connexion selon le mode du profil.
 
 <a id="settings"></a>
 
 ## Réglages
 
-- **Apparence** (clair, sombre, comme le système) et **Mode de la fenêtre** :
-  le mode débutant masque les détails techniques, le mode avancé les affiche.
+- **Apparence** (clair, sombre, comme le système). La fenêtre n'a qu'un seul mode ; les détails techniques se trouvent dans la section concernée, après avoir déplié **Détails**.
 - **Lancer à l'ouverture de session** : activé dès l'installation, pour que
   l'agent puisse se connecter à tout moment.
 - **Rechercher les mises à jour.** Installation automatique d'une nouvelle
   version : **Pas encore disponible** ; installez la nouvelle version avec la
   commande du [guide](installation.md).
+- **Modules** : liste des modules (pour l'instant **Navigateur**) avec
+  description, état et espace occupé une fois installé, et boutons
+  **Installer** et **Désinstaller**.
+- **Accélération de Linux** (Windows uniquement) : état de la fonctionnalité
+  Windows Hypervisor Platform et bouton **Accélérer** si elle n'est pas
+  activée.
 - **Mémoire pour Linux** : au maximum la moitié de la mémoire de l'ordinateur ;
   effet au prochain démarrage de Linux.
 - **Sauvegarde des réglages** et **Sauvegarde des mots de passe** : réglages,
@@ -128,6 +150,11 @@ guides cités.
   de passe ni contenu de fichiers ([Installation et
   désinstallation](installation.md)).
 - Sous Linux, **Désinstaller BoxMyBot**.
+- **Profils du navigateur** : profils avec des connexions enregistrées, leur
+  mode pour l'agent (**Consultation seule** ou **Contrôle complet**), le
+  projet auquel ils sont rattachés et l'état de la sauvegarde. Les profils ne
+  sont sauvegardés qu'avec la sauvegarde des mots de passe activée ; sinon,
+  ils ne sont que sur cet ordinateur.
 
 <a id="tray"></a>
 
@@ -142,10 +169,9 @@ du système.
 
 <a id="first-start"></a>
 
-## Écran d'accueil et compte distinct
+## Écran d'accueil
 
-Au premier lancement, l'appli demande si vous voulez l'utiliser dans ce compte
-d'ordinateur ou dans un compte distinct. En continuant, vous acceptez la
-licence (**Afficher la licence**). Le choix **Je veux un compte distinct**
-prépare un texte pour une IA qui vous guidera dans la création du compte
-([Compte d'ordinateur distinct](separate-account.md)).
+Au premier lancement, l'appli affiche un message de bienvenue et une note sur
+la licence. Le bouton **Afficher la licence** permet de la lire ; avec le
+bouton **Continuer**, vous l'acceptez et l'appli passe au choix du dossier des
+projets.

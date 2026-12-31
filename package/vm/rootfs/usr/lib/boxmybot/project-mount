@@ -1,0 +1,33 @@
+#!/bin/sh
+# project-mount <port> <ssh port> <user> <first> <second>: connects ~/project of the
+# user to the SFTP server of the core on a data port, without SSH (spec
+# runtime.md §Datový port složky projektu). The core sends the first token
+# on the port, the script answers with the second; only after "go" from the
+# core the port goes to sshfs of the user. Anything before the first token
+# is a remainder of an earlier session.
+set -eu
+port=$1 ssh=$2 user=$3 first=$4 second=$5
+for n in "$port" "$ssh"; do case $n in *[!0-9]*|'') exit 2 ;; esac; done
+dev=/dev/vport$(echo /sys/class/virtio-ports/vport*p"$port" | sed 's/.*vport//')
+[ -c "$dev" ]
+home=/home/$user
+id "$user" >/dev/null
+# The namespace of the project: the one its SSH sessions live in.
+namespace=$(cat "/run/boxmybot/serve-$ssh.pid")
+[ -n "$namespace" ]
+exec 3<>"$dev"
+echo ready
+timeout 5 grep -m 1 -a -q -x -F -e "$first" <&3
+printf '\n%s\n' "$second" >&3
+echo paired
+read -r word
+[ "$word" = go ]
+# The server in the core answers one request at a time; larger reads and
+# writes (its packets may have 256 KiB) need fewer round trips.
+procs=/run/cgroup/$user/main/cgroup.procs
+setsid sh -c 'echo $$ > "$1"; shift; exec "$@"' sh "$procs" \
+    nsenter -t "$namespace" -m \
+    setpriv --reuid="$user" --regid="$user" --init-groups --reset-env \
+    sshfs -f :/ "$home/project" \
+    -o "passive,idmap=none,default_permissions,uid=$(id -u "$user"),gid=$(id -g "$user"),dcache_timeout=1,attr_timeout=1,entry_timeout=1,negative_timeout=0,max_conns=1,max_read=131072,max_write=131072" \
+    <&3 >&3 2>>"/run/boxmybot/mount-$port.log" &

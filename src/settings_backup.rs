@@ -1,28 +1,35 @@
 //! Záloha nastavení do servisního repozitáře (spec
-//! features/backup/settings.md, `backup/R1`, `backup/R6`, `backup/R7`,
-//! `templates/R4`). Only the core writes it, through the API of GitHub;
-//! Linux and agents never see it. Passwords (`secrets.age`) wait for the
-//! decision about encryption and are not written yet.
+//! features/backup/settings.md, `backup/R1`–`backup/R7`, `templates/R4`).
+//! Only the core writes it, through the API of GitHub; Linux and agents never
+//! see it. The repository has three layers: `machines/<machine_id>/` of each
+//! computer and `shared/` common to all, merged item by item
+//! ([`crate::backup_sync`]).
 
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+pub use crate::backup_side::{
+    Poke, pending_profile, pending_profiles_dir, poke_changed, queue_profile, serve,
+};
+use crate::backup_sync::{self as bs, Item, Items};
 use crate::github::Http;
 
 pub const REPO_NAME: &str = "boxmybot-settings";
 pub const MARKER: &str = "boxmybot-backup.json";
+pub const FORMAT: u32 = 2;
 const API: &str = "https://api.github.com";
-pub const NAME_LIMIT: usize = 60;
+pub const APP_FILE: &str = "shared/app.json";
+pub const SECRETS_FILE: &str = "shared/secrets.age";
+const PROJECTS_DIR: &str = "shared/projects/";
 
 /// `boxmybot-backup.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manifest {
     pub format: u32,
-    pub backups: Vec<BackupEntry>,
     /// Check value of the recovery code (`backup/R3`), age in base64.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code_check: Option<String>,
@@ -31,141 +38,108 @@ pub struct Manifest {
     pub kdf_salt: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BackupEntry {
-    pub backup_id: String,
-    pub name: String,
-    pub created_at: u64,
-}
-
-/// `backups/<id>/backup.json`: who wrote last.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BackupInfo {
-    pub name: String,
-    pub computer: String,
-    pub system: String,
-    pub app_version: String,
-    pub updated_at: u64,
-}
-
-/// A backup of the repository as the window lists it (`backup/R7`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Listed {
-    pub entry: BackupEntry,
-    pub info: Option<BackupInfo>,
-}
-
-/// One project in `projects.json`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProjectRecord {
-    /// Name of the folder in the root.
-    pub folder: String,
-    /// `<owner>/<name>` of the project's backup.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub repository: Option<String>,
-    pub config: crate::store::ProjectConfig,
-    pub secret_names: Vec<String>,
-}
-
-/// What this computer backs up, file by file of its folder.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Content {
-    /// Paths inside `backups/<id>/` and their bytes.
-    pub files: BTreeMap<String, Vec<u8>>,
-    /// Zips of templates at the root of the repository.
-    pub templates: BTreeMap<String, Vec<u8>>,
-    /// Passwords and secrets before encryption; `None` while the backup of
-    /// passwords is off (`backup/R2`, `backup/R3`).
-    pub secrets: Option<Vec<u8>>,
-}
-
-impl Content {
-    /// Changes only when what is backed up changes.
-    pub fn fingerprint(&self) -> String {
-        let mut data = Vec::new();
-        let secrets = self
-            .secrets
-            .iter()
-            .map(|b| ("secrets.age".to_owned(), b.clone()));
-        let all: Vec<(String, Vec<u8>)> = secrets.collect();
-        for (path, bytes) in self
-            .files
-            .iter()
-            .chain(self.templates.iter())
-            .chain(all.iter().map(|(p, b)| (p, b)))
-        {
-            data.extend_from_slice(path.as_bytes());
-            data.push(0);
-            data.extend_from_slice(ring::digest::digest(&ring::digest::SHA256, bytes).as_ref());
+impl Manifest {
+    pub fn new() -> Self {
+        Self {
+            format: FORMAT,
+            code_check: None,
+            kdf_salt: None,
         }
-        let digest = ring::digest::digest(&ring::digest::SHA256, &data);
-        digest.as_ref().iter().map(|b| format!("{b:02x}")).collect()
     }
 }
 
-/// The settings without paths of this computer except `root_dir`.
-pub fn settings_json(settings: &crate::settings::Settings) -> Value {
-    json!({
-        "root_dir": settings.root_dir,
-        "update_check": settings.update_check,
-        "theme": settings.theme,
-        "language": settings.language,
-        "ui_mode": settings.ui_mode,
-        "vm_memory_mb": settings.vm_memory_mb,
-    })
+impl Default for Manifest {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
-/// Projects with data: their folder name, backup, network and servers
-/// without passwords, names of secrets.
-pub fn projects_json(
-    state: &crate::store::State,
-    projects: &crate::store::ProjectsFile,
-    secret_names: &dyn Fn(&str) -> Vec<String>,
-) -> Vec<ProjectRecord> {
-    state
-        .projects
-        .iter()
-        .map(|p| ProjectRecord {
-            folder: p
-                .path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned(),
-            repository: p.backup.as_ref().map(|b| b.repository.clone()),
-            config: projects.get(&p.path),
-            secret_names: secret_names(&p.project_id),
-        })
-        .collect()
+/// `machines/<machine_id>/machine.json`: the layer of one computer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MachineRecord {
+    pub name: String,
+    pub system: String,
+    pub app_version: String,
+    pub updated_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_dir: Option<PathBuf>,
+    /// Downloaded projects: `project_id` → folder name in `root_dir`.
+    #[serde(default)]
+    pub projects: BTreeMap<String, String>,
+    /// Attached profiles: `profile_id` → `project_id`.
+    #[serde(default)]
+    pub profiles: BTreeMap<String, String>,
+}
+
+impl MachineRecord {
+    /// Equal apart from the time of writing.
+    pub fn same_content(&self, other: &Self) -> bool {
+        Self {
+            updated_at: 0,
+            ..self.clone()
+        } == Self {
+            updated_at: 0,
+            ..other.clone()
+        }
+    }
+}
+
+/// State of the backup for the window (`backup/R7`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    #[default]
+    BackedUp,
+    PendingUpload,
+    Error,
+}
+
+/// A local value another computer's newer change replaced, until the user
+/// closes the notice (`backup/R7`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Notice {
+    pub item: String,
+    pub computer: String,
+    /// The overwritten value; never for passwords and secrets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+}
+
+/// This computer's part of `state.yaml` (`backup/R6`, `backup/R7`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Local {
+    pub enabled: bool,
+    pub repository: Option<String>,
+    /// Random id of this computer in the repository.
+    pub machine_id: Option<String>,
+    /// Passwords are backed up: the identity of the code is in the
+    /// credential store (`backup/R3`).
+    pub secrets_enabled: bool,
+    /// Commit of the last synchronization (the last common version).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub synced_commit: Option<String>,
+    pub status: Status,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_success_at: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notices: Vec<Notice>,
+    /// The window offered the backup after connecting GitHub.
+    pub offered: bool,
+}
+
+/// A new random id (`machine_id`, `project_id` of the backup).
+pub fn new_id() -> Result<String, String> {
+    let id = crate::secrets::random_hex().map_err(|e| e.to_string())?;
+    Ok(id.chars().take(16).collect())
 }
 
 fn pretty(value: &impl Serialize) -> Vec<u8> {
     let mut text = serde_json::to_vec_pretty(value).unwrap_or_default();
     text.push(b'\n');
     text
-}
-
-/// The content of this computer's folder. `info` is written as is.
-pub fn content(
-    settings: Value,
-    projects: &[ProjectRecord],
-    templates: &[crate::templates::ProjectTemplate],
-    template_zip: &dyn Fn(&crate::templates::ProjectTemplate) -> Option<Vec<u8>>,
-) -> Content {
-    let mut out = Content::default();
-    out.files.insert("settings.json".into(), pretty(&settings));
-    out.files.insert("projects.json".into(), pretty(&projects));
-    out.files.insert(
-        "templates.json".into(),
-        pretty(&json!({ "templates": templates })),
-    );
-    for t in templates {
-        if let Some(zip) = template_zip(t) {
-            out.templates
-                .insert(format!("templates/{}/{}.zip", t.id, t.version), zip);
-        }
-    }
-    out
 }
 
 /// GitHub of the connected account.
@@ -179,7 +153,23 @@ pub struct Hub<'a> {
 pub enum CommitError {
     /// The repository is gone; it is not made again without the user.
     Gone,
+    /// Another computer wrote first: read again, merge, write.
+    Conflict,
     Other(String),
+}
+
+impl From<String> for CommitError {
+    fn from(e: String) -> Self {
+        CommitError::Other(e)
+    }
+}
+
+/// The repository at one commit: paths and blob ids.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Snapshot {
+    pub commit: String,
+    pub branch: String,
+    pub files: BTreeMap<String, String>,
 }
 
 impl Hub<'_> {
@@ -211,18 +201,7 @@ impl Hub<'_> {
     /// missing.
     pub fn read(&self, repository: &str, path: &str) -> Result<Option<Vec<u8>>, String> {
         match self.call("GET", &format!("/repos/{repository}/contents/{path}"), None)? {
-            (200, value) => {
-                let text: String = value["content"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .chars()
-                    .filter(|c| !c.is_whitespace())
-                    .collect();
-                base64::engine::general_purpose::STANDARD
-                    .decode(text)
-                    .map(Some)
-                    .map_err(|e| e.to_string())
-            }
+            (200, value) => decode(&value).map(Some),
             (404, _) => Ok(None),
             (status, _) => Err(format!("GitHub answered {status} for {path}")),
         }
@@ -252,20 +231,11 @@ impl Hub<'_> {
         Ok(None)
     }
 
-    /// Makes the private repository with Hlavní záloha (`backup/R1`).
-    pub fn create(&self, now: u64) -> Result<(String, Manifest), String> {
+    /// Makes the private repository (`backup/R1`).
+    pub fn create(&self) -> Result<(String, Manifest), String> {
         let repo = crate::github::create_private_repo(self.http, self.token, REPO_NAME)
             .map_err(|e| e.to_string())?;
-        let manifest = Manifest {
-            format: 1,
-            backups: vec![BackupEntry {
-                backup_id: new_id()?,
-                name: crate::i18n::tr("settings-backup-main"),
-                created_at: now,
-            }],
-            code_check: None,
-            kdf_salt: None,
-        };
+        let manifest = Manifest::new();
         let body = json!({
             "message": "BoxMyBot: settings backup",
             "content": base64::engine::general_purpose::STANDARD.encode(pretty(&manifest)),
@@ -278,242 +248,391 @@ impl Hub<'_> {
         Ok((repo.full_name, manifest))
     }
 
-    /// The list of backups, `boxmybot-backup.json`.
+    /// `boxmybot-backup.json`.
     pub fn manifest(&self, repository: &str) -> Result<Manifest, String> {
         let bytes = self
             .read(repository, MARKER)?
-            .ok_or("the repository has no list of backups")?;
+            .ok_or("the repository has no backup marker")?;
         serde_json::from_slice(&bytes).map_err(|e| format!("{MARKER}: {e}"))
     }
 
-    /// Writes the list of backups.
-    pub fn save_manifest(&self, repository: &str, manifest: &Manifest) -> Result<(), String> {
-        let mut files = BTreeMap::new();
-        files.insert(MARKER.to_owned(), Some(pretty(manifest)));
-        self.commit(repository, &files, "BoxMyBot: recovery code")
-            .map_err(|e| format!("{e:?}"))
-    }
-
-    /// Every `secrets.age` the repository ever had, of all backups
-    /// (`backup/R4`, Kód unikl).
-    pub fn secrets_history(
-        &self,
-        repository: &str,
-        manifest: &Manifest,
-    ) -> Result<Vec<Vec<u8>>, String> {
-        let mut out = Vec::new();
-        for backup in &manifest.backups {
-            let path = format!("backups/{}/secrets.age", backup.backup_id);
-            let (status, commits) = self.call(
-                "GET",
-                &format!("/repos/{repository}/commits?path={path}&per_page=100"),
-                None,
-            )?;
-            if status != 200 {
-                continue;
-            }
-            for commit in commits.as_array().into_iter().flatten() {
-                let Some(sha) = commit["sha"].as_str() else {
-                    continue;
-                };
-                if let Some(bytes) = self.read(repository, &format!("{path}?ref={sha}"))? {
-                    out.push(bytes);
-                }
-            }
-        }
-        Ok(out)
-    }
-
-    /// Backups with who wrote them last (`backup/R7`).
-    pub fn list(&self, repository: &str, manifest: &Manifest) -> Result<Vec<Listed>, String> {
-        let mut out = Vec::new();
-        for entry in &manifest.backups {
-            let info = self
-                .read(
-                    repository,
-                    &format!("backups/{}/backup.json", entry.backup_id),
-                )?
-                .and_then(|b| serde_json::from_slice(&b).ok());
-            out.push(Listed {
-                entry: entry.clone(),
-                info,
-            });
-        }
-        Ok(out)
-    }
-
-    /// One commit with `files` (path → bytes, `None` deletes) on top of the
-    /// newest one; a concurrent commit of another computer makes it read
-    /// the new state and try again (`backup/R1`).
-    pub fn commit(
-        &self,
-        repository: &str,
-        files: &BTreeMap<String, Option<Vec<u8>>>,
-        message: &str,
-    ) -> Result<(), CommitError> {
-        let other = CommitError::Other;
-        let (status, repo) = self
-            .call("GET", &format!("/repos/{repository}"), None)
-            .map_err(other)?;
+    /// The newest commit of the default branch and its files.
+    pub fn snapshot(&self, repository: &str) -> Result<Snapshot, CommitError> {
+        let (status, repo) = self.call("GET", &format!("/repos/{repository}"), None)?;
         if status == 404 {
             return Err(CommitError::Gone);
         }
         let branch = repo["default_branch"].as_str().unwrap_or("main").to_owned();
-        for _ in 0..5 {
-            let head = self
-                .ok(
-                    "GET",
-                    &format!("/repos/{repository}/git/ref/heads/{branch}"),
-                    None,
-                )
-                .map_err(other)?;
-            let parent = head["object"]["sha"]
-                .as_str()
-                .unwrap_or_default()
-                .to_owned();
-            let commit = self
-                .ok(
-                    "GET",
-                    &format!("/repos/{repository}/git/commits/{parent}"),
-                    None,
-                )
-                .map_err(other)?;
-            let mut tree = Vec::new();
-            for (path, bytes) in files {
-                match bytes {
-                    Some(bytes) => {
-                        let blob = self
-                            .ok(
-                                "POST",
-                                &format!("/repos/{repository}/git/blobs"),
-                                Some(&json!({
-                                    "content": base64::engine::general_purpose::STANDARD.encode(bytes),
-                                    "encoding": "base64",
-                                })),
-                            )
-                            .map_err(other)?;
-                        tree.push(json!({"path": path, "mode": "100644", "type": "blob", "sha": blob["sha"]}));
-                    }
-                    None => {
-                        tree.push(json!({"path": path, "mode": "100644", "type": "blob", "sha": Value::Null}));
-                    }
-                }
-            }
-            let new_tree = self
-                .ok(
+        let head = self.ok(
+            "GET",
+            &format!("/repos/{repository}/git/ref/heads/{branch}"),
+            None,
+        )?;
+        let commit = head["object"]["sha"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        let files = self.files_at(repository, &commit)?;
+        Ok(Snapshot {
+            commit,
+            branch,
+            files,
+        })
+    }
+
+    fn files_at(&self, repository: &str, commit: &str) -> Result<BTreeMap<String, String>, String> {
+        let c = self.ok(
+            "GET",
+            &format!("/repos/{repository}/git/commits/{commit}"),
+            None,
+        )?;
+        let tree = c["tree"]["sha"].as_str().unwrap_or_default();
+        let listed = self.ok(
+            "GET",
+            &format!("/repos/{repository}/git/trees/{tree}?recursive=1"),
+            None,
+        )?;
+        Ok(listed["tree"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|e| e["type"] == "blob")
+            .filter_map(|e| {
+                Some((
+                    e["path"].as_str()?.to_owned(),
+                    e["sha"].as_str()?.to_owned(),
+                ))
+            })
+            .collect())
+    }
+
+    /// Bytes of a blob.
+    pub fn blob(&self, repository: &str, sha: &str) -> Result<Vec<u8>, String> {
+        let value = self.ok("GET", &format!("/repos/{repository}/git/blobs/{sha}"), None)?;
+        decode(&value)
+    }
+
+    /// One commit with `files` (path → bytes, `None` deletes) on top of
+    /// `on`; returns the new commit. A commit of another computer in the
+    /// meantime gives [`CommitError::Conflict`] (`backup/R1`).
+    pub fn commit_on(
+        &self,
+        repository: &str,
+        on: &Snapshot,
+        files: &BTreeMap<String, Option<Vec<u8>>>,
+        message: &str,
+    ) -> Result<String, CommitError> {
+        if files.is_empty() {
+            return Ok(on.commit.clone());
+        }
+        let commit = self.ok(
+            "GET",
+            &format!("/repos/{repository}/git/commits/{}", on.commit),
+            None,
+        )?;
+        let mut tree = Vec::new();
+        for (path, bytes) in files {
+            let sha = match bytes {
+                Some(bytes) => self.ok(
                     "POST",
-                    &format!("/repos/{repository}/git/trees"),
-                    Some(&json!({"base_tree": commit["tree"]["sha"], "tree": tree})),
-                )
-                .map_err(other)?;
-            if new_tree["sha"] == commit["tree"]["sha"] {
-                return Ok(()); // nothing changed
-            }
-            let new_commit = self
-                .ok(
-                    "POST",
-                    &format!("/repos/{repository}/git/commits"),
-                    Some(
-                        &json!({"message": message, "tree": new_tree["sha"], "parents": [parent]}),
-                    ),
-                )
-                .map_err(other)?;
-            let (status, _) = self
-                .call(
-                    "PATCH",
-                    &format!("/repos/{repository}/git/refs/heads/{branch}"),
-                    Some(&json!({"sha": new_commit["sha"], "force": false})),
-                )
-                .map_err(other)?;
-            match status {
-                200 => return Ok(()),
-                // Another computer was faster: again on top of its commit.
-                409 | 422 => continue,
-                404 => return Err(CommitError::Gone),
-                status => return Err(other(format!("GitHub answered {status} moving {branch}"))),
+                    &format!("/repos/{repository}/git/blobs"),
+                    Some(&json!({
+                        "content": base64::engine::general_purpose::STANDARD.encode(bytes),
+                        "encoding": "base64",
+                    })),
+                )?["sha"]
+                    .clone(),
+                None if on.files.contains_key(path) => Value::Null,
+                None => continue,
+            };
+            tree.push(json!({"path": path, "mode": "100644", "type": "blob", "sha": sha}));
+        }
+        if tree.is_empty() {
+            return Ok(on.commit.clone());
+        }
+        let new_tree = self.ok(
+            "POST",
+            &format!("/repos/{repository}/git/trees"),
+            Some(&json!({"base_tree": commit["tree"]["sha"], "tree": tree})),
+        )?;
+        if new_tree["sha"] == commit["tree"]["sha"] {
+            return Ok(on.commit.clone());
+        }
+        let made = self.ok(
+            "POST",
+            &format!("/repos/{repository}/git/commits"),
+            Some(&json!({"message": message, "tree": new_tree["sha"], "parents": [on.commit]})),
+        )?;
+        let (status, _) = self.call(
+            "PATCH",
+            &format!("/repos/{repository}/git/refs/heads/{}", on.branch),
+            Some(&json!({"sha": made["sha"], "force": false})),
+        )?;
+        match status {
+            200 => Ok(made["sha"].as_str().unwrap_or_default().to_owned()),
+            409 | 422 => Err(CommitError::Conflict),
+            404 => Err(CommitError::Gone),
+            status => Err(CommitError::Other(format!(
+                "GitHub answered {status} moving {}",
+                on.branch
+            ))),
+        }
+    }
+
+    /// Every version a file ever had (`backup/R4`, Kód unikl).
+    pub fn history(&self, repository: &str, path: &str) -> Result<Vec<Vec<u8>>, String> {
+        let (status, commits) = self.call(
+            "GET",
+            &format!("/repos/{repository}/commits?path={path}&per_page=100"),
+            None,
+        )?;
+        let mut out = Vec::new();
+        if status != 200 {
+            return Ok(out);
+        }
+        for commit in commits.as_array().into_iter().flatten() {
+            let Some(sha) = commit["sha"].as_str() else {
+                continue;
+            };
+            if let Some(bytes) = self.read(repository, &format!("{path}?ref={sha}"))? {
+                out.push(bytes);
             }
         }
-        Err(other(
-            "other computers kept writing; try again later".into(),
-        ))
+        Ok(out)
     }
 }
 
-fn new_id() -> Result<String, String> {
-    let id = crate::secrets::random_hex().map_err(|e| e.to_string())?;
-    Ok(id.chars().take(12).collect())
-}
-
-/// A new backup of the repository (`backup/R7`): a non-empty, unique name of
-/// at most [`NAME_LIMIT`] characters.
-pub fn add_backup(manifest: &mut Manifest, name: &str, now: u64) -> Result<String, String> {
-    let name = name.trim();
-    if name.is_empty() || name.chars().count() > NAME_LIMIT {
-        return Err(format!("the name must have 1 to {NAME_LIMIT} characters"));
-    }
-    if manifest
-        .backups
-        .iter()
-        .any(|b| b.name.to_lowercase() == name.to_lowercase())
-    {
-        return Err(format!("a backup named {name} exists"));
-    }
-    let id = new_id()?;
-    manifest.backups.push(BackupEntry {
-        backup_id: id.clone(),
-        name: name.to_owned(),
-        created_at: now,
-    });
-    Ok(id)
-}
-
-/// Files of one write of this computer: its folder, the zips and, when
-/// the list of backups changed, the marker.
-pub fn changes(
-    backup_id: &str,
-    content: &Content,
-    info: &BackupInfo,
-    manifest: Option<&Manifest>,
-) -> BTreeMap<String, Option<Vec<u8>>> {
-    let mut out: BTreeMap<String, Option<Vec<u8>>> = content
-        .files
-        .iter()
-        .map(|(name, bytes)| (format!("backups/{backup_id}/{name}"), Some(bytes.clone())))
+fn decode(value: &Value) -> Result<Vec<u8>, String> {
+    let text: String = value["content"]
+        .as_str()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| !c.is_whitespace())
         .collect();
-    out.insert(
-        format!("backups/{backup_id}/backup.json"),
-        Some(pretty(info)),
-    );
-    for (path, bytes) in &content.templates {
-        out.insert(path.clone(), Some(bytes.clone()));
-    }
-    if let Some(manifest) = manifest {
-        out.insert(MARKER.to_owned(), Some(pretty(manifest)));
-    }
-    out
+    base64::engine::general_purpose::STANDARD
+        .decode(text)
+        .map_err(|e| e.to_string())
 }
 
-/// This computer's part of `state.yaml` (`backup/R6`, `backup/R7`).
+/// Items of one file of `shared/`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Local {
-    pub enabled: bool,
-    pub repository: Option<String>,
-    pub backup_id: Option<String>,
-    /// Fingerprint of the last written content.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub written: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last_success_at: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last_error: Option<String>,
-    /// The window offered the backup after connecting GitHub.
-    #[serde(default)]
-    pub offered: bool,
-    /// Passwords are backed up: the identity of the code is in the
-    /// credential store (`backup/R3`).
-    #[serde(default)]
-    pub passwords: bool,
+pub struct ItemsFile {
+    pub items: Items,
+}
+
+/// What `shared/secrets.age` gave this computer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Secrets {
+    /// Not read: the backup of passwords is off here.
+    NotRead,
+    /// No file, or one of an older code this computer replaced.
+    Empty,
+    Opened(Items),
+    /// The repository has a code this computer's identity does not fit:
+    /// another computer made a new code (`backup/R4`).
+    Locked,
+}
+
+/// The shared layer and the computers, as read from one snapshot.
+#[derive(Debug, Clone)]
+pub struct Remote {
+    pub snapshot: Snapshot,
+    pub manifest: Manifest,
+    pub items: Items,
+    pub secrets: Secrets,
+    pub machines: BTreeMap<String, MachineRecord>,
+}
+
+/// Blobs read before, by id: unchanged files are not read again.
+pub type BlobCache = BTreeMap<String, Vec<u8>>;
+
+fn blob_cached(
+    hub: &Hub,
+    repository: &str,
+    sha: &str,
+    cache: &mut BlobCache,
+) -> Result<Vec<u8>, String> {
+    if let Some(bytes) = cache.get(sha) {
+        return Ok(bytes.clone());
+    }
+    let bytes = hub.blob(repository, sha)?;
+    cache.insert(sha.to_owned(), bytes.clone());
+    Ok(bytes)
+}
+
+/// Reads `shared/` and `machines/` of the newest commit.
+pub fn read_remote(
+    hub: &Hub,
+    repository: &str,
+    identity: Option<&age::x25519::Identity>,
+    cache: &mut BlobCache,
+) -> Result<Remote, CommitError> {
+    let snapshot = hub.snapshot(repository)?;
+    let mut get = |path: &str| -> Result<Option<Vec<u8>>, String> {
+        match snapshot.files.get(path) {
+            Some(sha) => blob_cached(hub, repository, sha, cache).map(Some),
+            None => Ok(None),
+        }
+    };
+    let manifest: Manifest = match get(MARKER)? {
+        Some(b) => serde_json::from_slice(&b).map_err(|e| format!("{MARKER}: {e}"))?,
+        None => {
+            return Err(CommitError::Other(
+                "the repository has no backup marker".into(),
+            ));
+        }
+    };
+    let mut items = Items::new();
+    let mut add = |bytes: Vec<u8>, name: &str| -> Result<(), String> {
+        let file: ItemsFile = serde_json::from_slice(&bytes).map_err(|e| format!("{name}: {e}"))?;
+        items.extend(file.items);
+        Ok(())
+    };
+    if let Some(b) = get(APP_FILE)? {
+        add(b, APP_FILE)?;
+    }
+    let project_files: Vec<String> = snapshot
+        .files
+        .keys()
+        .filter(|p| p.starts_with(PROJECTS_DIR) && p.ends_with(".json"))
+        .cloned()
+        .collect();
+    for path in &project_files {
+        if let Some(b) = get(path)? {
+            add(b, path)?;
+        }
+    }
+    let secrets = match identity {
+        None => Secrets::NotRead,
+        Some(identity) => match get(SECRETS_FILE)? {
+            None => Secrets::Empty,
+            Some(sealed) => match crate::backup_crypto::decrypt(identity, &sealed) {
+                Ok(plain) => {
+                    let file: ItemsFile = serde_json::from_slice(&plain)
+                        .map_err(|e| format!("{SECRETS_FILE}: {e}"))?;
+                    Secrets::Opened(file.items)
+                }
+                Err(_) if fits(&manifest, identity) => Secrets::Empty,
+                Err(_) => Secrets::Locked,
+            },
+        },
+    };
+    let mut machines = BTreeMap::new();
+    let records: Vec<(String, String)> = snapshot
+        .files
+        .keys()
+        .filter_map(|p| {
+            let id = p.strip_prefix("machines/")?.strip_suffix("/machine.json")?;
+            Some((id.to_owned(), p.clone()))
+        })
+        .collect();
+    for (id, path) in records {
+        if let Some(b) = get(&path)?
+            && let Ok(record) = serde_json::from_slice::<MachineRecord>(&b)
+        {
+            machines.insert(id, record);
+        }
+    }
+    Ok(Remote {
+        snapshot,
+        manifest,
+        items,
+        secrets,
+        machines,
+    })
+}
+
+/// Whether the identity opens the check value of the repository.
+pub fn fits(manifest: &Manifest, identity: &age::x25519::Identity) -> bool {
+    manifest
+        .code_check
+        .as_deref()
+        .and_then(|c| base64::engine::general_purpose::STANDARD.decode(c).ok())
+        .is_some_and(|c| crate::backup_crypto::verifies(identity, &c))
+}
+
+/// The files of `shared/` for the merged items; only those that differ
+/// from the snapshot. Secrets are written when given.
+pub fn shared_files(
+    merged: &Items,
+    remote: &Remote,
+    secrets: Option<(&age::x25519::Identity, bool)>,
+    cache: &BlobCache,
+) -> Result<BTreeMap<String, Option<Vec<u8>>>, String> {
+    let mut wanted: BTreeMap<String, Items> = BTreeMap::new();
+    let mut secret_items = Items::new();
+    for (key, item) in merged {
+        if bs::is_secret(key) {
+            secret_items.insert(key.clone(), item.clone());
+            continue;
+        }
+        let file = match key.strip_prefix("project/") {
+            Some(rest) => format!(
+                "{PROJECTS_DIR}{}.json",
+                rest.split('/').next().unwrap_or_default()
+            ),
+            None => APP_FILE.to_owned(),
+        };
+        wanted
+            .entry(file)
+            .or_default()
+            .insert(key.clone(), item.clone());
+    }
+    let mut out = BTreeMap::new();
+    let existing = |path: &str| {
+        remote
+            .snapshot
+            .files
+            .get(path)
+            .and_then(|sha| cache.get(sha))
+            .cloned()
+    };
+    for (path, items) in &wanted {
+        let bytes = pretty(&ItemsFile {
+            items: items.clone(),
+        });
+        if existing(path).as_deref() != Some(bytes.as_slice()) {
+            out.insert(path.clone(), Some(bytes));
+        }
+    }
+    for path in remote.snapshot.files.keys() {
+        let shared_file = path == APP_FILE || path.starts_with(PROJECTS_DIR);
+        if shared_file && !wanted.contains_key(path) {
+            out.insert(path.clone(), None);
+        }
+    }
+    if let Some((identity, changed)) = secrets
+        && changed
+    {
+        let plain = serde_json::to_vec(&ItemsFile {
+            items: secret_items,
+        })
+        .map_err(|e| e.to_string())?;
+        out.insert(
+            SECRETS_FILE.to_owned(),
+            Some(crate::backup_crypto::encrypt(identity, &plain)?),
+        );
+    }
+    // Files of deleted templates and profiles go too.
+    for (key, item) in merged {
+        if let Some(path) = bs::file_path(key)
+            && item.deleted
+            && remote.snapshot.files.contains_key(&path)
+        {
+            out.insert(path, None);
+        }
+    }
+    for path in remote.snapshot.files.keys() {
+        let attached =
+            path.starts_with("shared/templates/") || path.starts_with("shared/profiles/");
+        let known = merged
+            .keys()
+            .any(|k| bs::file_path(k).as_deref() == Some(path.as_str()));
+        if attached && !known {
+            out.insert(path.clone(), None);
+        }
+    }
+    Ok(out)
 }
 
 /// Minutes to the next try after `failures` failures in a row.
@@ -526,7 +645,7 @@ pub fn retry_after(failures: u32) -> u64 {
     }
 }
 
-/// Name of this computer for `backup.json`.
+/// Name of this computer for `machine.json`.
 pub fn computer_name() -> String {
     std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
@@ -559,17 +678,14 @@ pub enum CodeError {
 /// value (`backup/R3`).
 pub fn identity_for(manifest: &Manifest, code: &str) -> Result<age::x25519::Identity, CodeError> {
     let normalized = crate::recovery_code::parse(code).map_err(CodeError::Typo)?;
-    let (Some(salt), Some(check)) = (&manifest.kdf_salt, &manifest.code_check) else {
+    let (Some(salt), Some(_)) = (&manifest.kdf_salt, &manifest.code_check) else {
         return Err(CodeError::NoCode);
     };
-    let decode = |t: &str| {
-        base64::engine::general_purpose::STANDARD
-            .decode(t)
-            .map_err(|e| CodeError::Other(e.to_string()))
-    };
-    let identity =
-        crate::backup_crypto::identity(&normalized, &decode(salt)?).map_err(CodeError::Other)?;
-    if crate::backup_crypto::verifies(&identity, &decode(check)?) {
+    let salt = base64::engine::general_purpose::STANDARD
+        .decode(salt)
+        .map_err(|e| CodeError::Other(e.to_string()))?;
+    let identity = crate::backup_crypto::identity(&normalized, &salt).map_err(CodeError::Other)?;
+    if fits(manifest, &identity) {
         Ok(identity)
     } else {
         Err(CodeError::NotThis)
@@ -588,34 +704,114 @@ pub fn set_code(manifest: &mut Manifest, code: &str) -> Result<age::x25519::Iden
     Ok(identity)
 }
 
-/// Names of passwords and secrets in `secrets.age` files the identity
-/// opens: secret (project) pairs, without duplicates.
-pub fn names_in(identity: &age::x25519::Identity, files: &[Vec<u8>]) -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = Vec::new();
-    for file in files {
-        let Ok(plain) = crate::backup_crypto::decrypt(identity, file) else {
-            continue;
-        };
-        let Ok(all) = serde_json::from_slice::<Value>(&plain) else {
-            continue;
-        };
-        for (folder, saved) in all.as_object().into_iter().flatten() {
-            for kind in ["secrets", "servers"] {
-                for name in saved[kind]
-                    .as_object()
-                    .into_iter()
-                    .flatten()
-                    .map(|(n, _)| n)
-                {
-                    let pair = (name.clone(), folder.clone());
-                    if !out.contains(&pair) {
-                        out.push(pair);
-                    }
+/// A new code: the marker, `secrets.age` and the profiles encrypted again
+/// for the new identity in one commit (`backup/R4`). Without the old
+/// identity the passwords are written by the next synchronization.
+pub fn replace_code(
+    hub: &Hub,
+    repository: &str,
+    code: &str,
+    old: Option<&age::x25519::Identity>,
+) -> Result<age::x25519::Identity, CommitError> {
+    for _ in 0..5 {
+        let snapshot = hub.snapshot(repository)?;
+        let mut manifest = hub.manifest(repository)?;
+        let identity = set_code(&mut manifest, code)?;
+        let mut files = BTreeMap::new();
+        files.insert(MARKER.to_owned(), Some(pretty(&manifest)));
+        if let Some(old) = old {
+            for (path, sha) in &snapshot.files {
+                let sealed = path == SECRETS_FILE || path.starts_with("shared/profiles/");
+                if !sealed {
+                    continue;
+                }
+                let bytes = hub.blob(repository, sha)?;
+                if let Ok(plain) = crate::backup_crypto::decrypt(old, &bytes) {
+                    files.insert(
+                        path.clone(),
+                        Some(crate::backup_crypto::encrypt(&identity, &plain)?),
+                    );
                 }
             }
         }
+        match hub.commit_on(repository, &snapshot, &files, "BoxMyBot: recovery code") {
+            Ok(_) => return Ok(identity),
+            Err(CommitError::Conflict) => continue,
+            Err(e) => return Err(e),
+        }
     }
-    out
+    Err(CommitError::Other(
+        "other computers kept writing; try again later".into(),
+    ))
+}
+
+/// Passwords `(name, project)` and profile names after a leak.
+pub type Leaked = (Vec<(String, String)>, Vec<String>);
+
+/// Names of passwords and secrets and of profiles in every version of the
+/// backup the identity opens (`backup/R4`, Kód unikl): `(name, project)`
+/// pairs and profile names, without duplicates.
+pub fn leaked(
+    hub: &Hub,
+    repository: &str,
+    identity: &age::x25519::Identity,
+) -> Result<Leaked, String> {
+    let mut projects: BTreeMap<String, String> = BTreeMap::new();
+    let mut profiles: Vec<String> = Vec::new();
+    let mut files = hub.history(repository, APP_FILE)?;
+    let snapshot = hub.snapshot(repository).map_err(|e| format!("{e:?}"))?;
+    for path in snapshot
+        .files
+        .keys()
+        .filter(|p| p.starts_with(PROJECTS_DIR))
+    {
+        files.extend(hub.history(repository, path)?);
+    }
+    for bytes in files {
+        let Ok(file) = serde_json::from_slice::<ItemsFile>(&bytes) else {
+            continue;
+        };
+        for (key, item) in file.items {
+            if let Some(rest) = key.strip_prefix("project/")
+                && let Some((id, "name")) = rest.split_once('/')
+                && let Some(name) = item.value.as_str()
+            {
+                projects.insert(id.to_owned(), name.to_owned());
+            }
+            if key.starts_with("profile/")
+                && let Some(name) = item.value["name"].as_str()
+                && !profiles.iter().any(|p| p == name)
+            {
+                profiles.push(name.to_owned());
+            }
+        }
+    }
+    let mut names = Vec::new();
+    for sealed in hub.history(repository, SECRETS_FILE)? {
+        let Ok(plain) = crate::backup_crypto::decrypt(identity, &sealed) else {
+            continue;
+        };
+        let Ok(file) = serde_json::from_slice::<ItemsFile>(&plain) else {
+            continue;
+        };
+        for (key, item) in file.items {
+            let mut parts = key.splitn(3, '/');
+            let (Some(kind), Some(id), Some(rest)) = (parts.next(), parts.next(), parts.next())
+            else {
+                continue;
+            };
+            let name = match kind {
+                "password" => item.value["name"].as_str().unwrap_or(rest).to_owned(),
+                _ => rest.to_owned(),
+            };
+            let project = projects.get(id).cloned().unwrap_or_else(|| id.to_owned());
+            let pair = (name, project);
+            if !names.contains(&pair) {
+                names.push(pair);
+            }
+        }
+    }
+    Ok((names, profiles))
 }
 
 /// The identity this computer keeps, when passwords are backed up.
@@ -640,295 +836,129 @@ pub fn keep_identity(identity: &age::x25519::Identity) -> Result<(), String> {
     )
 }
 
-/// Passwords and secrets of all projects as JSON: by folder name, values of
-/// secrets and of passwords and keys of servers (`backup/R2`).
-pub fn secrets_json(
-    state: &crate::store::State,
-    projects: &crate::store::ProjectsFile,
-    secrets: &crate::project_secrets::ProjectSecrets,
-) -> Vec<u8> {
-    let mut all = serde_json::Map::new();
-    for p in &state.projects {
-        let folder = p
-            .path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
-        let values: serde_json::Map<String, Value> = secrets
-            .values(&p.project_id)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(n, v)| (n, Value::String(v)))
-            .collect();
-        let mut servers = serde_json::Map::new();
-        for server in projects.get(&p.path).remote_servers {
-            let item = server.secret_item(&p.project_id);
-            if let Ok(Some(bytes)) = secrets.vault().get(&item) {
-                servers.insert(
-                    server.server_id.clone(),
-                    Value::String(String::from_utf8_lossy(&bytes).into_owned()),
-                );
-            }
-        }
-        if !values.is_empty() || !servers.is_empty() {
-            all.insert(folder, json!({"secrets": values, "servers": servers}));
-        }
-    }
-    serde_json::to_vec(&Value::Object(all)).unwrap_or_default()
+/// Items of one project of the shared layer, for the restore and for
+/// Stáhnout projekt ze zálohy (`backup/R5`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SharedProject {
+    pub project_id: String,
+    pub name: String,
+    pub repository: Option<String>,
+    pub domains: Vec<crate::domains::Permission>,
+    pub sets: Vec<crate::domains::SetRef>,
+    pub servers: Vec<crate::remote::RemoteServer>,
+    pub secret_names: Vec<String>,
 }
 
-/// Writes the backup of this computer when its content changed since the
-/// last success. Returns the new fingerprint, or `None` when nothing was
-/// written.
-pub fn write(
-    hub: &Hub,
-    local: &Local,
-    content: &Content,
-    identity: Option<&age::x25519::Identity>,
-    now: u64,
-) -> Result<Option<String>, CommitError> {
-    let (Some(repository), Some(backup_id)) = (&local.repository, &local.backup_id) else {
-        return Err(CommitError::Other("the backup is not set up".into()));
-    };
-    let fingerprint = content.fingerprint();
-    if local.written.as_deref() == Some(fingerprint.as_str()) {
-        return Ok(None);
-    }
-    let info = BackupInfo {
-        name: String::new(),
-        computer: computer_name(),
-        system: std::env::consts::OS.to_owned(),
-        app_version: crate::VERSION.to_owned(),
-        updated_at: now,
-    };
-    let mut files = changes(backup_id, content, &info, None);
-    if let (Some(plain), Some(identity)) = (&content.secrets, identity) {
-        let sealed = crate::backup_crypto::encrypt(identity, plain).map_err(CommitError::Other)?;
-        files.insert(format!("backups/{backup_id}/secrets.age"), Some(sealed));
-    }
-    hub.commit(repository, &files, "BoxMyBot: settings backup")?;
-    Ok(Some(fingerprint))
-}
-
-/// The record of this computer in `state.yaml`.
-pub fn load_local(state: &Path) -> Local {
-    crate::store::State::load(state)
-        .map(|s| s.settings_backup)
-        .unwrap_or_default()
-}
-
-/// What this computer backs up now, read from its files.
-pub fn current_content(state: &Path) -> Result<Content, String> {
-    let settings = crate::settings::load()?;
-    let loaded = crate::store::State::load(state)?;
-    let projects = crate::store::ProjectsFile::open(crate::store::projects_path()?);
-    let secrets = crate::project_secrets::ProjectSecrets::open();
-    let names = |id: &str| {
-        secrets
-            .as_ref()
-            .and_then(|s| s.names(id).ok())
-            .unwrap_or_default()
-    };
-    let records = projects_json(&loaded, &projects, &names);
-    let templates = crate::templates::Templates {
-        dir: crate::access::templates_dir()?,
-    };
-    let list = templates.list()?;
-    let mut all = content(settings_json(&settings), &records, &list, &|t| {
-        std::fs::read(templates.zip_path(&t.id, &t.version)).ok()
-    });
-    if loaded.settings_backup.passwords
-        && let Some(secrets) = &secrets
-    {
-        all.secrets = Some(secrets_json(&loaded, &projects, secrets));
-    }
-    Ok(all)
-}
-
-/// How often a change that waits is looked at; it waits [`MERGE`] for more of
-/// them and is written within 30 s (`backup/R6`).
-const TICK: std::time::Duration = std::time::Duration::from_secs(5);
-const MERGE: u64 = 20;
-/// Otherwise: files tell of their changes, passwords in the keychain do not.
-const REST: std::time::Duration = std::time::Duration::from_secs(60);
-
-/// Why to look at the backup.
-pub enum Poke {
-    /// Zkusit znovu.
-    Now,
-    /// A file has changed.
-    Changed,
-}
-
-/// Writes the backup of this computer after changes, in a thread of its
-/// own, for the whole life of the core. `poke` asks for a try right now
-/// (Zkusit znovu).
-pub fn serve(state: std::path::PathBuf) -> std::sync::mpsc::Sender<Poke> {
-    let (poke, wait) = std::sync::mpsc::channel::<Poke>();
-    let changed = poke.clone();
-    std::thread::spawn(move || {
-        let mut dirty_since: Option<(u64, String)> = None;
-        let mut failures = 0u32;
-        let mut next_try = 0u64;
-        let mut tried: Option<String> = None;
-        let files: Vec<_> = [
-            Ok(state.clone()),
-            crate::store::projects_path(),
-            crate::settings::file_path(),
-            crate::access::templates_dir().map(|dir| dir.join("templates")),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
-        let _watch = crate::file_watch::FileWatch::new(&files, move || {
-            let _ = changed.send(Poke::Changed);
+/// The projects of the shared items.
+pub fn shared_projects(items: &Items) -> Vec<SharedProject> {
+    let mut out: BTreeMap<String, SharedProject> = BTreeMap::new();
+    for (key, item) in items {
+        let Some(value) = item.current() else {
+            continue;
+        };
+        let Some(rest) = key.strip_prefix("project/") else {
+            continue;
+        };
+        let mut parts = rest.splitn(3, '/');
+        let (Some(id), Some(kind)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        let p = out.entry(id.to_owned()).or_insert_with(|| SharedProject {
+            project_id: id.to_owned(),
+            ..SharedProject::default()
         });
-        loop {
-            let pause = match &dirty_since {
-                None => REST,
-                Some((at, _)) => {
-                    let now = crate::project_access::now();
-                    // After a failure nothing is due before the next try.
-                    let due = next_try.max(at + MERGE).saturating_sub(now);
-                    std::time::Duration::from_secs(due).clamp(TICK, REST)
-                }
-            };
-            let forced = match wait.recv_timeout(pause) {
-                Ok(Poke::Now) => true,
-                Ok(Poke::Changed) => {
-                    // One change makes several events.
-                    std::thread::sleep(std::time::Duration::from_secs(1));
-                    wait.try_iter().any(|p| matches!(p, Poke::Now))
-                }
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => false,
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
-            };
-            let now = crate::project_access::now();
-            let local = load_local(&state);
-            let account = crate::store::State::load(&state)
-                .ok()
-                .and_then(|s| s.github_account);
-            if !local.enabled || account.is_none() {
-                dirty_since = None;
-                continue;
-            }
-            let content = match current_content(&state) {
-                Ok(c) => c,
-                Err(e) => {
-                    crate::logbook::warning(
-                        crate::logbook::Component::SettingsBackup,
-                        "content_not_read",
-                        "settings_backup/read_failed",
-                    )
-                    .detail(&e)
-                    .log();
-                    continue;
-                }
-            };
-            let fingerprint = content.fingerprint();
-            if local.written.as_deref() == Some(fingerprint.as_str()) && !forced {
-                dirty_since = None;
-                continue;
-            }
-            // A new change is tried at once after merging, a failed one
-            // after the pause.
-            let since = match &dirty_since {
-                Some((at, fp)) if *fp == fingerprint => *at,
-                _ => {
-                    dirty_since = Some((now, fingerprint.clone()));
-                    now
-                }
-            };
-            let changed_since_try = tried.as_deref() != Some(fingerprint.as_str());
-            let due = forced || (now >= since + MERGE && (changed_since_try || now >= next_try));
-            if !due {
-                continue;
-            }
-            tried = Some(fingerprint.clone());
-            let token = crate::vault::open()
-                .and_then(|v| v.get(crate::github::TOKEN_ITEM))
-                .ok()
-                .flatten()
-                .and_then(|t| String::from_utf8(t).ok());
-            let result = match &token {
-                None => Err(CommitError::Other("GitHub is not connected".into())),
-                Some(token) => {
-                    let http = crate::github::Ureq::default();
-                    let hub = Hub { http: &http, token };
-                    let identity = crate::vault::open()
-                        .ok()
-                        .and_then(|v| v.get(IDENTITY_ITEM).ok().flatten())
-                        .and_then(|t| String::from_utf8(t).ok())
-                        .and_then(|t| crate::backup_crypto::parse_identity(&t).ok());
-                    write(&hub, &local, &content, identity.as_ref(), now)
-                }
-            };
-            let saved = crate::store::change_state(&state, |s| {
-                let b = &mut s.settings_backup;
-                match &result {
-                    Ok(written) => {
-                        if let Some(fp) = written {
-                            b.written = Some(fp.clone());
-                        }
-                        b.last_success_at = Some(now);
-                        b.last_error = None;
-                    }
-                    Err(CommitError::Gone) => b.last_error = Some("gone".into()),
-                    Err(CommitError::Other(e)) => b.last_error = Some(e.clone()),
-                }
-                Ok(())
-            });
-            if let Err(e) = saved {
-                crate::logbook::warning(
-                    crate::logbook::Component::SettingsBackup,
-                    "result_not_saved",
-                    "settings_backup/state_write",
-                )
-                .detail(&e)
-                .log();
-            }
-            let code = match &result {
-                Ok(_) => Ok(()),
-                Err(CommitError::Gone) => Err("settings_backup/repository_gone"),
-                Err(CommitError::Other(_)) => Err("settings_backup/write_failed"),
-            };
-            crate::logbook::event(crate::logbook::Component::SettingsBackup, "written")
-                .result(code)
-                .log();
-            match result {
-                Ok(_) => {
-                    failures = 0;
-                    dirty_since = None;
-                }
-                Err(_) => {
-                    failures += 1;
-                    next_try = now + retry_after(failures);
-                }
-            }
+        match kind {
+            "name" => p.name = value.as_str().unwrap_or_default().to_owned(),
+            "repository" => p.repository = value.as_str().map(str::to_owned),
+            "domain" => p.domains.extend(serde_json::from_value(value.clone()).ok()),
+            "set" => p.sets.extend(serde_json::from_value(value.clone()).ok()),
+            "server" => p.servers.extend(serde_json::from_value(value.clone()).ok()),
+            "secret" => p.secret_names.extend(parts.next().map(str::to_owned)),
+            _ => {}
         }
-    });
-    poke
+    }
+    out.into_values().filter(|p| !p.name.is_empty()).collect()
+}
+
+/// Key of an item (`backup/R7`).
+pub fn key_of(kind: &str, id: &str, value: &impl Serialize) -> String {
+    let suffix = serde_json::to_string(value).unwrap_or_default();
+    format!("project/{id}/{kind}/{suffix}")
+}
+
+/// The scopes of the items of a project.
+pub fn project_scopes(project_id: &str) -> BTreeSet<String> {
+    [format!("project:{project_id}")].into()
+}
+
+/// A new item made here.
+pub fn item(value: Value, machine_id: &str, now: u64) -> Item {
+    Item {
+        value,
+        updated_at: now,
+        updated_by: machine_id.to_owned(),
+        deleted: false,
+    }
 }
 
 #[cfg(test)]
-mod tests {
+pub mod fake {
+    //! GitHub in memory: one repository with commits, trees and blobs.
     use super::*;
     use std::cell::RefCell;
 
-    /// GitHub in memory: one repository, its files and commits.
     #[derive(Default)]
-    struct Fake {
-        files: RefCell<BTreeMap<String, Vec<u8>>>,
-        commits: RefCell<u32>,
-        /// Moving the branch fails this many times (another computer).
-        races: RefCell<u32>,
-        calls: RefCell<Vec<String>>,
+    pub struct Repo {
+        /// Commits, the newest last: their files.
+        pub commits: RefCell<Vec<BTreeMap<String, Vec<u8>>>>,
         blobs: RefCell<BTreeMap<String, Vec<u8>>>,
-        pending: RefCell<BTreeMap<String, Option<Vec<u8>>>>,
+        trees: RefCell<BTreeMap<String, BTreeMap<String, Vec<u8>>>>,
+        made: RefCell<BTreeMap<String, (String, String)>>,
+        /// Moving the branch fails this many times.
+        pub races: RefCell<u32>,
+        pub gone: RefCell<bool>,
     }
 
-    impl Http for Fake {
+    fn sha(bytes: &[u8]) -> String {
+        let d = ring::digest::digest(&ring::digest::SHA256, bytes);
+        d.as_ref()
+            .iter()
+            .take(10)
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    impl Repo {
+        pub fn with_marker() -> Self {
+            let repo = Self::default();
+            let mut files = BTreeMap::new();
+            files.insert(MARKER.to_owned(), pretty(&Manifest::new()));
+            repo.commits.borrow_mut().push(files);
+            repo
+        }
+
+        pub fn files(&self) -> BTreeMap<String, Vec<u8>> {
+            self.commits.borrow().last().cloned().unwrap_or_default()
+        }
+
+        /// Another computer changes a file directly.
+        pub fn put(&self, path: &str, bytes: Vec<u8>) {
+            let mut files = self.files();
+            files.insert(path.to_owned(), bytes);
+            self.commits.borrow_mut().push(files);
+        }
+
+        fn head(&self) -> String {
+            format!("c{}", self.commits.borrow().len() - 1)
+        }
+
+        fn at(&self, commit: &str) -> BTreeMap<String, Vec<u8>> {
+            let n: usize = commit.trim_start_matches('c').parse().unwrap_or(0);
+            self.commits.borrow()[n].clone()
+        }
+    }
+
+    impl Http for Repo {
         fn send(
             &self,
             method: &str,
@@ -937,148 +967,139 @@ mod tests {
             body: Option<&Value>,
         ) -> Result<(u16, String), String> {
             let path = url.trim_start_matches(API);
-            self.calls.borrow_mut().push(format!("{method} {path}"));
             let ok = |v: Value| Ok((200, v.to_string()));
-            if method == "GET" && path == "/repos/jan/boxmybot-settings" {
-                return ok(json!({"default_branch": "main"}));
+            let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+            let r = "/repos/jan/boxmybot-settings";
+            if *self.gone.borrow() {
+                return Ok((404, "{}".into()));
             }
-            if method == "GET" && path.starts_with("/repos/jan/boxmybot-settings/contents/") {
-                let file = path.trim_start_matches("/repos/jan/boxmybot-settings/contents/");
-                return match self.files.borrow().get(file) {
-                    Some(b) => {
-                        ok(json!({"content": base64::engine::general_purpose::STANDARD.encode(b)}))
+            let Some(rest) = path.strip_prefix(r) else {
+                return Ok((404, "{}".into()));
+            };
+            match (method, rest) {
+                ("GET", "") => ok(json!({"default_branch": "main"})),
+                ("GET", "/git/ref/heads/main") => ok(json!({"object": {"sha": self.head()}})),
+                ("GET", p) if p.starts_with("/git/commits/") => {
+                    let c = p.trim_start_matches("/git/commits/");
+                    let tree = format!("t{c}");
+                    self.trees.borrow_mut().insert(tree.clone(), self.at(c));
+                    ok(json!({"tree": {"sha": tree}}))
+                }
+                ("GET", p) if p.starts_with("/git/trees/") => {
+                    let t = p
+                        .trim_start_matches("/git/trees/")
+                        .trim_end_matches("?recursive=1");
+                    let files = self.trees.borrow()[t].clone();
+                    let mut list = Vec::new();
+                    for (path, bytes) in files {
+                        let s = sha(&bytes);
+                        self.blobs.borrow_mut().insert(s.clone(), bytes);
+                        list.push(json!({"path": path, "type": "blob", "sha": s}));
                     }
-                    None => Ok((404, "{}".into())),
-                };
-            }
-            if method == "GET" && path.ends_with("/git/ref/heads/main") {
-                return ok(json!({"object": {"sha": format!("c{}", self.commits.borrow())}}));
-            }
-            if method == "GET" && path.contains("/git/commits/") {
-                return ok(json!({"tree": {"sha": "t-old"}}));
-            }
-            if method == "POST" && path.ends_with("/git/blobs") {
-                let body = body.unwrap();
-                let bytes = base64::engine::general_purpose::STANDARD
-                    .decode(body["content"].as_str().unwrap())
-                    .unwrap();
-                let sha = format!("b{}", self.blobs.borrow().len());
-                self.blobs.borrow_mut().insert(sha.clone(), bytes);
-                return Ok((201, json!({"sha": sha}).to_string()));
-            }
-            if method == "POST" && path.ends_with("/git/trees") {
-                let mut pending = self.pending.borrow_mut();
-                pending.clear();
-                for item in body.unwrap()["tree"].as_array().unwrap() {
-                    let content = item["sha"].as_str().map(|s| self.blobs.borrow()[s].clone());
-                    pending.insert(item["path"].as_str().unwrap().to_owned(), content);
+                    ok(json!({"tree": list}))
                 }
-                return Ok((201, json!({"sha": "t-new"}).to_string()));
-            }
-            if method == "POST" && path.ends_with("/git/commits") {
-                assert_eq!(
-                    body.unwrap()["parents"][0],
-                    format!("c{}", self.commits.borrow())
-                );
-                return Ok((201, json!({"sha": "new"}).to_string()));
-            }
-            if method == "PATCH" {
-                assert_eq!(body.unwrap()["force"], false);
-                if *self.races.borrow() > 0 {
-                    *self.races.borrow_mut() -= 1;
-                    *self.commits.borrow_mut() += 1;
-                    return Ok((422, "{}".into()));
+                ("GET", p) if p.starts_with("/git/blobs/") => {
+                    let s = p.trim_start_matches("/git/blobs/");
+                    ok(json!({"content": b64(&self.blobs.borrow()[s])}))
                 }
-                *self.commits.borrow_mut() += 1;
-                for (path, content) in self.pending.borrow().iter() {
-                    match content {
-                        Some(b) => self.files.borrow_mut().insert(path.clone(), b.clone()),
-                        None => self.files.borrow_mut().remove(path),
-                    };
+                ("GET", p) if p.starts_with("/contents/") => {
+                    let (file, commit) =
+                        match p.trim_start_matches("/contents/").split_once("?ref=") {
+                            Some((f, c)) => (f.to_owned(), c.to_owned()),
+                            None => (p.trim_start_matches("/contents/").to_owned(), self.head()),
+                        };
+                    match self.at(&commit).get(&file) {
+                        Some(b) => ok(json!({"content": b64(b)})),
+                        None => Ok((404, "{}".into())),
+                    }
                 }
-                return ok(json!({}));
+                ("GET", p) if p.starts_with("/commits?path=") => {
+                    let file = p
+                        .trim_start_matches("/commits?path=")
+                        .split('&')
+                        .next()
+                        .unwrap_or_default();
+                    let list: Vec<Value> = (0..self.commits.borrow().len())
+                        .filter(|n| self.commits.borrow()[*n].contains_key(file))
+                        .map(|n| json!({"sha": format!("c{n}")}))
+                        .collect();
+                    ok(Value::Array(list))
+                }
+                ("POST", "/git/blobs") => {
+                    let bytes = base64::engine::general_purpose::STANDARD
+                        .decode(body.unwrap()["content"].as_str().unwrap())
+                        .unwrap();
+                    let s = sha(&bytes);
+                    self.blobs.borrow_mut().insert(s.clone(), bytes);
+                    Ok((201, json!({"sha": s}).to_string()))
+                }
+                ("POST", "/git/trees") => {
+                    let body = body.unwrap();
+                    let base = body["base_tree"].as_str().unwrap();
+                    let mut files = self.trees.borrow()[base].clone();
+                    for item in body["tree"].as_array().unwrap() {
+                        let p = item["path"].as_str().unwrap().to_owned();
+                        match item["sha"].as_str() {
+                            Some(s) => files.insert(p, self.blobs.borrow()[s].clone()),
+                            None => files.remove(&p),
+                        };
+                    }
+                    let name = format!("t{}", sha(format!("{files:?}").as_bytes()));
+                    let same = self.trees.borrow()[base] == files;
+                    let name = if same { base.to_owned() } else { name };
+                    self.trees.borrow_mut().insert(name.clone(), files);
+                    Ok((201, json!({"sha": name}).to_string()))
+                }
+                ("POST", "/git/commits") => {
+                    let body = body.unwrap();
+                    let id = format!("n{}", self.made.borrow().len());
+                    self.made.borrow_mut().insert(
+                        id.clone(),
+                        (
+                            body["parents"][0].as_str().unwrap().to_owned(),
+                            body["tree"].as_str().unwrap().to_owned(),
+                        ),
+                    );
+                    Ok((201, json!({"sha": id}).to_string()))
+                }
+                ("PATCH", "/git/refs/heads/main") => {
+                    let body = body.unwrap();
+                    assert_eq!(body["force"], false);
+                    if *self.races.borrow() > 0 {
+                        *self.races.borrow_mut() -= 1;
+                        let files = self.files();
+                        self.commits.borrow_mut().push(files);
+                        return Ok((422, "{}".into()));
+                    }
+                    let id = body["sha"].as_str().unwrap();
+                    let (parent, tree) = self.made.borrow()[id].clone();
+                    if parent != self.head() {
+                        return Ok((422, "{}".into()));
+                    }
+                    let files = self.trees.borrow()[&tree].clone();
+                    self.commits.borrow_mut().push(files);
+                    ok(json!({}))
+                }
+                _ => Ok((404, "{}".into())),
             }
-            Ok((404, "{}".into()))
         }
     }
+}
 
-    fn local() -> Local {
-        Local {
-            enabled: true,
-            repository: Some("jan/boxmybot-settings".into()),
-            backup_id: Some("abc".into()),
-            ..Local::default()
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hub(repo: &fake::Repo) -> Hub<'_> {
+        Hub {
+            http: repo,
+            token: "t",
         }
-    }
-
-    fn sample() -> Content {
-        content(json!({"root_dir": "/p"}), &[], &[], &|_| None)
-    }
-
-    #[test]
-    fn content_is_written_once_until_it_changes() {
-        let fake = Fake::default();
-        let hub = Hub {
-            http: &fake,
-            token: "t",
-        };
-        let mut local = local();
-        let first = write(&hub, &local, &sample(), None, 10).unwrap();
-        assert!(first.is_some());
-        let saved = fake
-            .files
-            .borrow()
-            .get("backups/abc/settings.json")
-            .cloned()
-            .unwrap();
-        assert!(String::from_utf8(saved).unwrap().contains("/p"));
-        let info: BackupInfo =
-            serde_json::from_slice(&fake.files.borrow()["backups/abc/backup.json"]).unwrap();
-        assert_eq!(info.updated_at, 10);
-        local.written = first;
-        assert_eq!(write(&hub, &local, &sample(), None, 20).unwrap(), None);
-        assert_eq!(*fake.commits.borrow(), 1);
-    }
-
-    #[test]
-    fn a_concurrent_commit_is_written_over_again() {
-        let fake = Fake::default();
-        *fake.races.borrow_mut() = 2;
-        let hub = Hub {
-            http: &fake,
-            token: "t",
-        };
-        write(&hub, &local(), &sample(), None, 10).unwrap();
-        assert!(
-            fake.files
-                .borrow()
-                .contains_key("backups/abc/settings.json")
-        );
-    }
-
-    #[test]
-    fn nothing_secret_is_in_the_content() {
-        let mut state = crate::store::State::default();
-        let folder = Path::new("/root/web");
-        state.project_mut(folder).unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let projects = crate::store::ProjectsFile::open(dir.path().join("projects.yaml"));
-        let records = projects_json(&state, &projects, &|_| vec!["API_KEY".into()]);
-        assert_eq!(records[0].folder, "web");
-        let all = content(json!({}), &records, &[], &|_| None);
-        let text = String::from_utf8(all.files["projects.json"].clone()).unwrap();
-        assert!(text.contains("API_KEY"), "only the name");
-        assert!(!all.files.contains_key("secrets.age"));
     }
 
     #[test]
     fn code_is_checked_against_the_repository() {
-        let mut manifest = Manifest {
-            format: 1,
-            backups: Vec::new(),
-            code_check: None,
-            kdf_salt: None,
-        };
+        let mut manifest = Manifest::new();
         let code = crate::recovery_code::generate().unwrap();
         assert_eq!(
             identity_for(&manifest, &code).err().unwrap(),
@@ -1110,50 +1131,75 @@ mod tests {
     }
 
     #[test]
-    fn backup_names_are_checked() {
-        let mut manifest = Manifest {
-            format: 1,
-            backups: vec![BackupEntry {
-                backup_id: "a".into(),
-                name: "Main".into(),
-                created_at: 0,
-            }],
-            code_check: None,
-            kdf_salt: None,
-        };
-        assert!(add_backup(&mut manifest, "  ", 1).is_err());
-        assert!(add_backup(&mut manifest, "main", 1).is_err());
-        assert!(add_backup(&mut manifest, &"x".repeat(61), 1).is_err());
-        add_backup(&mut manifest, "Pracovní počítač", 1).unwrap();
-        assert_eq!(manifest.backups.len(), 2);
+    fn a_commit_on_an_old_snapshot_is_a_conflict() {
+        let repo = fake::Repo::with_marker();
+        let h = hub(&repo);
+        let snapshot = h.snapshot("jan/boxmybot-settings").unwrap();
+        repo.put("shared/app.json", b"{}".to_vec());
+        let mut files = BTreeMap::new();
+        files.insert("x".to_owned(), Some(b"1".to_vec()));
+        assert_eq!(
+            h.commit_on("jan/boxmybot-settings", &snapshot, &files, "m"),
+            Err(CommitError::Conflict)
+        );
+        let fresh = h.snapshot("jan/boxmybot-settings").unwrap();
+        h.commit_on("jan/boxmybot-settings", &fresh, &files, "m")
+            .unwrap();
+        assert_eq!(repo.files()["x"], b"1");
+        assert!(repo.files().contains_key("shared/app.json"));
     }
 
     #[test]
-    fn missing_repository_is_not_made_again() {
-        struct Gone;
-        impl Http for Gone {
-            fn send(
-                &self,
-                _: &str,
-                _: &str,
-                _: Option<&str>,
-                _: Option<&Value>,
-            ) -> Result<(u16, String), String> {
-                Ok((404, "{}".into()))
-            }
-        }
-        let hub = Hub {
-            http: &Gone,
-            token: "t",
-        };
+    fn a_missing_repository_is_gone() {
+        let repo = fake::Repo::with_marker();
+        *repo.gone.borrow_mut() = true;
         assert_eq!(
-            write(&hub, &local(), &sample(), None, 1),
+            hub(&repo).snapshot("jan/boxmybot-settings"),
             Err(CommitError::Gone)
         );
     }
 
     #[test]
+    fn a_new_code_encrypts_the_passwords_again_and_the_old_one_does_not_open_them() {
+        let repo = fake::Repo::with_marker();
+        let h = hub(&repo);
+        let old_code = crate::recovery_code::generate().unwrap();
+        let old = replace_code(&h, "jan/boxmybot-settings", &old_code, None).unwrap();
+        let plain = serde_json::to_vec(&ItemsFile::default()).unwrap();
+        repo.put(
+            SECRETS_FILE,
+            crate::backup_crypto::encrypt(&old, &plain).unwrap(),
+        );
+        let new_code = crate::recovery_code::generate().unwrap();
+        let new = replace_code(&h, "jan/boxmybot-settings", &new_code, Some(&old)).unwrap();
+        let sealed = repo.files()[SECRETS_FILE].clone();
+        assert!(crate::backup_crypto::decrypt(&new, &sealed).is_ok());
+        assert!(crate::backup_crypto::decrypt(&old, &sealed).is_err());
+        let manifest: Manifest = serde_json::from_slice(&repo.files()[MARKER]).unwrap();
+        assert!(fits(&manifest, &new));
+        assert!(!fits(&manifest, &old));
+    }
+
+    #[test]
     fn retries_after_one_five_then_thirty_minutes() {
         assert_eq!([1, 2, 3, 9].map(retry_after), [60, 300, 1800, 1800]);
+    }
+
+    #[test]
+    fn projects_of_the_shared_items() {
+        let mut items = Items::new();
+        items.insert("project/p1/name".into(), item(json!("web"), "a", 1));
+        items.insert(
+            "project/p1/repository".into(),
+            item(json!("jan/web"), "a", 1),
+        );
+        items.insert("project/p1/secret/API".into(), item(json!(true), "a", 1));
+        let mut gone = item(json!("old"), "a", 1);
+        gone.deleted = true;
+        items.insert("project/p2/name".into(), gone);
+        let got = shared_projects(&items);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].repository.as_deref(), Some("jan/web"));
+        assert_eq!(got[0].secret_names, vec!["API".to_owned()]);
     }
 }

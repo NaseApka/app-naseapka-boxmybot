@@ -5,10 +5,16 @@ from pathlib import Path
 
 
 def read(file: str) -> dict[str, str]:
-    """Version by package; both kinds of locks have them in the same columns."""
+    """Version by package: Alpine and MSYS2 have it in the fourth column,
+    Debian (processor, package, version) in the third, uv (version,
+    processor) in the first."""
     path = Path(file)
     lines = path.read_text().splitlines() if path.exists() else []
     rows = [l.split("\t") for l in lines if l.strip() and not l.startswith("#")]
+    if path.name == "image-debian.lock":
+        return {f"{row[1]} ({row[0]})": row[2] for row in rows}
+    if path.name == "uv.lock":
+        return {f"uv ({row[1]})": row[0] for row in rows}
     return {row[1]: row[3] for row in rows}
 
 

@@ -11,5 +11,5 @@ if [ -d "$group" ]; then
 fi
 ip netns del "$1" 2>/dev/null || true
 mountpoint -q "/home/$1/tmp" && umount "/home/$1/tmp"
-if id "$1" >/dev/null 2>&1; then deluser "$1" 2>/dev/null || true; fi
+if id "$1" >/dev/null 2>&1; then userdel "$1" 2>/dev/null || true; fi
 rm -rf "/home/$1" "/etc/boxmybot/users/$1.gitconfig"

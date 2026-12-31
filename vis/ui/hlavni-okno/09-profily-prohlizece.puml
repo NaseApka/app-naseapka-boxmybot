@@ -1,0 +1,48 @@
+' title: Profily prohlížeče v nastavení
+' type: wireframe
+' req: browser/R10, browser/R11, browser/R12
+@startsalt
+{
+{^"<b>1 · Seznam profilů</b>"
+  Profil     | Režim pro agenta   | Připojen k projektu   | Záloha
+  Profil A   | Pouze prohlížení          | Projekt Faktury       | <color:#27AE60>zálohováno</color>
+  Profil B   | Plné ovládání      | <color:#757575>nepřipojený</color>        | <color:#27AE60>zálohováno</color>
+  Profil C   | Pouze prohlížení          | <color:#757575>nepřipojený</color>        | <color:#27AE60>zálohováno</color>
+  --
+  Vybraný profil: "Profil A"
+  Režim pro agenta | (x) Pouze prohlížení | ( ) Plné ovládání
+  <color:#757575>Výchozí režim nového profilu je pouze prohlížení.</color>
+  --
+  { [Nový profil] | [Přejmenovat] | [Odpojit] | [Smazat] }
+}
+{^"<b>2 · Nový profil</b>"
+  Název profilu      | "Nový profil          "
+  Režim pro agenta
+  (x) Pouze prohlížení
+  ( ) Plné ovládání
+  <color:#757575>Pouze prohlížení: agent smí otevírat adresy a dělat snímky. Stránka sama může něco odeslat už při načtení.</color>
+  <color:#757575>Plné ovládání: agent smí i klikat a vyplňovat formuláře.</color>
+  --
+  { [Vytvořit] | [Zrušit] }
+}
+{^"<b>3 · Záloha vypnutá</b>"
+  Záloha nastavení   | <color:#C0392B><b>vypnutá</b></color>
+  Profil     | Režim pro agenta   | Záloha
+  Profil A   | Pouze prohlížení          | jen zde
+  Profil B   | Plné ovládání      | jen zde
+  <color:#C0392B>Profily jsou jen na tomto počítači.</color>
+  <color:#C0392B>Při ztrátě počítače se přihlášení v nich neobnoví.</color>
+  --
+  [Správa zálohy na GitHubu]
+}
+{^"<b>4 · Smazání připojeného profilu</b>"
+  Profil     | Režim pro agenta   | Připojen k projektu
+  Profil A   | Pouze prohlížení          | Projekt Faktury
+  --
+  <color:#C0392B><b>Profil A nejde smazat, je připojený k projektu Projekt Faktury.</b></color>
+  <color:#C0392B>Odpojte ho v detailu projektu, nebo projekt zavřete.</color>
+  --
+  { [Zavřít] }
+}
+}
+@endsalt

@@ -268,15 +268,11 @@ else
 fi
 [ -x "$dest.new/${exe#"$dest/"}" ] || fail program-missing "$(t install-program-missing app="$APP")"
 STEP=replace
-rm -rf "$dest.old"
-if [ -e "$dest" ]; then
-    mv "$dest" "$dest.old"
-fi
-if ! mv "$dest.new" "$dest"; then
-    [ -e "$dest.old" ] && mv "$dest.old" "$dest"
-    fail replace-failed "$(t install-replace-failed path="$dest")"
-fi
-rm -rf "$dest.old"
+# The new binary swaps the directories in one step, so an interruption
+# leaves a complete version in place (SPEC.md §Přerušená výměna); the
+# previous one ends up in "$dest.new".
+"$dest.new/${exe#"$dest/"}" --swap-installation || fail replace-failed "$(t install-replace-failed path="$dest")" $?
+rm -rf "$dest.new" "$dest.old"
 
 STEP=register
 if [ "$SYSTEM" = linux ]; then

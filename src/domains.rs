@@ -6,10 +6,11 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-/// Domains every project may reach. Only Alpine packages, PyPI and Python
-/// builds; GitHub must never appear here (`network/R4`).
-pub const DEFAULT_DOMAINS: [&str; 4] = [
-    "dl-cdn.alpinelinux.org",
+/// Domains every project may reach. Only Debian packages and their security
+/// fixes, PyPI and Python builds; GitHub must never appear here (`network/R4`).
+pub const DEFAULT_DOMAINS: [&str; 5] = [
+    "deb.debian.org",
+    "security.debian.org",
     "pypi.org",
     "files.pythonhosted.org",
     "releases.astral.sh",

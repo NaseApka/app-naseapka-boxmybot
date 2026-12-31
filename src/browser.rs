@@ -1,11 +1,11 @@
 //! The built-in browser (spec features/browser/page.md, `browser/R1`–`R5`).
 //! For every call a new Chromium without a window and with an empty
 //! temporary profile; it ends with the result, the profile is deleted.
-//! DevTools go through a pipe, never a network port. All its connections go
-//! to the proxy of the call ([`crate::browser_proxy`]).
+//! Chromium is the add-on `browser` and runs in Linux, in the network
+//! namespace of the project under the user `bmb-browser` (`browser-run`).
+//! DevTools go through the pipe of the SSH channel, never a network port.
 
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -111,27 +111,36 @@ pub struct Shot {
     pub cut: bool,
 }
 
-/// Where Chromium is: next to the emulator in the installation.
-pub fn executable(image: &Path) -> PathBuf {
-    if let Some(path) = std::env::var_os("BOXMYBOT_CHROMIUM") {
-        return PathBuf::from(path);
-    }
-    let folder = image.parent().unwrap_or(image);
-    if cfg!(windows) {
-        folder.join("chromium").join("chrome.exe")
-    } else if cfg!(target_os = "macos") {
-        // `image` is Contents/Resources/vm; Chromium is an app in
-        // Contents/Helpers (spec macos.md §Balíček a instalace).
-        let contents = folder.parent().unwrap_or(folder);
-        contents.join("Helpers/Chromium.app/Contents/MacOS/Chromium")
-    } else {
-        folder.join("chromium").join("chrome")
-    }
+/// Switches of Chromium; the profile, the sandbox and the pipe are set by
+/// `browser-run` in Linux.
+pub fn switches(viewport: Viewport) -> Vec<String> {
+    let mut out = vec!["--headless=new".to_owned()];
+    out.extend(window_switches());
+    out.extend(HEADLESS_ADDRESSES.map(str::to_owned));
+    out.push(format!(
+        "--window-size={},{}",
+        viewport.width, viewport.height
+    ));
+    out
 }
 
-fn switches(profile: &Path, proxy: u16, viewport: Viewport) -> Vec<String> {
-    let mut out: Vec<String> = [
-        "--headless=new",
+/// Addresses Chromium calls by itself, moved to where nothing listens, so
+/// that the agent sees no blocked address the page never asked for. Only for
+/// the headless browser: in a window Chromium shows a bar about an
+/// unsupported switch for them (U-110); there the policies of
+/// `/etc/chromium/policies/managed/boxmybot.json` turn off the sign-in and
+/// the updates instead.
+const HEADLESS_ADDRESSES: [&str; 5] = [
+    "--google-base-url=http://127.0.0.1:9",
+    "--gaia-url=http://127.0.0.1:9",
+    "--lso-url=http://127.0.0.1:9",
+    "--google-apis-url=http://127.0.0.1:9",
+    "--component-updater=url-source=http://127.0.0.1:9",
+];
+
+/// The switches of both the headless browser and the window of the user.
+pub fn window_switches() -> Vec<String> {
+    [
         "--no-first-run",
         "--no-default-browser-check",
         "--disable-extensions",
@@ -141,100 +150,270 @@ fn switches(profile: &Path, proxy: u16, viewport: Viewport) -> Vec<String> {
         "--disable-default-apps",
         "--disable-breakpad",
         "--disable-quic",
-        "--disable-features=Translate,MediaRouter,OptimizationHints,DialMediaRouteProvider,AutofillServerCommunication,NetworkTimeServiceQuerying",
-        // Chromium itself connects to its search page; the agent would see
-        // a blocked address the page never asked for. Nothing listens here.
-        "--google-base-url=http://127.0.0.1:9",
+        "--disable-features=Translate,MediaRouter,OptimizationHints,DialMediaRouteProvider,AutofillServerCommunication,NetworkTimeServiceQuerying,DnsOverHttps",
         "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
         "--deny-permission-prompts",
         "--mute-audio",
         "--hide-scrollbars",
-        // All connections go to the proxy, localhost too; names are left
-        // to it.
-        "--proxy-bypass-list=<-loopback>",
-        "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
     ]
     .map(str::to_owned)
-    .into();
-    out.push(format!("--proxy-server=http://127.0.0.1:{proxy}"));
-    out.push(format!("--user-data-dir={}", profile.display()));
-    out.push(format!(
-        "--window-size={},{}",
-        viewport.width, viewport.height
-    ));
-    if std::env::var_os("BOXMYBOT_CHROMIUM_NO_SANDBOX").is_some() {
-        // Containers of the tests only; the app keeps the sandbox.
-        out.push("--no-sandbox".into());
-    }
-    out
+    .into()
 }
+
+/// Most of the end of stderr kept for the agent (spec page.md §Předčasné
+/// ukončení Chromia).
+const TAIL_LINES: usize = 20;
+const TAIL_BYTES: usize = 4096;
+
+/// The end of what Chromium wrote to stderr in this run.
+#[derive(Debug, Default)]
+pub struct Tail {
+    lines: std::collections::VecDeque<String>,
+    /// A known state seen in any line, also one already out of the end.
+    known: Option<Ended>,
+}
+
+impl Tail {
+    pub fn push(&mut self, line: &str) {
+        if self.known.is_none() && Ended::of(line) != Ended::ExitedEarly {
+            self.known = Some(Ended::of(line));
+        }
+        self.lines.push_back(line.trim_end().to_owned());
+        while self.lines.len() > TAIL_LINES {
+            self.lines.pop_front();
+        }
+        while self.lines.len() > 1
+            && self.lines.iter().map(|l| l.len() + 1).sum::<usize>() > TAIL_BYTES
+        {
+            self.lines.pop_front();
+        }
+    }
+
+    /// Why Chromium ended, from everything it wrote.
+    pub fn ended(&self) -> Ended {
+        self.known.unwrap_or(Ended::ExitedEarly)
+    }
+
+    pub fn text(&self) -> String {
+        let mut text = self.lines.iter().cloned().collect::<Vec<_>>().join("\n");
+        if text.len() > TAIL_BYTES {
+            let mut cut = text.len() - TAIL_BYTES;
+            while !text.is_char_boundary(cut) {
+                cut += 1;
+            }
+            text.drain(..cut);
+        }
+        text
+    }
+}
+
+/// The interactive browser needs at least this memory of Linux (spec
+/// control.md §Paměť).
+pub const INTERACTIVE_MEMORY_MB: u32 = 1024;
+
+const OUT_OF_MEMORY_HINT: &str = "Linux does not have enough memory for the browser. Do not retry; tell the user to raise the memory of Linux to at least 1024 MB in Settings of BoxMyBot (Linux restarts).";
+
+/// The error of a session of the agent that cannot start with `memory_mb`
+/// of Linux, or `None` when it can.
+pub fn memory_refusal(memory_mb: u32) -> Option<String> {
+    (memory_mb < INTERACTIVE_MEMORY_MB).then(|| {
+        format!("browser/out_of_memory: {OUT_OF_MEMORY_HINT}\nmemory of Linux: {memory_mb} MB")
+    })
+}
+
+/// Why Chromium ended early: the code for the agent and the log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+    SandboxUnavailable,
+    /// Linux ended Chromium for lack of memory (spec control.md §Paměť).
+    OutOfMemory,
+    ExitedEarly,
+}
+
+impl Ended {
+    /// Only states written in spec page.md §Předčasné ukončení Chromia.
+    pub fn of(stderr: &str) -> Self {
+        if stderr.contains("No usable sandbox") {
+            Ended::SandboxUnavailable
+        } else {
+            Ended::ExitedEarly
+        }
+    }
+
+    /// The state from stderr and how Chromium ended: killed (137, SIGKILL)
+    /// with no other known state is the killer of Linux for lack of memory.
+    pub fn with_status(self, code: Option<i32>, signal: Option<i32>) -> Self {
+        match self {
+            Ended::ExitedEarly if code == Some(137) || signal == Some(9) => Ended::OutOfMemory,
+            other => other,
+        }
+    }
+
+    pub fn cause(self) -> &'static str {
+        match self {
+            Ended::SandboxUnavailable => "sandbox_unavailable",
+            Ended::OutOfMemory => "out_of_memory",
+            Ended::ExitedEarly => "exited_early",
+        }
+    }
+
+    fn hint(self) -> &'static str {
+        match self {
+            Ended::SandboxUnavailable => {
+                "The built-in browser could not create its sandbox, so it did not start. The system does not allow it (on Ubuntu 26.04 the AppArmor restriction of user namespaces). Do not retry; tell the user that the browser cannot run on this system yet."
+            }
+            Ended::OutOfMemory => OUT_OF_MEMORY_HINT,
+            Ended::ExitedEarly => {
+                "The built-in browser ended before it returned a result. You may retry once; if it ends again, tell the user."
+            }
+        }
+    }
+}
+
+/// The error for the agent: code, hint, exit code or signal and the end of
+/// stderr with secrets masked.
+pub fn ended_error(ended: Ended, code: Option<i32>, signal: Option<i32>, stderr: &str) -> String {
+    let mut text = format!("browser/{}: {}", ended.cause(), ended.hint());
+    match (code, signal) {
+        (Some(code), _) => text.push_str(&format!("\nexit code: {code}")),
+        (None, Some(signal)) => text.push_str(&format!("\nsignal: {signal}")),
+        (None, None) => {}
+    }
+    let stderr = crate::logbook::masked(stderr);
+    if !stderr.trim().is_empty() {
+        text.push_str("\nlast lines of Chromium stderr:\n");
+        text.push_str(&stderr);
+    }
+    text
+}
+
+/// `Some((code, signal))` once Chromium has ended.
+pub type Status = Box<dyn Fn() -> Option<(Option<i32>, Option<i32>)> + Send>;
 
 /// A running Chromium with the pipe of DevTools.
-struct Chrome {
-    child: std::process::Child,
-    /// Ends Chromium with all its helpers when dropped (Windows).
-    #[cfg(windows)]
-    _job: std::os::windows::io::OwnedHandle,
+pub struct Chrome {
+    stderr: std::sync::Arc<std::sync::Mutex<Tail>>,
+    stderr_done: Receiver<()>,
     to: Box<dyn Write + Send>,
     from: Receiver<Value>,
+    /// `Some((code, signal))` once ended.
+    status: Status,
+    /// Ends Chromium with all its helpers.
+    end: Box<dyn FnMut() + Send>,
 }
 
-#[cfg(unix)]
-fn launch(exe: &Path, args: &[String]) -> Result<Chrome, String> {
-    use std::os::unix::process::CommandExt;
-    use std::process::{Command, Stdio};
-    // The pipe is fd 3 (to Chromium) and 4 (from it): the shell puts
-    // stdin and stdout there. A group of its own ends with all helpers.
-    let mut child = Command::new("sh")
-        .process_group(0)
-        .arg("-c")
-        .arg("exec \"$0\" \"$@\" 3<&0 4>&1 0</dev/null 1>/dev/null")
-        .arg(exe)
-        .arg("--remote-debugging-pipe")
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("cannot start Chromium {}: {e}", exe.display()))?;
-    let to = child.stdin.take().ok_or("no pipe to Chromium")?;
-    let from = child.stdout.take().ok_or("no pipe from Chromium")?;
-    Ok(Chrome {
-        child,
-        to: Box::new(to),
-        from: reader(from),
-    })
+impl Chrome {
+    /// Chromium started in Linux by `browser-run` over the SSH channel:
+    /// stdin and stdout are the pipe of DevTools, stderr is its stderr.
+    pub fn in_linux(spawned: crate::vm_link::Spawned) -> Self {
+        let crate::vm_link::Spawned {
+            input,
+            stdout,
+            stderr,
+            status,
+            session,
+        } = spawned;
+        let mut session = Some(session);
+        Self::new(
+            Box::new(Sender(input)),
+            stdout,
+            stderr,
+            Box::new(move || {
+                let ended = *status.lock().unwrap_or_else(|e| e.into_inner());
+                ended.map(|code| (code.map(|c| c as i32), None))
+            }),
+            Box::new(move || drop(session.take())),
+        )
+    }
+
+    /// From its parts: the pipe of DevTools (`to`, `stdout`), stderr, the
+    /// end status (`Some((code, signal))`) and how to end it.
+    pub fn new(
+        to: Box<dyn Write + Send>,
+        stdout: Receiver<Vec<u8>>,
+        stderr: Receiver<Vec<u8>>,
+        status: Status,
+        end: Box<dyn FnMut() + Send>,
+    ) -> Self {
+        let (stderr, stderr_done) = tail(Chunks::new(stderr));
+        Chrome {
+            stderr,
+            stderr_done,
+            to,
+            from: reader(Chunks::new(stdout)),
+            status,
+            end,
+        }
+    }
 }
 
-#[cfg(windows)]
-fn launch(exe: &Path, args: &[String]) -> Result<Chrome, String> {
-    use std::os::windows::process::CommandExt;
-    use std::process::{Command, Stdio};
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let (chrome_reads, we_write) = std::io::pipe().map_err(|e| e.to_string())?;
-    let (we_read, chrome_writes) = std::io::pipe().map_err(|e| e.to_string())?;
-    let read = crate::win32::inheritable(&chrome_reads).map_err(|e| e.to_string())?;
-    let write = crate::win32::inheritable(&chrome_writes).map_err(|e| e.to_string())?;
-    let child = Command::new(exe)
-        .arg("--remote-debugging-pipe")
-        .arg(format!("--remote-debugging-io-pipes={read},{write}"))
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .map_err(|e| format!("cannot start Chromium {}: {e}", exe.display()))?;
-    // Only Chromium keeps its ends; closing ours lets a broken pipe show.
-    drop(chrome_reads);
-    drop(chrome_writes);
-    let job = crate::win32::end_with(&child).map_err(|e| format!("job of Chromium: {e}"))?;
-    Ok(Chrome {
-        _job: job,
-        child,
-        to: Box::new(we_write),
-        from: reader(we_read),
-    })
+/// Writes go to the input of the SSH channel.
+struct Sender(tokio::sync::mpsc::UnboundedSender<Vec<u8>>);
+
+impl Write for Sender {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .send(data.to_vec())
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::BrokenPipe))?;
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Chunks of bytes read as a stream; the end when the sender is gone.
+struct Chunks {
+    from: Receiver<Vec<u8>>,
+    left: Vec<u8>,
+}
+
+impl Chunks {
+    fn new(from: Receiver<Vec<u8>>) -> Self {
+        Self {
+            from,
+            left: Vec::new(),
+        }
+    }
+}
+
+impl Read for Chunks {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        if self.left.is_empty() {
+            match self.from.recv() {
+                Ok(chunk) => self.left = chunk,
+                Err(_) => return Ok(0),
+            }
+        }
+        let n = buffer.len().min(self.left.len());
+        buffer[..n].copy_from_slice(&self.left[..n]);
+        self.left.drain(..n);
+        Ok(n)
+    }
+}
+
+/// Keeps the end of stderr; the receiver gets a message when it is closed.
+fn tail(
+    from: impl Read + Send + 'static,
+) -> (std::sync::Arc<std::sync::Mutex<Tail>>, Receiver<()>) {
+    use std::io::BufRead;
+    let kept = std::sync::Arc::new(std::sync::Mutex::new(Tail::default()));
+    let (done, done_receiver) = std::sync::mpsc::channel();
+    let writing = kept.clone();
+    std::thread::spawn(move || {
+        let mut reader = std::io::BufReader::new(from);
+        let mut line = Vec::new();
+        while matches!(reader.read_until(b'\n', &mut line), Ok(n) if n > 0) {
+            writing
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(&String::from_utf8_lossy(&line));
+            line.clear();
+        }
+        let _ = done.send(());
+    });
+    (kept, done_receiver)
 }
 
 /// Messages of DevTools end with a zero byte.
@@ -267,6 +446,8 @@ struct Cdp {
     chrome: Chrome,
     next: u64,
     events: Vec<Value>,
+    /// Chromium was asked to close and ended.
+    closed: bool,
 }
 
 impl Cdp {
@@ -278,10 +459,7 @@ impl Cdp {
         }
         let mut bytes = message.to_string().into_bytes();
         bytes.push(0);
-        self.chrome
-            .to
-            .write_all(&bytes)
-            .map_err(|e| format!("Chromium closed its pipe: {e}"))?;
+        self.chrome.to.write_all(&bytes).map_err(|_| self.ended())?;
         Ok(self.next)
     }
 
@@ -317,18 +495,57 @@ impl Cdp {
                 }
                 Ok(m) => self.events.push(m),
                 Err(RecvTimeoutError::Timeout) => return Err(format!("{method}: no answer")),
-                Err(RecvTimeoutError::Disconnected) => {
-                    crate::logbook::failure(
-                        crate::logbook::Component::Browser,
-                        "ended_unexpectedly",
-                        "browser/process_ended",
-                    )
-                    .log();
-                    crate::health::report(crate::health::Problem::BrowserCrashed);
-                    return Err("Chromium ended".into());
-                }
+                Err(RecvTimeoutError::Disconnected) => return Err(self.ended()),
             }
         }
+    }
+
+    /// Chromium ended before the result: waits for its end and stderr,
+    /// writes the code down (no text of Chromium) and gives the error for
+    /// the agent (spec page.md §Předčasné ukončení Chromia).
+    fn ended(&mut self) -> String {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let status = loop {
+            match (self.chrome.status)() {
+                Some(status) => break Some(status),
+                None if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                None => break None,
+            }
+        };
+        let _ = self
+            .chrome
+            .stderr_done
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()));
+        let (stderr, ended) = {
+            let tail = self.chrome.stderr.lock().unwrap_or_else(|e| e.into_inner());
+            (tail.text(), tail.ended())
+        };
+        let code = status.and_then(|s| s.0);
+        let signal = status.and_then(|s| s.1);
+        let ended = ended.with_status(code, signal);
+        let mut record = crate::logbook::failure(
+            crate::logbook::Component::Browser,
+            "ended_unexpectedly",
+            "browser/process_ended",
+        )
+        .cause(ended.cause())
+        .exit_code(code.map(|c| c as u32));
+        if let Some(signal) = signal {
+            record = record.number("signal", signal as u64);
+        }
+        record.log();
+        // Not an error of the window while the add-on is being installed
+        // (spec features/app/addons.md §Pád prohlížeče během instalace).
+        if !crate::addon_service::installing("browser") {
+            crate::health::report(if ended == Ended::OutOfMemory {
+                crate::health::Problem::BrowserOutOfMemory
+            } else {
+                crate::health::Problem::BrowserCrashed
+            });
+        }
+        ended_error(ended, code, signal, &stderr)
     }
 
     /// The next event until `deadline`.
@@ -343,34 +560,35 @@ impl Cdp {
 
 impl Drop for Cdp {
     fn drop(&mut self) {
-        // Asked nicely, then ended: no process stays (`browser/R5`).
-        let _ = self.send("Browser.close", json!({}), None);
+        self.close();
+    }
+}
+
+impl Cdp {
+    /// Asked nicely, then ended: no process stays (`browser/R5`). Runs once;
+    /// later calls do nothing.
+    fn close(&mut self) {
+        if self.closed {
+            return;
+        }
+        self.closed = true;
+        // Directly: a dead Chromium is already written down.
+        let _ = self
+            .chrome
+            .to
+            .write_all(b"{\"id\":0,\"method\":\"Browser.close\",\"params\":{}}\0");
         let started = Instant::now();
-        while started.elapsed() < Duration::from_secs(3) {
-            if matches!(self.chrome.child.try_wait(), Ok(Some(_))) {
+        // A profile writes its cookies to disk at the end (`browser/R10`).
+        while started.elapsed() < Duration::from_secs(10) {
+            if (self.chrome.status)().is_some() {
                 break;
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        end_all(&self.chrome.child);
-        let _ = self.chrome.child.kill();
-        let _ = self.chrome.child.wait();
+        // Closing the session ends `browser-run`, which ends the whole group
+        // of Chromium and deletes the profile.
+        (self.chrome.end)();
     }
-}
-
-/// Ends the helpers of Chromium too (renderers, zygote): the whole group.
-#[cfg(unix)]
-fn end_all(child: &std::process::Child) {
-    let group = format!("-{}", child.id());
-    let _ = std::process::Command::new("kill")
-        .args(["-KILL", "--", &group])
-        .stderr(std::process::Stdio::null())
-        .status();
-}
-
-#[cfg(windows)]
-fn end_all(_child: &std::process::Child) {
-    // The job of the process ends the helpers when `Chrome` is dropped.
 }
 
 fn text_of(args: &Value) -> String {
@@ -400,6 +618,13 @@ fn source(url: &Value, line: &Value) -> Option<String> {
 
 /// Opens `url` and collects what happened until it loaded.
 fn open(cdp: &mut Cdp, url: &str, viewport: Viewport) -> Result<(String, Report), String> {
+    let session = start_target(cdp, viewport)?;
+    let report = navigate(cdp, &session, url)?;
+    Ok((session, report))
+}
+
+/// The first page of a new Chromium, with downloads refused.
+fn start_target(cdp: &mut Cdp, viewport: Viewport) -> Result<String, String> {
     let _ = cdp.call(
         "Browser.setDownloadBehavior",
         json!({"behavior": "deny"}),
@@ -414,10 +639,13 @@ fn open(cdp: &mut Cdp, url: &str, viewport: Viewport) -> Result<(String, Report)
         None,
         FIRST_PAGE_LIMIT,
     )?;
-    let attached = cdp.call(
+    // The renderer of the first page may start later still: the first
+    // answers of the page wait as long as the page itself (U-139).
+    let attached = cdp.call_within(
         "Target.attachToTarget",
         json!({"targetId": target["targetId"], "flatten": true}),
         None,
+        FIRST_PAGE_LIMIT,
     )?;
     let session = attached["sessionId"]
         .as_str()
@@ -430,7 +658,7 @@ fn open(cdp: &mut Cdp, url: &str, viewport: Viewport) -> Result<(String, Report)
         "Runtime.enable",
         "Log.enable",
     ] {
-        cdp.call(domain, json!({}), s)?;
+        cdp.call_within(domain, json!({}), s, FIRST_PAGE_LIMIT)?;
     }
     cdp.call(
         "Emulation.setDeviceMetricsOverride",
@@ -450,16 +678,34 @@ fn open(cdp: &mut Cdp, url: &str, viewport: Viewport) -> Result<(String, Report)
             s,
         )?;
     }
+    Ok(session)
+}
+
+/// Goes to `url` in the page `session` and waits until it loaded.
+fn navigate(cdp: &mut Cdp, session: &str, url: &str) -> Result<Report, String> {
+    let s = Some(session);
+    let navigated = cdp.call("Page.navigate", json!({"url": url}), s)?;
+    let main_frame = navigated["frameId"].as_str().unwrap_or_default().to_owned();
     let mut report = Report {
         url: url.to_owned(),
         ..Report::default()
     };
-    let navigated = cdp.call("Page.navigate", json!({"url": url}), s)?;
     if let Some(e) = navigated["errorText"].as_str().filter(|e| !e.is_empty()) {
         report.navigation_error = Some(e.to_owned());
-        return Ok((session, report));
+        return Ok(report);
     }
-    let main_frame = navigated["frameId"].as_str().unwrap_or_default().to_owned();
+    wait_loaded(cdp, session, &main_frame, &mut report)?;
+    Ok(report)
+}
+
+/// Collects what the page does until it loaded and the network is quiet.
+fn wait_loaded(
+    cdp: &mut Cdp,
+    session: &str,
+    main_frame: &str,
+    report: &mut Report,
+) -> Result<(), String> {
+    let s = Some(session);
     let deadline = Instant::now() + LOAD_LIMIT;
     let mut loaded = false;
     let mut in_flight: std::collections::BTreeMap<String, String> = Default::default();
@@ -493,7 +739,7 @@ fn open(cdp: &mut Cdp, url: &str, viewport: Viewport) -> Result<(String, Report)
                 let status = p["response"]["status"].as_u64().unwrap_or(0) as u16;
                 let url = p["response"]["url"].as_str().unwrap_or_default().to_owned();
                 if p["type"] == "Document"
-                    && p["frameId"] == main_frame.as_str()
+                    && p["frameId"] == main_frame
                     && report.http_status.is_none()
                 {
                     report.http_status = Some(status);
@@ -579,7 +825,7 @@ fn open(cdp: &mut Cdp, url: &str, viewport: Viewport) -> Result<(String, Report)
         .as_str()
         .unwrap_or_default()
         .to_owned();
-    Ok((session, report))
+    Ok(())
 }
 
 /// Width and height of a PNG from its header.
@@ -627,89 +873,568 @@ fn screenshot(
     })
 }
 
-/// One call: a new Chromium, the page, the result; the process and the
+/// One call: the new Chromium, the page, the result; the process and the
 /// profile are gone afterwards, also after an error (`browser/R5`).
 pub fn visit(
-    exe: &Path,
-    proxy: u16,
+    chrome: Chrome,
     url: &str,
     viewport: Viewport,
     shot: Option<bool>,
 ) -> Result<(Report, Option<Shot>), String> {
-    let profile = std::env::temp_dir().join(format!(
-        "boxmybot-browser-{}",
-        crate::secrets::random_hex().map_err(|e| e.to_string())?
-    ));
-    std::fs::create_dir_all(&profile).map_err(|e| e.to_string())?;
-    let result = (|| {
-        let chrome = launch(exe, &switches(&profile, proxy, viewport))?;
+    let mut cdp = Cdp {
+        chrome,
+        next: 0,
+        events: Vec::new(),
+        closed: false,
+    };
+    let (session, report) = open(&mut cdp, url, viewport)?;
+    let picture = match shot {
+        Some(full) if report.navigation_error.is_none() => {
+            Some(screenshot(&mut cdp, &session, viewport, full)?)
+        }
+        _ => None,
+    };
+    Ok((report, picture))
+    // `cdp` ends Chromium here.
+}
+
+/// Roles of the tree of accessibility the agent can act on; they get a
+/// `ref` (spec control.md §Ovládání agentem).
+const ACTIONABLE: &[&str] = &[
+    "link",
+    "button",
+    "textbox",
+    "searchbox",
+    "combobox",
+    "listbox",
+    "checkbox",
+    "radio",
+    "switch",
+    "slider",
+    "spinbutton",
+    "menuitem",
+    "menuitemcheckbox",
+    "menuitemradio",
+    "option",
+    "tab",
+    "treeitem",
+];
+
+/// Roles left out of the text when they have no name: only their children
+/// are shown.
+const PLAIN: &[&str] = &[
+    "generic",
+    "none",
+    "presentation",
+    "InlineTextBox",
+    "LineBreak",
+];
+
+/// The text of a page from `Accessibility.getFullAXTree` and the DOM nodes
+/// of the refs: `refs[n - 1]` is `e<n>`.
+pub fn tree_text(nodes: &Value) -> (String, Vec<i64>) {
+    let empty = Vec::new();
+    let nodes = nodes.as_array().unwrap_or(&empty);
+    let by_id: std::collections::HashMap<&str, &Value> = nodes
+        .iter()
+        .filter_map(|n| Some((n["nodeId"].as_str()?, n)))
+        .collect();
+    let root = nodes
+        .iter()
+        .find(|n| n.get("parentId").is_none())
+        .or(nodes.first());
+    let mut out = String::new();
+    let mut refs = Vec::new();
+    // Depth first, children in order; the depth counts shown nodes only.
+    let mut stack: Vec<(&Value, usize, &str)> = root.map(|r| vec![(r, 0, "")]).unwrap_or_default();
+    while let Some((node, depth, parent_name)) = stack.pop() {
+        let role = node["role"]["value"].as_str().unwrap_or_default();
+        let name = node["name"]["value"].as_str().unwrap_or_default().trim();
+        let value = match &node["value"]["value"] {
+            Value::String(v) => v.clone(),
+            Value::Null => String::new(),
+            other => other.to_string(),
+        };
+        let ignored = node["ignored"] == true;
+        let shown = !ignored
+            && !role.is_empty()
+            && !(PLAIN.contains(&role) && name.is_empty())
+            // A text repeating the name of its parent says nothing new.
+            && !(role == "StaticText" && (name.is_empty() || name == parent_name));
+        let mut child_depth = depth;
+        if shown {
+            out.push_str(&"  ".repeat(depth));
+            out.push_str(if role == "StaticText" { "text" } else { role });
+            if !name.is_empty() {
+                out.push_str(&format!(" \"{}\"", name.replace('\n', " ")));
+            }
+            if !value.is_empty() {
+                out.push_str(&format!(" value=\"{}\"", value.replace('\n', " ")));
+            }
+            if ACTIONABLE.contains(&role)
+                && let Some(dom) = node["backendDOMNodeId"].as_i64()
+            {
+                refs.push(dom);
+                out.push_str(&format!(" [e{}]", refs.len()));
+            }
+            out.push('\n');
+            child_depth = depth + 1;
+        }
+        let children: Vec<&Value> = node["childIds"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|c| by_id.get(c.as_str().unwrap_or_default()).copied())
+            .collect();
+        // StaticText repeats the name of its parent through InlineTextBox.
+        if role != "StaticText" {
+            for child in children.into_iter().rev() {
+                stack.push((child, child_depth, name));
+            }
+        }
+    }
+    (out, refs)
+}
+
+/// `e<N>` to its index; anything else is no ref.
+pub fn ref_index(text: &str) -> Option<usize> {
+    let n: usize = text.strip_prefix('e')?.parse().ok()?;
+    (n >= 1).then(|| n - 1)
+}
+
+pub const STALE_REF: &str = "browser/stale_ref: the page changed since the last browser_snapshot, so this ref is no longer valid; call browser_snapshot again and use a ref from it";
+
+/// A download the browser finished.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Downloaded {
+    /// The name of the file in the directory of the browser.
+    pub guid: String,
+    pub name: String,
+    pub size: u64,
+}
+
+pub const DOWNLOAD_LIMIT: u64 = 1_000_000_000;
+pub const DOWNLOAD_TIME: Duration = Duration::from_secs(5 * 60);
+
+/// A browser kept for the agent across calls (`browser/R9`): one page, the
+/// refs of its last snapshot.
+pub struct Live {
+    cdp: Cdp,
+    session: String,
+    viewport: Viewport,
+    refs: Vec<i64>,
+    /// The page changed after the last snapshot.
+    stale: bool,
+}
+
+impl Live {
+    /// Closes Chromium now, so that it writes the profile, even while other
+    /// holders of the page still exist; they get errors afterwards.
+    pub fn close(&mut self) {
+        self.cdp.close();
+    }
+
+    pub fn start(chrome: Chrome) -> Result<Self, String> {
         let mut cdp = Cdp {
             chrome,
             next: 0,
             events: Vec::new(),
+            closed: false,
         };
-        let (session, report) = open(&mut cdp, url, viewport)?;
-        let picture = match shot {
-            Some(full) if report.navigation_error.is_none() => {
-                Some(screenshot(&mut cdp, &session, viewport, full)?)
-            }
-            _ => None,
-        };
-        Ok((report, picture))
-        // `cdp` ends Chromium here.
-    })();
-    // Chromium may still hold files for a moment.
-    for _ in 0..20 {
-        if std::fs::remove_dir_all(&profile).is_ok() || !profile.exists() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(100));
+        let viewport = Viewport::of(None, None, None)?;
+        let session = start_target(&mut cdp, viewport)?;
+        cdp.call("DOM.enable", json!({}), Some(&session))?;
+        Ok(Live {
+            cdp,
+            session,
+            viewport,
+            refs: Vec::new(),
+            stale: true,
+        })
     }
-    result
+
+    /// Events since the last call: a navigation or a new document makes
+    /// the refs stale.
+    fn drain(&mut self) {
+        while let Ok(event) = self.cdp.chrome.from.try_recv() {
+            self.cdp.events.push(event);
+        }
+        for event in self.cdp.events.drain(..) {
+            let method = event["method"].as_str().unwrap_or_default();
+            let main = event["params"]["frame"]["parentId"].is_null();
+            if (method == "Page.frameNavigated" && main) || method == "DOM.documentUpdated" {
+                self.stale = true;
+            }
+        }
+    }
+
+    pub fn open(&mut self, url: &str) -> Result<Report, String> {
+        self.drain();
+        let report = navigate(&mut self.cdp, &self.session, url)?;
+        self.stale = true;
+        self.finish(report)
+    }
+
+    pub fn back(&mut self) -> Result<Report, String> {
+        self.drain();
+        let s = Some(self.session.as_str());
+        let history = self.cdp.call("Page.getNavigationHistory", json!({}), s)?;
+        let current = history["currentIndex"].as_u64().unwrap_or(0) as usize;
+        let entries = history["entries"].as_array().cloned().unwrap_or_default();
+        if current == 0 || entries.len() <= current {
+            return Err("browser/no_history: there is no page to go back to".into());
+        }
+        let entry = &entries[current - 1];
+        self.cdp.call(
+            "Page.navigateToHistoryEntry",
+            json!({"entryId": entry["id"]}),
+            s,
+        )?;
+        let mut report = Report {
+            url: entry["url"].as_str().unwrap_or_default().to_owned(),
+            ..Report::default()
+        };
+        let frame = self.main_frame()?;
+        wait_loaded(&mut self.cdp, &self.session, &frame, &mut report)?;
+        self.stale = true;
+        self.finish(report)
+    }
+
+    fn main_frame(&mut self) -> Result<String, String> {
+        let tree = self
+            .cdp
+            .call("Page.getFrameTree", json!({}), Some(&self.session))?;
+        Ok(tree["frameTree"]["frame"]["id"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned())
+    }
+
+    /// The address and the title now.
+    fn finish(&mut self, mut report: Report) -> Result<Report, String> {
+        let s = Some(self.session.as_str());
+        let now = self.cdp.call(
+            "Runtime.evaluate",
+            json!({"expression": "[location.href, document.title]", "returnByValue": true}),
+            s,
+        )?;
+        if let Some(url) = now["result"]["value"][0].as_str() {
+            report.url = url.to_owned();
+        }
+        if let Some(title) = now["result"]["value"][1].as_str() {
+            report.title = title.to_owned();
+        }
+        Ok(report)
+    }
+
+    /// The page now: what `browser_page_status` reports without loading it.
+    pub fn status(&mut self) -> Result<Report, String> {
+        self.drain();
+        self.finish(Report::default())
+    }
+
+    /// Address, title and the text of the page with refs (`browser/R9`).
+    pub fn snapshot(&mut self) -> Result<(Report, String), String> {
+        self.drain();
+        let report = self.finish(Report::default())?;
+        let tree = self.cdp.call(
+            "Accessibility.getFullAXTree",
+            json!({}),
+            Some(&self.session),
+        )?;
+        let (text, refs) = tree_text(&tree["nodes"]);
+        self.refs = refs;
+        self.stale = false;
+        Ok((report, text))
+    }
+
+    pub fn screenshot(&mut self, full: bool) -> Result<Shot, String> {
+        self.drain();
+        screenshot(&mut self.cdp, &self.session.clone(), self.viewport, full)
+    }
+
+    /// The DOM node of a ref, while the page has not changed.
+    fn node(&mut self, reference: &str) -> Result<i64, String> {
+        self.drain();
+        let index = ref_index(reference).ok_or_else(|| {
+            format!("browser/bad_ref: {reference} is not a ref like e12 from browser_snapshot")
+        })?;
+        if self.stale {
+            return Err(STALE_REF.into());
+        }
+        self.refs
+            .get(index)
+            .copied()
+            .ok_or_else(|| STALE_REF.to_owned())
+    }
+
+    fn object(&mut self, node: i64) -> Result<String, String> {
+        let resolved = self
+            .cdp
+            .call(
+                "DOM.resolveNode",
+                json!({"backendNodeId": node}),
+                Some(&self.session),
+            )
+            .map_err(|_| STALE_REF.to_owned())?;
+        resolved["object"]["objectId"]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| STALE_REF.to_owned())
+    }
+
+    /// Clicks the middle of the element (`browser_click`).
+    pub fn click(&mut self, reference: &str) -> Result<Report, String> {
+        let node = self.node(reference)?;
+        self.click_node(node)?;
+        self.settle()
+    }
+
+    fn click_node(&mut self, node: i64) -> Result<(), String> {
+        let s = Some(self.session.as_str());
+        let _ = self.cdp.call(
+            "DOM.scrollIntoViewIfNeeded",
+            json!({"backendNodeId": node}),
+            s,
+        );
+        let model = self
+            .cdp
+            .call("DOM.getBoxModel", json!({"backendNodeId": node}), s)
+            .map_err(|_| STALE_REF.to_owned())?;
+        let quad: Vec<f64> = model["model"]["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_f64)
+            .collect();
+        if quad.len() < 8 {
+            return Err("browser/not_clickable: the element has no area on the page".into());
+        }
+        let x = (quad[0] + quad[2] + quad[4] + quad[6]) / 4.0;
+        let y = (quad[1] + quad[3] + quad[5] + quad[7]) / 4.0;
+        for kind in ["mouseMoved", "mousePressed", "mouseReleased"] {
+            self.cdp.call(
+                "Input.dispatchMouseEvent",
+                json!({"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1}),
+                s,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Focuses a field, clears it and types `value` (`browser_fill`).
+    pub fn fill(&mut self, reference: &str, value: &str, submit: bool) -> Result<Report, String> {
+        let node = self.node(reference)?;
+        let object = self.object(node)?;
+        let s = Some(self.session.as_str());
+        self.cdp
+            .call("DOM.focus", json!({"backendNodeId": node}), s)
+            .map_err(|_| "browser/not_editable: the element cannot take text".to_owned())?;
+        self.cdp.call(
+            "Runtime.callFunctionOn",
+            json!({"objectId": object, "functionDeclaration": "function(){if('value' in this){this.value='';}else if(this.isContentEditable){this.textContent='';}this.dispatchEvent(new Event('input',{bubbles:true}));}"}),
+            s,
+        )?;
+        self.cdp
+            .call("Input.insertText", json!({"text": value}), s)?;
+        if submit {
+            for kind in ["keyDown", "keyUp"] {
+                self.cdp.call(
+                    "Input.dispatchKeyEvent",
+                    json!({"type": kind, "key": "Enter", "code": "Enter",
+                           "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13,
+                           "text": if kind == "keyDown" { "\r" } else { "" }}),
+                    s,
+                )?;
+            }
+        }
+        self.settle()
+    }
+
+    /// Chooses an item of a list by its value or text (`browser_select`).
+    pub fn select(&mut self, reference: &str, option: &str) -> Result<Report, String> {
+        let node = self.node(reference)?;
+        let object = self.object(node)?;
+        let chosen = self.cdp.call(
+            "Runtime.callFunctionOn",
+            json!({"objectId": object, "arguments": [{"value": option}], "returnByValue": true,
+                   "functionDeclaration": "function(o){if(this.tagName!=='SELECT')return 'not_a_list';for(const x of this.options){if(x.value===o||x.textContent.trim()===o){this.value=x.value;this.dispatchEvent(new Event('input',{bubbles:true}));this.dispatchEvent(new Event('change',{bubbles:true}));return 'ok';}}return 'no_option';}"}),
+            Some(&self.session),
+        )?;
+        match chosen["result"]["value"].as_str() {
+            Some("ok") => self.settle(),
+            Some("not_a_list") => Err(
+                "browser/not_a_list: the element is not a list to choose from; use browser_click"
+                    .into(),
+            ),
+            _ => Err(format!("browser/no_option: the list has no item {option}")),
+        }
+    }
+
+    /// Clicks a link and waits for the download in `dir`, at most
+    /// [`DOWNLOAD_LIMIT`] and [`DOWNLOAD_TIME`] (`browser_download`).
+    pub fn download(&mut self, reference: &str, dir: &str) -> Result<Downloaded, String> {
+        let node = self.node(reference)?;
+        self.cdp.call(
+            "Browser.setDownloadBehavior",
+            json!({"behavior": "allowAndName", "downloadPath": dir, "eventsEnabled": true}),
+            None,
+        )?;
+        let result = self.wait_download(node);
+        let _ = self.cdp.call(
+            "Browser.setDownloadBehavior",
+            json!({"behavior": "deny"}),
+            None,
+        );
+        result
+    }
+
+    fn wait_download(&mut self, node: i64) -> Result<Downloaded, String> {
+        self.click_node(node)?;
+        let deadline = Instant::now() + DOWNLOAD_TIME;
+        let mut started: Option<(String, String)> = None;
+        let began = Instant::now();
+        loop {
+            if started.is_none() && began.elapsed() > LOAD_LIMIT {
+                return Err(
+                    "browser/no_download: the click started no download within 30 s".into(),
+                );
+            }
+            if Instant::now() >= deadline {
+                if let Some((guid, _)) = &started {
+                    let _ = self
+                        .cdp
+                        .call("Browser.cancelDownload", json!({"guid": guid}), None);
+                }
+                return Err(
+                    "browser/download_too_slow: the download did not finish within 5 minutes"
+                        .into(),
+                );
+            }
+            let Some(event) = self.cdp.event(Instant::now() + Duration::from_millis(200)) else {
+                continue;
+            };
+            let p = &event["params"];
+            match event["method"].as_str().unwrap_or_default() {
+                "Browser.downloadWillBegin" => {
+                    started = Some((
+                        p["guid"].as_str().unwrap_or_default().to_owned(),
+                        p["suggestedFilename"]
+                            .as_str()
+                            .unwrap_or("download")
+                            .to_owned(),
+                    ));
+                }
+                "Browser.downloadProgress" => {
+                    let Some((guid, name)) = &started else {
+                        continue;
+                    };
+                    if p["guid"] != guid.as_str() {
+                        continue;
+                    }
+                    let received = p["receivedBytes"].as_f64().unwrap_or(0.0) as u64;
+                    if received > DOWNLOAD_LIMIT
+                        || p["totalBytes"].as_f64().unwrap_or(0.0) as u64 > DOWNLOAD_LIMIT
+                    {
+                        let _ =
+                            self.cdp
+                                .call("Browser.cancelDownload", json!({"guid": guid}), None);
+                        return Err(
+                            "browser/download_too_large: the file is larger than 1 GB".into()
+                        );
+                    }
+                    match p["state"].as_str() {
+                        Some("completed") => {
+                            return Ok(Downloaded {
+                                guid: guid.clone(),
+                                name: safe_name(name),
+                                size: received,
+                            });
+                        }
+                        Some("canceled") => {
+                            return Err(
+                                "browser/download_canceled: the page canceled the download".into(),
+                            );
+                        }
+                        _ => {}
+                    }
+                }
+                "Page.frameNavigated" if event["params"]["frame"]["parentId"].is_null() => {
+                    self.stale = true;
+                }
+                "DOM.documentUpdated" => self.stale = true,
+                // Nothing else of the page matters here.
+                _ => {}
+            }
+        }
+    }
+
+    /// After an input: a navigation it started is waited for.
+    fn settle(&mut self) -> Result<Report, String> {
+        let until = Instant::now() + Duration::from_millis(500);
+        let mut navigated = None;
+        while let Some(event) = self.cdp.event(until) {
+            let method = event["method"].as_str().unwrap_or_default();
+            if method == "Page.frameNavigated" && event["params"]["frame"]["parentId"].is_null() {
+                navigated = event["params"]["frame"]["id"].as_str().map(str::to_owned);
+                self.stale = true;
+                break;
+            }
+            if method == "Page.frameStartedLoading" || method == "DOM.documentUpdated" {
+                self.stale = true;
+            }
+        }
+        let mut report = Report::default();
+        if let Some(frame) = navigated {
+            wait_loaded(&mut self.cdp, &self.session.clone(), &frame, &mut report)?;
+        }
+        self.finish(report)
+    }
 }
 
-/// One at a time; others wait (`browser/R5`).
-static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// A file name of a download without folders or a leading dot.
+pub fn safe_name(name: &str) -> String {
+    let name: String = name
+        .chars()
+        .map(|c| {
+            if c == '/' || c == '\\' || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let name = name.trim_start_matches('.').trim();
+    if name.is_empty() {
+        "download".to_owned()
+    } else {
+        name.to_owned()
+    }
+}
 
-/// The page `path` of the server on `port` of a project in Linux: the proxy
-/// of the call, Chromium, the result. Without a gate nothing outside the
-/// project is reachable.
+/// The page `path` of the server on `port` of a project in Linux. Chromium
+/// runs in the network of the project: `localhost` is the project, anything
+/// else goes through its gate.
 pub async fn visit_project(
-    linux: &crate::linux::Linux,
+    call: &crate::linux::Call,
     project: &crate::linux::Project,
-    gate: Option<std::sync::Arc<crate::gate::Gate>>,
     port: u16,
     path: &str,
     viewport: Viewport,
     shot: Option<bool>,
 ) -> Result<(Report, Option<Shot>), String> {
-    use crate::browser_proxy::{Routes, Stream};
-    let _one = ONE.lock().await;
-    let (for_project, linux_handle) = (project.clone_handle(), linux.clone());
-    let outside: Box<dyn Fn(String, u16) -> crate::browser_proxy::Opening + Send + Sync> =
-        match gate {
-            Some(gate) => crate::browser_proxy::through_gate(gate, project.folder.clone()),
-            None => Box::new(|_, _| Box::pin(async { Err("no network".to_owned()) })),
-        };
-    let routes = std::sync::Arc::new(Routes {
-        project: Box::new(move |port| {
-            let (linux, project) = (linux_handle.clone(), for_project.clone_handle());
-            Box::pin(async move {
-                let call = linux.current().ok_or("Linux is not running")?;
-                let stream = call.tunnel(&project, port).await?;
-                Ok(Box::new(stream) as Stream)
-            })
-        }),
-        outside,
-    });
-    let (proxy, task) = crate::browser_proxy::start(routes).await?;
-    let exe = executable(linux.image());
+    let profile = crate::browser_session::profile_of(&project.folder);
+    let _one =
+        crate::browser_session::acquire(&project.folder, crate::browser_session::Kind::Snapshot)
+            .await?;
+    let spawned = call
+        .spawn_browser(project, profile.as_ref(), false, &switches(viewport))
+        .await?;
+    let chrome = Chrome::in_linux(spawned);
     let url = format!("http://localhost:{port}{path}");
-    let visited = tokio::task::spawn_blocking(move || visit(&exe, proxy, &url, viewport, shot))
+    tokio::task::spawn_blocking(move || visit(chrome, &url, viewport, shot))
         .await
-        .map_err(|e| e.to_string());
-    task.abort();
-    visited?
+        .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -733,20 +1458,49 @@ mod tests {
     }
 
     #[test]
-    fn all_connections_go_to_the_proxy() {
-        let s = switches(
-            Path::new("/tmp/p"),
-            4321,
-            Viewport::of(None, None, None).unwrap(),
-        );
-        assert!(s.contains(&"--proxy-server=http://127.0.0.1:4321".to_owned()));
-        assert!(s.contains(&"--proxy-bypass-list=<-loopback>".to_owned()));
-        assert!(
-            s.iter()
-                .any(|a| a.starts_with("--host-resolver-rules=MAP * ~NOTFOUND"))
-        );
+    fn no_port_no_quic_and_no_way_around_the_gate() {
+        let s = switches(Viewport::of(None, None, None).unwrap());
         assert!(s.contains(&"--disable-quic".to_owned()));
+        assert!(s.contains(&"--window-size=1280,800".to_owned()));
         assert!(!s.iter().any(|a| a.starts_with("--remote-debugging-port")));
+        assert!(!s.iter().any(|a| a.contains("no-sandbox")));
+        assert!(!s.iter().any(|a| a.starts_with("--proxy")));
+    }
+
+    #[test]
+    fn tail_keeps_the_last_lines_and_bytes() {
+        let mut tail = Tail::default();
+        for n in 0..30 {
+            tail.push(&format!("line {n}\n"));
+        }
+        assert_eq!(tail.ended(), Ended::ExitedEarly);
+        let text = tail.text();
+        assert!(
+            text.starts_with("line 10\n") && text.ends_with("line 29"),
+            "{text}"
+        );
+        let mut tail = Tail::default();
+        tail.push("FATAL: No usable sandbox!");
+        for _ in 0..5 {
+            tail.push(&"č".repeat(1000));
+        }
+        assert!(tail.text().len() <= TAIL_BYTES);
+        assert!(!tail.text().contains("sandbox"));
+        assert_eq!(tail.ended(), Ended::SandboxUnavailable);
+    }
+
+    #[test]
+    fn known_states_have_their_code() {
+        let fatal = "[1:1:1223/104122.734035:FATAL:content/browser/zygote_host/zygote_host_impl_linux.cc:145] No usable sandbox!";
+        assert_eq!(Ended::of(fatal), Ended::SandboxUnavailable);
+        assert_eq!(Ended::of("Segmentation fault"), Ended::ExitedEarly);
+        let error = ended_error(Ended::of(fatal), None, Some(5), fatal);
+        assert!(error.starts_with(
+            "browser/sandbox_unavailable: The built-in browser could not create its sandbox"
+        ));
+        assert!(error.contains("signal: 5") && error.contains("No usable sandbox!"));
+        let error = ended_error(Ended::ExitedEarly, Some(1), None, "");
+        assert_eq!(error.lines().last(), Some("exit code: 1"));
     }
 
     #[test]
@@ -756,5 +1510,93 @@ mod tests {
         png.extend(50u32.to_be_bytes());
         assert_eq!(png_size(&png), Some((100, 50)));
         assert_eq!(png_size(b"nope"), None);
+    }
+
+    #[test]
+    fn the_page_as_text_gives_refs_to_controls_only() {
+        let nodes = json!([
+            {"nodeId": "1", "role": {"value": "RootWebArea"}, "name": {"value": "Objednávka"}, "childIds": ["2", "3", "4", "6"]},
+            {"nodeId": "2", "parentId": "1", "role": {"value": "heading"}, "name": {"value": "Košík"}, "childIds": ["5"]},
+            {"nodeId": "5", "parentId": "2", "role": {"value": "StaticText"}, "name": {"value": "Košík"}, "childIds": []},
+            {"nodeId": "3", "parentId": "1", "role": {"value": "generic"}, "name": {"value": ""}, "childIds": ["7"]},
+            {"nodeId": "7", "parentId": "3", "role": {"value": "textbox"}, "name": {"value": "E-mail"}, "value": {"value": "a@b.cz"}, "backendDOMNodeId": 41},
+            {"nodeId": "4", "parentId": "1", "role": {"value": "button"}, "name": {"value": "Odeslat"}, "backendDOMNodeId": 42},
+            {"nodeId": "6", "parentId": "1", "ignored": true, "role": {"value": "link"}, "name": {"value": "skrytý"}, "backendDOMNodeId": 43}
+        ]);
+        let (text, refs) = tree_text(&nodes);
+        assert_eq!(refs, vec![41, 42]);
+        assert_eq!(
+            text,
+            "RootWebArea \"Objednávka\"\n  heading \"Košík\"\n  textbox \"E-mail\" value=\"a@b.cz\" [e1]\n  button \"Odeslat\" [e2]\n"
+        );
+        assert_eq!(ref_index("e2"), Some(1));
+        assert_eq!(ref_index("e0"), None);
+        assert_eq!(ref_index("12"), None);
+    }
+
+    #[test]
+    fn a_download_keeps_no_folder_in_its_name() {
+        assert_eq!(safe_name("../../etc/passwd"), "_.._etc_passwd");
+        assert_eq!(safe_name(".bashrc"), "bashrc");
+        assert_eq!(safe_name(""), "download");
+        assert_eq!(safe_name("faktura 2026.pdf"), "faktura 2026.pdf");
+    }
+
+    #[test]
+    fn killed_chromium_is_out_of_memory() {
+        assert_eq!(
+            Ended::ExitedEarly.with_status(Some(137), None),
+            Ended::OutOfMemory
+        );
+        assert_eq!(
+            Ended::ExitedEarly.with_status(None, Some(9)),
+            Ended::OutOfMemory
+        );
+        assert_eq!(
+            Ended::ExitedEarly.with_status(Some(1), None),
+            Ended::ExitedEarly
+        );
+        assert_eq!(
+            Ended::SandboxUnavailable.with_status(Some(137), None),
+            Ended::SandboxUnavailable
+        );
+        assert!(
+            ended_error(Ended::OutOfMemory, Some(137), None, "")
+                .starts_with("browser/out_of_memory:")
+        );
+    }
+
+    #[test]
+    fn an_interactive_browser_needs_1024_mb() {
+        assert!(
+            memory_refusal(512)
+                .unwrap()
+                .starts_with("browser/out_of_memory:")
+        );
+        assert_eq!(memory_refusal(1024), None);
+        assert_eq!(memory_refusal(2048), None);
+    }
+
+    #[test]
+    fn the_window_of_the_user_has_no_switch_chromium_warns_about() {
+        let window = window_switches();
+        for s in HEADLESS_ADDRESSES {
+            assert!(!window.iter().any(|w| w == s), "{s}");
+        }
+        let headless = switches(Viewport::of(None, None, None).unwrap());
+        assert!(headless.iter().any(|s| s.starts_with("--gaia-url=")));
+    }
+
+    #[test]
+    fn the_window_of_the_user_has_no_headless_switch() {
+        assert!(
+            !window_switches()
+                .iter()
+                .any(|s| s.starts_with("--headless"))
+        );
+        assert!(
+            switches(Viewport::of(None, None, None).unwrap())
+                .contains(&"--headless=new".to_owned())
+        );
     }
 }

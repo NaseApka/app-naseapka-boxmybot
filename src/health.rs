@@ -22,8 +22,14 @@ pub enum Problem {
     LinuxCrashed,
     LinuxNotResponding,
     BrowserCrashed,
+    /// Linux ended the browser for lack of memory (U-112).
+    BrowserOutOfMemory,
     /// The same error of the app three times in ten minutes.
     Repeated,
+    /// What the app put right by itself; told, not an error (`repair/R1`).
+    Repaired(crate::repair::Repaired),
+    /// The system part made again does not work either (`repair/R2`).
+    SystemRepairFailed,
 }
 
 impl Problem {
@@ -34,8 +40,16 @@ impl Problem {
             Self::LinuxCrashed => tr("problem-linux-crashed"),
             Self::LinuxNotResponding => tr("problem-linux-not-responding"),
             Self::BrowserCrashed => tr("problem-browser-crashed"),
+            Self::BrowserOutOfMemory => tr("problem-browser-out-of-memory"),
             Self::Repeated => tr("problem-repeated"),
+            Self::Repaired(repaired) => repaired.text(),
+            Self::SystemRepairFailed => tr("problem-system-repair-failed"),
         }
+    }
+
+    /// A message of what was done, not of a failure.
+    pub fn is_info(self) -> bool {
+        matches!(self, Self::Repaired(_))
     }
 }
 
@@ -189,6 +203,13 @@ pub fn noticed(component: Component, level: Level, code: Option<&str>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_browser_out_of_memory_tells_about_memory() {
+        let text = Problem::BrowserOutOfMemory.text();
+        assert!(text.contains("1024"), "{text}");
+        assert_ne!(text, Problem::BrowserCrashed.text());
+    }
 
     #[test]
     fn third_error_in_ten_minutes_is_a_problem_until_the_part_works() {

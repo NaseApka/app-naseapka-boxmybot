@@ -10,20 +10,30 @@ Pokrývá: platform/R2, platform/R11
 
 Očekávám: instalace neptá na heslo správce, appka je v nabídce Start s vlastní ikonou, instalace končí otevřením okna appky a trvá asi minutu (naměřeno 78 s až 2,5 min podle zatížení virtuálu).
 
-## S2 Úvodní obrazovka – pokračovat v tomto účtu
-Pokrývá: ui/R11
-1. Po instalaci se otevře okno.
-2. Přečtu text a zkusím okno zavřít bez volby, pak ho znovu otevřu z ikony.
-3. Vyberu „Souhlasím, pokračovat v tomto účtu“, kliknu Zobrazit licenci a dialog zavřu. Pak kliknu Pokračovat.
+## S2 Úvodní obrazovka – souhlas s licencí
+Pokrývá: ui/R11, constraints/R2, non-goals/R4
+1. Po instalaci se otevře okno. Přečtu text a zkusím okno zavřít bez Pokračovat, pak ho znovu otevřu z ikony.
+2. Agent se zkusí připojit, dokud nepokračuji.
+3. Kliknu Zobrazit licenci (i klávesnicí), dialog posunu a zavřu. Pak kliknu Pokračovat.
 
-Očekávám: úvodní obrazovka je první, srozumitelná, žádná volba předvybraná a Pokračovat je do volby neaktivní; text o licenci a záruce je vidět stále, licence se ukáže celá i bez internetu a volba po jejím zavření zůstane; po zavření se ukáže znovu; tlačítko Zastavit práci je nahoře; ikona je ve stavu „čeká na vás žádost“; po volbě následuje první spuštění.
+Očekávám: úvodní obrazovka je první; jen přivítání, co appka řeší a Pokračovat, žádná volba účtu ani zaškrtávací pole; u Pokračovat trvale „Pokračováním souhlasíte s licencí appky. Appka se poskytuje tak, jak je, bez záruky.“; licence se ukáže celá, nepřeložená, i bez internetu; po zavření okna se obrazovka ukáže znovu; agent dostane „BoxMyBot is waiting for the user to finish setup in its window.“, ikona je v `attention`, nevznikne složka ani Linux; po Pokračovat následuje první spuštění.
 
-## S3 Úvodní obrazovka – samostatný účet
-Pokrývá: ui/R11, platform/R13
-1. Na úvodní obrazovce vyberu „Chci samostatný účet“ a kliknu Pokračovat.
-2. Kliknu Zkopírovat, pak Zpět.
+## S3 Souhlas přežije aktualizaci
+Pokrývá: ui/R11, platform/R5
+1. Na nainstalované 0.1.1 (s dřívější volbou účtu) nainstaluji kandidáta.
+2. Odinstaluji se smazáním dat a nainstaluji znovu.
 
-Očekávám: text pro AI obsahuje název a verzi Windows a celý instalační příkaz s `--separate-account`; Zkopírovat dá text do schránky; je tu Odebrat BoxMyBot z tohoto účtu a Zpět vrátí na volbu.
+Očekávám: po aktualizaci se úvodní obrazovka neukáže a appka jde rovnou do hlavního okna; po nové instalaci bez dat se ukáže znovu.
+
+## S3a Nabídka rychlé virtualizace (WHPX)
+Spustit při: src/acceleration.rs, src/vm_isolation.rs, src/vm_process.rs, src/win32/, src/app.rs, src/linux.rs
+Pokrývá: sandbox/R2, sandbox/R14, sandbox/R15, ui/R7
+Platforma: Windows; varianta bez zapnuté Windows Hypervisor Platform a se zapnutou (po `vm_reset`).
+1. V prvním spuštění po složce přijde krok zrychlení Linuxu. Kliknu Teď ne.
+2. V hlavním okně a v diagnostice se podívám na režim Linuxu; v Nastavení kliknu Zapnout, potvrdím UAC (jednou ho odmítnu).
+3. Restartuji virtuál, spustím appku a příkaz agenta.
+
+Očekávám: nabídka vysvětlí, že bude potřeba restart a že jde zapnout i později v Nastavení; appka restart nespustí; odmítnuté UAC řekne srozumitelně a appka dál běží v softwarovém režimu; okno i diagnostika ukazují „pomalý softwarový režim“ s nabídkou zrychlení, po restartu rychlou virtualizaci bez dalšího zásahu; se zapnutou funkcí krok v prvním spuštění chybí; nejde-li zapnout (virtualizace vypnutá ve firmwaru), důvod a Pokračovat.
 
 ## S4 Výběr kořenové složky
 Pokrývá: ui/R7, projects/R1, projects/R15
@@ -52,6 +62,7 @@ Pokrývá: ui/R6, ui/R8, ui/R9
 Očekávám: ikona je vidět přímo v liště (ne pod šipkou); popisek „BoxMyBot“; popisek i menu s připojeným agentem ukazují „Připojení agenti: N“ a ikona má zelenou značku; menu má Otevřít, Zastavit práci (červeně), Ukončit (s běžícím příkazem na pozadí se zeptá); Vypnout Linux jen když běží; po zavření okna neběží proces okna ani emulátor.
 
 ## S7 Nepovedená instalace a aktualizace
+Spustit při: installer/, src/installation.rs, src/update.rs, src/resume.rs, src/antivirus.rs, src/main.rs, src/ipc.rs, src/background.rs, src/backend.rs, src/app.rs
 Pokrývá: logging/R1, platform/R2
 1. S běžící appkou zamknu jeden soubor v její instalační složce a spustím instalátor.
 2. V hlášce kliknu Zrušit, podívám se na závěrečnou stránku a Podrobnosti a instalátor zavřu.
@@ -63,12 +74,14 @@ Pokrývá: logging/R1, platform/R2
 Očekávám: hláška (asi za 45 s) řekne česky příčinu, co dělat, krok, kód a kam je poslat; dosavadní verze zůstane a znovu se spustí; v záznamech je jedno `install_failed` se správným krokem, kódem a časem; Opakovat instalaci dokončí a appku otevře; poškozený soubor start nezastaví; po zrušené i nepovedené instalaci nové verze ve Windows se dosavadní verze sama znovu spustí (U-59).
 
 ## S8 Velikost balíčků
+Spustit při: package/, installer/, Makefile, Cargo.toml, Cargo.lock, .github/workflows/
 Pokrývá: changelog „Menší balíčky“
 1. Porovnám velikost balíčků ke stažení s předchozím sestavením, nainstaluji a projdu Zkontrolovat, že vše funguje (krok prohlížeče a snímek stránky).
 
 Očekávám: balíčky jsou znatelně menší (předchozí: Linux tar.gz 373 MB, Windows setup.exe 401 MB, zip 513 MB); snímek stránky a prohlížeč fungují i s českým textem.
 
 ## S9 Instalace a první start na Macu
+Spustit při: src/macos/, src/macos.rs, package/macos, installer/Info.plist, installer/entitlements, src/vm_process.rs, Makefile, src/main.rs, Cargo.toml
 Pokrývá: platform/R1, platform/R2, platform/R11, changelog „Verze pro Mac“
 Platforma: macOS 15 a novější na procesoru Apple (virtuál `macos`), okno 1366×768 a 1920×1080 v bodech.
 1. Z `…-aarch64-macos.dmg` nainstaluji appku jako běžný uživatel bez hesla správce a spustím ji.

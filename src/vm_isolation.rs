@@ -152,9 +152,11 @@ fn limit_files(place: &Place) -> Result<(), Box<dyn std::error::Error>> {
         ),
         ("/dev/urandom".into(), read),
     ];
-    let swap = place.data.join(crate::vm_process::SWAP);
-    if swap.exists() {
-        allowed.push((swap, write));
+    for disk in [crate::vm_process::SWAP, crate::vm_process::SYSTEM_DISK] {
+        let disk = place.data.join(disk);
+        if disk.exists() {
+            allowed.push((disk, write));
+        }
     }
     if kvm_available() {
         allowed.push((KVM.into(), write | AccessFs::IoctlDev));

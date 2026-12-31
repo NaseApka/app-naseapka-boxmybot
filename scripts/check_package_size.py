@@ -5,7 +5,9 @@
                                          the same package of the last published
                                          release; fails on growth over 10 %
                                          without a record in
-                                         package/size-approvals.yaml
+                                         package/size-approvals.yaml, and
+                                         always on a package over
+                                         250 000 000 bytes (platform/R20)
     check_package_size.py notes <dist>   appends the table of package sizes
                                          (MB) from <dist>/release.json to
                                          <dist>/release-notes.md
@@ -36,6 +38,8 @@ import release  # noqa: E402
 ROOT = release.ROOT
 APPROVALS = ROOT / "package" / "size-approvals.yaml"
 LIMIT = 0.10
+# No package of a release may be larger, approved or not (`platform/R20`).
+MAX_BYTES = 250_000_000
 MB = 1_000_000
 
 
@@ -76,10 +80,15 @@ def approved(records: list[dict], version: str, package: str) -> int | None:
 
 def compare(current: list[dict], previous: list[dict] | None, version: str, records: list[dict]) -> list[str]:
     """Problems of the packages of this release, empty when all are fine."""
+    problems = [
+        f"{p['name']}: {p['size']} B je víc než limit {MAX_BYTES} B (platform/R20); "
+        f"limit nejde schválit v package/{APPROVALS.name}"
+        for p in current
+        if p["size"] > MAX_BYTES
+    ]
     if previous is None:
-        return []
+        return problems
     before = {key(p): p for p in previous}
-    problems = []
     for package in current:
         old = before.get(key(package))
         if old is None or package["size"] <= old["size"] * (1 + LIMIT):

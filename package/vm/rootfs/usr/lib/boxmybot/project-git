@@ -23,6 +23,8 @@ if [ -n "$4" ]; then
     git config --file "$new" --add "url.$relay.insteadOf" "https://github.com/$4"
     git config --file "$new" --add "url.$relay.insteadOf" "git@github.com:$4.git"
 fi
+# Only the repository in ~/project (backup.md bod 1, files.md §Práva).
+git config --file "$new" "includeIf.gitdir:/home/$1/project/.path" /etc/boxmybot/project.gitconfig
 chmod 644 "$new"
 mv "$new" "$file"
 index=/etc/boxmybot/users.gitconfig

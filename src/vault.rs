@@ -80,7 +80,11 @@ mod system {
     fn explain(e: Error) -> String {
         #[cfg(target_os = "linux")]
         if matches!(e, Error::PlatformFailure(_) | Error::NoStorageAccess(_)) {
-            return crate::i18n::tr_args("vault-keyring", &[("reason", e.to_string().into())]);
+            // The technical detail only to the log (U-122).
+            crate::events::warning("core", "keyring-unavailable")
+                .detail(e.to_string())
+                .send();
+            return crate::i18n::tr("vault-keyring");
         }
         e.to_string()
     }

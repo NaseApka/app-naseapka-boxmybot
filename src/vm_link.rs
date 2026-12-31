@@ -103,6 +103,34 @@ pub enum Stream {
     Err,
 }
 
+/// A command started by [`Link::spawn`].
+pub struct Spawned {
+    pub input: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
+    pub stdout: std::sync::mpsc::Receiver<Vec<u8>>,
+    pub stderr: std::sync::mpsc::Receiver<Vec<u8>>,
+    /// `Some(code)` once ended; the code is `None` after a signal or a lost
+    /// connection.
+    pub status: Arc<std::sync::Mutex<Option<Option<u32>>>>,
+    /// Dropping it closes the session: Linux ends the command.
+    pub session: Session,
+}
+
+/// The SSH session of a spawned command. Dropping it closes the channel
+/// properly (EOF and close), so that Linux ends the command; just dropping
+/// the task would leave the channel, and the command, open on the shared
+/// connection.
+pub struct Session {
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+    }
+}
+
 /// One SSH connection, for one user.
 pub struct Link(Handle<OnlyHost>);
 
@@ -242,6 +270,65 @@ impl Link {
             }
         }
         Err(String::from_utf8_lossy(&error).trim().to_owned())
+    }
+
+    /// Starts a command and hands over its input, output and end: bytes for
+    /// `input` go to its stdin (dropping the sender ends it), stdout and
+    /// stderr come in their receivers, `status` is set once it ends
+    /// (`Some(code)`, `None` after a signal). Closing `input`'s channel and
+    /// dropping the result closes the session, which ends the command.
+    pub async fn spawn(&self, command: &str) -> Result<Spawned, String> {
+        let mut channel = self.exec(command).await?;
+        let (input, mut inputs) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+        let (stdout_send, stdout) = std::sync::mpsc::channel();
+        let (stderr_send, stderr) = std::sync::mpsc::channel();
+        let status = Arc::new(std::sync::Mutex::new(None));
+        let ended = status.clone();
+        let (stop, mut stopped) = tokio::sync::oneshot::channel::<()>();
+        tokio::spawn(async move {
+            let mut open = true;
+            let mut result: Option<Option<u32>> = None;
+            loop {
+                tokio::select! {
+                    _ = &mut stopped => {
+                        let _ = channel.eof().await;
+                        let _ = channel.close().await;
+                        break;
+                    }
+                    data = inputs.recv(), if open => match data {
+                        Some(data) => {
+                            if channel.data(&data[..]).await.is_err() {
+                                open = false;
+                            }
+                        }
+                        None => {
+                            open = false;
+                            let _ = channel.eof().await;
+                        }
+                    },
+                    message = channel.wait() => match message {
+                        Some(ChannelMsg::Data { data }) => {
+                            let _ = stdout_send.send(data.to_vec());
+                        }
+                        Some(ChannelMsg::ExtendedData { data, ext: 1 }) => {
+                            let _ = stderr_send.send(data.to_vec());
+                        }
+                        Some(ChannelMsg::ExitStatus { exit_status }) => result = Some(Some(exit_status)),
+                        Some(ChannelMsg::ExitSignal { .. }) => result = Some(None),
+                        Some(_) => {}
+                        None => break,
+                    },
+                }
+            }
+            *ended.lock().unwrap_or_else(|e| e.into_inner()) = Some(result.flatten());
+        });
+        Ok(Spawned {
+            input,
+            stdout,
+            stderr,
+            status,
+            session: Session { stop: Some(stop) },
+        })
     }
 
     pub fn is_closed(&self) -> bool {

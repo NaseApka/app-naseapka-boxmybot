@@ -118,6 +118,13 @@ impl Work {
         shown.collect()
     }
 
+    /// Texts of what runs now in the project (`projects/R19`).
+    pub fn running_in(&self, folder: &Path) -> Vec<String> {
+        let items = self.lock();
+        let of_folder = items.values().filter(|i| i.folder == folder);
+        of_folder.map(|i| i.text.clone()).collect()
+    }
+
     /// Ends everything that runs; work started later is not affected.
     pub fn stop_all(&self) {
         self.0.stops.send_modify(|n| *n += 1);

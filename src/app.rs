@@ -33,31 +33,36 @@ struct Projects {
     agents: Result<Vec<AgentClient>, String>,
     /// Allowed projects with their folders, one row for each agent (`mcp/R22`).
     grants: Result<Vec<(GrantRow, Option<PathBuf>)>, String>,
-    /// Last known sizes in Linux (`sandbox/R13`).
-    sizes: Option<crate::linux_sizes::Sizes>,
-    /// Folders of projects whose settings of a template wait for the user
-    /// (`templates/R6`, U-67).
-    template_pending: Vec<PathBuf>,
+    /// Bytes the disks of Linux take on the computer (`sandbox/R13`).
+    disk: Option<u64>,
+    /// Servers proposed by agents and waiting for the user: the folder of
+    /// the project and the name of the server (`remote/R2`, ui.md).
+    remote_pending: Vec<(PathBuf, String)>,
 }
 
-/// Projects with settings of a template waiting for the user.
-fn load_template_pending() -> Vec<PathBuf> {
+/// Remote servers an agent proposed that the user has not confirmed yet.
+fn load_remote_pending(root: &std::path::Path, names: &[String]) -> Vec<(PathBuf, String)> {
     #[cfg(feature = "mcp")]
-    if let Some(state) = crate::store::state_path()
-        .ok()
-        .and_then(|p| crate::store::State::load(&p).ok())
-    {
-        return state
-            .projects
+    if let (Ok(projects), Ok(state)) = (crate::store::projects_path(), crate::store::state_path()) {
+        let remote = crate::remote_service::Remote {
+            projects,
+            state,
+            secrets: None,
+            progress: Default::default(),
+        };
+        return names
             .iter()
-            .filter(|p| {
-                p.template
-                    .as_ref()
-                    .is_some_and(|t| t.settings_pending.is_some())
+            .flat_map(|name| {
+                let folder = root.join(name);
+                remote
+                    .list(&folder)
+                    .into_iter()
+                    .filter(|l| !l.confirmed)
+                    .map(move |l| (folder.clone(), l.server.name))
             })
-            .map(|p| p.path.clone())
             .collect();
     }
+    let _ = (root, names);
     Vec::new()
 }
 
@@ -280,8 +285,43 @@ pub fn scroll_area(ctx: &egui::Context) -> egui::ScrollArea {
     egui::ScrollArea::vertical().scroll_source(scroll_source(ctx))
 }
 
+/// Scrolls the content of a scroll area to a widget that just got the
+/// keyboard focus, e.g. by Tab (U-103); egui leaves it hidden. Call last in
+/// the content, so the rects of its widgets are known.
+pub(crate) fn follow_focus(ui: &mut egui::Ui) {
+    let key = ui.id().with("follow_focus");
+    let focused = ui.memory(|m| m.focused());
+    let last = ui.data(|d| d.get_temp::<Option<egui::Id>>(key)).flatten();
+    if focused == last {
+        return;
+    }
+    ui.data_mut(|d| d.insert_temp(key, focused));
+    let Some(rect) = focused
+        .and_then(|id| ui.ctx().read_response(id))
+        .map(|r| r.rect)
+    else {
+        return;
+    };
+    // Only a widget of this area; a focus elsewhere does not move it.
+    if ui.min_rect().contains_rect(rect) {
+        ui.scroll_to_rect(rect, None);
+    }
+}
+
 /// Common frame of both kinds of dialog; `footer` draws the buttons right to
 /// left. Returns `true` when dismissed by Esc or a click outside.
+/// Where a dialog starts below the top of the window: the space left by the
+/// highest dialog (80 % of the window) split above and below.
+pub fn dialog_offset(window_height: f32) -> egui::Vec2 {
+    egui::vec2(0.0, window_height * 0.1)
+}
+
+/// Left edge of a dialog `outer` wide in a window `window_width` wide:
+/// centred, never left of the window (U-167).
+pub fn dialog_left(window_width: f32, outer: f32) -> f32 {
+    ((window_width - outer) / 2.0).max(0.0).round()
+}
+
 pub(crate) fn dialog_with(
     ctx: &egui::Context,
     id: &str,
@@ -301,25 +341,50 @@ pub(crate) fn dialog_of_width(
     footer: impl FnOnce(&mut egui::Ui),
 ) -> bool {
     let max_height = ctx.screen_rect().height() * 0.8;
-    let response = egui::Modal::new(egui::Id::new(id)).show(ctx, |ui| {
-        ui.set_width(width);
-        ui.heading(title);
-        ui.separator();
-        scroll_area(ctx)
-            .max_height(max_height - 80.0)
-            // Full size at once: otherwise the area takes the height of the
-            // dialog in the last frame and grows frame by frame.
-            .min_scrolled_height(max_height - 80.0)
-            .show(ui, add);
-        ui.separator();
-        // Wraps, so that many or long actions never overflow the dialog;
-        // the height grows only by the rows the buttons need.
-        ui.allocate_ui_with_layout(
-            egui::vec2(width, 0.0),
-            egui::Layout::right_to_left(egui::Align::Min).with_main_wrap(true),
-            footer,
-        );
-    });
+    // Anchored at the top, not centred: a change of the content makes the
+    // dialog grow only downwards, so nothing above it moves under the mouse
+    // (template SPEC.md §Dialogy, U-123).
+    let screen = ctx.screen_rect();
+    let offset = dialog_offset(screen.height());
+    // A dialog that does not fit below the offset (a size left from a larger
+    // window) is centred, where the screen keeps it in view.
+    let fits = ctx
+        .memory(|m| m.area_rect(egui::Id::new(id)))
+        .is_none_or(|rect| rect.height() <= screen.height() - 2.0 * offset.y);
+    let area = if fits {
+        // The left edge from the given width, not from the size of the last
+        // frame: wider content never moves the dialog sideways (U-167).
+        let margin = egui::Frame::popup(&ctx.style()).total_margin().sum().x;
+        let left = dialog_left(screen.width(), width + margin);
+        egui::Modal::default_area(egui::Id::new(id))
+            .anchor(egui::Align2::LEFT_TOP, egui::vec2(left, offset.y))
+    } else {
+        egui::Modal::default_area(egui::Id::new(id))
+    };
+    let response = egui::Modal::new(egui::Id::new(id))
+        .area(area)
+        .show(ctx, |ui| {
+            ui.set_width(width);
+            ui.heading(title);
+            ui.separator();
+            scroll_area(ctx)
+                .max_height(max_height - 80.0)
+                // Full size at once: otherwise the area takes the height of the
+                // dialog in the last frame and grows frame by frame.
+                .min_scrolled_height(max_height - 80.0)
+                .show(ui, |ui| {
+                    add(ui);
+                    follow_focus(ui);
+                });
+            ui.separator();
+            // Wraps, so that many or long actions never overflow the dialog;
+            // the height grows only by the rows the buttons need.
+            ui.allocate_ui_with_layout(
+                egui::vec2(width, 0.0),
+                egui::Layout::right_to_left(egui::Align::Min).with_main_wrap(true),
+                footer,
+            );
+        });
     response.should_close()
 }
 
@@ -337,12 +402,23 @@ pub struct App {
     #[cfg(feature = "mcp")]
     settings_backup: crate::settings_backup_ui::SettingsBackupPanel,
     #[cfg(feature = "mcp")]
+    profiles: crate::profiles_ui::ProfilesPanel,
+    #[cfg(feature = "mcp")]
     logs: crate::logs_ui::LogsPanel,
-    /// The folder of projects of a restored backup, offered (`backup/R5`).
-    root_offer: Option<PathBuf>,
+    /// Stáhnout projekt ze zálohy (`backup/R5`).
+    #[cfg(feature = "mcp")]
+    later: crate::restore_ui::LaterPanel,
+    /// When `settings.yaml` was last read: the synchronization of the
+    /// backup may change it (`backup/R7`).
+    settings_read: Option<std::time::SystemTime>,
     /// Zkontrolovat, že vše funguje (`ui/R5`).
     diagnostics_open: bool,
     diagnostics_copied: bool,
+    /// Steps repaired with Opravit since the diagnostics opened; one that
+    /// fails again offers Opravit appku and Nahlásit problém (`repair/R3`).
+    diagnostics_repaired: std::collections::HashSet<crate::diagnostics::Step>,
+    /// Nahlásit problém is open (`repair/R4`).
+    report_problem: Option<crate::report_problem::Dialog>,
     /// What Zastavit práci interrupted, read once from the state.
     stopped_details: Option<Option<crate::project_access::WorkStopped>>,
     /// The text for an AI about a blocked part is in the clipboard.
@@ -357,15 +433,15 @@ pub struct App {
     settings_open: bool,
     /// Limits the offered memory of Linux (`platform/R8`).
     computer_memory: Option<u64>,
+    /// The offer to make Linux faster in Windows (`sandbox/R14`).
+    acceleration: crate::acceleration::Shared,
+    /// The step of the first start with that offer is shown (`ui/R7` bod 2).
+    acceleration_step: bool,
     changelog: Vec<Entry>,
     settings: Settings,
     error: Option<String>,
     /// When the window first showed Pokračovat.
     stopped_since: Option<Instant>,
-    /// The system for the text for an AI, found out once on its own thread:
-    /// Windows starts a program for it (U-47).
-    #[cfg(feature = "mcp")]
-    system: std::sync::Arc<std::sync::OnceLock<String>>,
     backend: Box<dyn Backend>,
     detail: Option<crate::project_detail::ProjectDetail>,
     /// Šablony projektů (`templates/R1`, `templates/R2`).
@@ -373,11 +449,6 @@ pub struct App {
     templates: crate::templates_ui::TemplatesPanel,
     /// The welcome screen was passed (`ui/R11`).
     welcome_done: bool,
-    /// Chci samostatný účet was pressed.
-    welcome_separate: bool,
-    /// What is marked there; Pokračovat carries it out.
-    #[cfg(feature = "mcp")]
-    welcome_choice: Option<crate::store::AccountChoice>,
     /// The licence in its dialog, or why it cannot be read.
     #[cfg(feature = "mcp")]
     license: Option<Result<String, String>>,
@@ -396,6 +467,8 @@ pub struct App {
     installed: bool,
     #[cfg(unix)]
     uninstall_confirm: Option<(bool, u64)>,
+    /// The confirmation of "Repair the app" is open.
+    repair_confirm: bool,
     /// Mac: whether the secrets can be read, checked once when the settings
     /// open, on a thread: the Keychain may ask (spec macos.md §Tajemství).
     #[cfg(target_os = "macos")]
@@ -408,13 +481,7 @@ type VaultCheck = std::sync::Arc<std::sync::Mutex<Option<Result<(), String>>>>;
 
 impl App {
     pub fn new(ctx: &egui::Context, settings: Settings, backend: Box<dyn Backend>) -> Self {
-        // The system does not say: light.
-        ctx.options_mut(|options| options.fallback_theme = egui::Theme::Light);
-        crate::style::apply(ctx);
-        ctx.set_theme(theme_preference(settings.theme));
-        ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(system_theme(
-            settings.theme,
-        )));
+        apply_look(ctx, settings.theme);
         #[cfg(core_process)]
         let (autostart, error) = match crate::autostart::system::enabled() {
             Ok(enabled) => (enabled, None),
@@ -439,10 +506,16 @@ impl App {
             #[cfg(feature = "mcp")]
             settings_backup: Default::default(),
             #[cfg(feature = "mcp")]
+            profiles: Default::default(),
+            #[cfg(feature = "mcp")]
             logs: Default::default(),
-            root_offer: None,
+            #[cfg(feature = "mcp")]
+            later: Default::default(),
+            settings_read: None,
             diagnostics_open: false,
             diagnostics_copied: false,
+            diagnostics_repaired: Default::default(),
+            report_problem: None,
             stopped_details: None,
             blocked_copied: false,
             missing_dialog: Default::default(),
@@ -454,20 +527,17 @@ impl App {
             banner: None,
             settings_open: false,
             computer_memory: crate::computer::memory_mb(),
+            acceleration: Default::default(),
+            acceleration_step: false,
             changelog: changelog::entries(),
             settings,
             error,
             stopped_since: None,
-            #[cfg(feature = "mcp")]
-            system: Default::default(),
             backend,
             detail: None,
             #[cfg(feature = "mcp")]
             templates: Default::default(),
             welcome_done: false,
-            welcome_separate: false,
-            #[cfg(feature = "mcp")]
-            welcome_choice: None,
             #[cfg(feature = "mcp")]
             license: None,
             #[cfg(feature = "mcp")]
@@ -481,6 +551,7 @@ impl App {
             installed: crate::installation::program_dir().is_some(),
             #[cfg(unix)]
             uninstall_confirm: None,
+            repair_confirm: false,
             #[cfg(target_os = "macos")]
             vault_check: None,
         }
@@ -581,6 +652,51 @@ impl App {
         }
     }
 
+    /// Confirmation of "Repair the app" (SPEC.md §Automatická aktualizace,
+    /// Přeinstalace stejné verze); the result shows in the update bar.
+    fn repair_window(&mut self, ctx: &egui::Context) {
+        if !self.repair_confirm {
+            return;
+        }
+        let title = tr_args("repair-title", &[("app", crate::APP_NAME.into())]);
+        let actions = [Action {
+            text: tr("repair-confirm"),
+            danger: false,
+        }];
+        let choice = confirm_dialog(ctx, "repair", &title, &actions, |ui| {
+            ui.label(tr("repair-text"));
+        });
+        match choice {
+            None => {}
+            Some(Choice::Cancel) => self.repair_confirm = false,
+            Some(Choice::Action(_)) => {
+                self.repair_confirm = false;
+                self.settings_open = false;
+                self.backend.repair_app();
+            }
+        }
+    }
+
+    /// The installer or uninstaller needs the app to quit while its work
+    /// runs: the user decides (SPEC.md §Instalátor pro Windows).
+    fn quit_window(&mut self, ctx: &egui::Context) {
+        let Some(text) = self.backend.quit_question() else {
+            return;
+        };
+        let title = tr_args("quit-confirm-title", &[("app", crate::APP_NAME.into())]);
+        let actions = [Action {
+            text: tr("quit-confirm"),
+            danger: true,
+        }];
+        match confirm_dialog(ctx, "quit-confirm", &title, &actions, |ui| {
+            ui.label(&text);
+        }) {
+            None => {}
+            Some(Choice::Cancel) => self.backend.answer_quit(false),
+            Some(Choice::Action(_)) => self.backend.answer_quit(true),
+        }
+    }
+
     fn save_settings(&mut self) {
         match settings::save(&self.settings) {
             Ok(()) => self.backend.settings_changed(&self.settings),
@@ -636,7 +752,8 @@ impl App {
             let stopped = self.backend.work_stopped();
             ui.label(crate::activity::linux_text(snapshot.linux, stopped));
             if snapshot.linux != LinuxState::Stopped && ui.button(tr("linux-stop")).clicked() {
-                if snapshot.commands_run() {
+                let installing = crate::addons::installing(&self.backend.addons().views).is_some();
+                if snapshot.commands_run() || installing {
                     self.confirm = Some(Confirm::StopLinux);
                 } else {
                     self.backend.stop_linux();
@@ -678,8 +795,19 @@ impl App {
             text: action,
             danger: false,
         }];
+        let views = self.backend.addons().views;
+        let installing = (confirm == Confirm::StopLinux)
+            .then(|| crate::addons::stop_line(&views))
+            .flatten();
+        let commands = self.backend.activity().commands_run();
         let choice = confirm_dialog(ctx, "confirm-end", &title, &actions, |ui| {
-            ui.label(text);
+            // Only the installation: the text about commands does not fit.
+            if commands || installing.is_none() {
+                ui.label(&text);
+            }
+            if let Some(line) = &installing {
+                ui.label(line);
+            }
         });
         if choice == Some(Choice::Action(0)) {
             match confirm {
@@ -701,72 +829,25 @@ impl App {
         self.welcome_done
     }
 
-    /// Úvodní obrazovka: this account, or a separate one (`ui/R11`).
+    /// Úvodní obrazovka: the licence and Pokračovat (`ui/R11`).
     #[cfg(feature = "mcp")]
     fn welcome(&mut self, ui: &mut egui::Ui) {
         ui.heading(tr("welcome-title"));
         ui.label(tr("welcome-text"));
         ui.add_space(8.0);
-        if !self.welcome_separate {
-            use crate::store::AccountChoice;
-            let chosen = &mut self.welcome_choice;
-            for (choice, text) in [
-                (AccountChoice::ThisAccount, tr("welcome-this-account")),
-                (AccountChoice::Separate, tr("welcome-separate")),
-            ] {
-                ui.radio_value(chosen, Some(choice), text);
-            }
-            ui.add_space(8.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.label(tr("welcome-license"));
-                if ui.link(tr("welcome-license-show")).clicked() {
-                    self.license = Some(
-                        std::fs::read_to_string(&self.license_file)
-                            .map_err(|e| format!("{}: {e}", self.license_file.display())),
-                    );
-                }
-            });
-            let button = egui::Button::new(tr("welcome-continue"));
-            if ui
-                .add_enabled(self.welcome_choice.is_some(), button)
-                .clicked()
-            {
-                if self.welcome_choice == Some(AccountChoice::Separate) {
-                    self.welcome_separate = true;
-                    let (system, ctx) = (self.system.clone(), ui.ctx().clone());
-                    std::thread::spawn(move || {
-                        system.get_or_init(crate::computer::system_name);
-                        ctx.request_repaint();
-                    });
-                } else {
-                    self.backend.account_choice(AccountChoice::ThisAccount);
-                    self.welcome_done = true;
-                }
-            }
-            return;
-        }
-        ui.label(tr("welcome-separate-text"));
-        let Some(system) = self.system.get() else {
-            busy(ui);
-            return;
-        };
-        let text = welcome_ai_text(system);
-        egui::Frame::group(ui.style()).show(ui, |ui| {
-            ui.monospace(&text);
-        });
         ui.horizontal_wrapped(|ui| {
-            if ui.button(tr("welcome-copy")).clicked() {
-                ui.ctx().copy_text(text.clone());
-            }
-            if ui.button(tr("welcome-uninstall")).clicked()
-                && let Err(e) = start_uninstall()
-            {
-                self.error = Some(e);
-            }
-            if ui.button(tr("welcome-back")).clicked() {
-                self.welcome_separate = false;
+            ui.label(tr("welcome-license"));
+            if ui.link(tr("welcome-license-show")).clicked() {
+                self.license = Some(
+                    std::fs::read_to_string(&self.license_file)
+                        .map_err(|e| format!("{}: {e}", self.license_file.display())),
+                );
             }
         });
+        if ui.button(tr("welcome-continue")).clicked() {
+            self.backend.accept_license();
+            self.welcome_done = true;
+        }
     }
 
     /// The licence as it is in the package (`ui/R11`, `constraints/R2`).
@@ -821,6 +902,9 @@ impl App {
         if let Some(zip) = dropped.into_iter().next() {
             self.templates.open_zip(&templates, zip);
         }
+        if let Some(got) = self.backend.take_template_preview() {
+            self.templates.link_previewed(&templates, got);
+        }
         ui.separator();
         let mut actions = Vec::new();
         self.templates.show(ui, &templates, &mut actions);
@@ -836,10 +920,14 @@ impl App {
             return;
         }
         let report = self.backend.diagnostics();
-        let advanced = self.settings.ui_mode == crate::settings::UiMode::Advanced;
         let backend = &self.backend;
         let copied = &mut self.diagnostics_copied;
+        let repaired = &self.diagnostics_repaired;
+        let stopped = backend.work_stopped();
         let mut close = false;
+        let mut repair: Option<(crate::diagnostics::Step, crate::diagnostics::Repair)> = None;
+        let mut repair_app = false;
+        let mut report_step: Option<crate::diagnostics::Step> = None;
         let skipped = report
             .results
             .iter()
@@ -903,9 +991,37 @@ impl App {
                         }
                     });
                     if let Some(Outcome::Failed(f)) = outcome
-                        && advanced
+                        && !report.running()
                     {
-                        ui.monospace(&f.detail);
+                        // Opravit, after it Opravit appku and Nahlásit
+                        // problém (spec features/app/repair.md).
+                        if let Some(fix) = step.repair(f) {
+                            ui.horizontal_wrapped(|ui| {
+                                if repaired.contains(&step) {
+                                    if ui
+                                        .add_enabled(!stopped, egui::Button::new(tr("repair-app")))
+                                        .clicked()
+                                    {
+                                        repair_app = true;
+                                    }
+                                    if ui.button(tr("report-problem")).clicked() {
+                                        report_step = Some(step);
+                                    }
+                                } else if ui
+                                    .add_enabled(!stopped, egui::Button::new(tr("diag-repair")))
+                                    .on_disabled_hover_text(tr("diag-work-stopped"))
+                                    .clicked()
+                                {
+                                    repair = Some((step, fix));
+                                }
+                            });
+                        }
+                    }
+                    if let Some(Outcome::Failed(f)) = outcome {
+                        // The technical detail is one step further (spec ui/R12).
+                        egui::CollapsingHeader::new(tr("details"))
+                            .id_salt(("diag-detail", step.name()))
+                            .show(ui, |ui| ui.monospace(&f.detail));
                     }
                     if step == crate::diagnostics::Step::UserBrowser
                         && outcome == Some(&Outcome::Running)
@@ -956,8 +1072,25 @@ impl App {
                 }
             },
         );
+        if let Some((step, fix)) = repair {
+            self.diagnostics_repaired.insert(step);
+            match fix {
+                crate::diagnostics::Repair::SystemPart => self.backend.repair_system(),
+                crate::diagnostics::Repair::Addon(id) => self.backend.repair_addon(id),
+            }
+        }
+        if repair_app {
+            self.repair_confirm = true;
+        }
+        if let Some(step) = report_step {
+            self.report_problem = Some(crate::report_problem::Dialog::new(
+                &step.name(),
+                report.ai_text.as_deref().unwrap_or_default(),
+            ));
+        }
         if dismissed || close {
             self.diagnostics_open = false;
+            self.diagnostics_repaired.clear();
             self.backend.stop_diagnostics();
         }
     }
@@ -974,12 +1107,6 @@ impl App {
                 ui.label(tr("settings-theme"));
                 for theme in Theme::ALL {
                     ui.radio_value(&mut self.settings.theme, theme, theme.label());
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.label(tr("settings-ui-mode"));
-                for mode in crate::settings::UiMode::ALL {
-                    ui.radio_value(&mut self.settings.ui_mode, mode, mode.label());
                 }
             });
             if i18n::languages().count() > 1 {
@@ -1005,6 +1132,15 @@ impl App {
             if cfg!(feature = "auto-update") {
                 ui.checkbox(&mut self.settings.update_check, tr("settings-update-check"));
             }
+            #[cfg(core_process)]
+            if ui
+                .checkbox(&mut self.autostart, tr("settings-autostart"))
+                .changed()
+                && let Err(e) = crate::autostart::system::set(self.autostart)
+            {
+                self.autostart = !self.autostart;
+                self.error = Some(e);
+            }
             // Memory of Linux (`platform/R8`), from its next start.
             ui.label(tr("settings-memory"));
             ui.horizontal_wrapped(|ui| {
@@ -1020,21 +1156,34 @@ impl App {
                 }
             });
             ui.weak(tr("settings-memory-hint"));
-            #[cfg(core_process)]
-            if ui
-                .checkbox(&mut self.autostart, tr("settings-autostart"))
-                .changed()
-                && let Err(e) = crate::autostart::system::set(self.autostart)
-            {
-                self.autostart = !self.autostart;
-                self.error = Some(e);
+            if cfg!(windows) {
+                ui.label(tr("settings-acceleration"));
+                let activity = self.backend.activity();
+                let running = activity.linux != crate::activity::LinuxState::Stopped;
+                if let Some(mode) = &activity.acceleration {
+                    ui.label(crate::acceleration::mode_text(mode, running));
+                }
+                if crate::acceleration::offer_text(&self.acceleration.get()).is_none() {
+                    ui.weak(tr("acceleration-on"));
+                } else {
+                    self.acceleration_offer(ui, true);
+                }
             }
+            self.addons_section(ui);
             #[cfg(target_os = "macos")]
             self.vault_section(ui);
+            if cfg!(feature = "auto-update")
+                && crate::update::installs_itself()
+                && ui.button(tr("settings-repair")).clicked()
+            {
+                self.repair_confirm = true;
+            }
             #[cfg(unix)]
             if self.installed && ui.button(tr("settings-uninstall")).clicked() {
                 self.uninstall_confirm = Some((false, crate::installation::user_data_size()));
             }
+            #[cfg(feature = "mcp")]
+            self.profiles.show(ui, self.backend.as_ref());
             #[cfg(feature = "mcp")]
             self.settings_backup.show(ui, self.backend.as_ref());
             #[cfg(feature = "mcp")]
@@ -1046,6 +1195,7 @@ impl App {
         // While uninstall asks, Esc or a click outside belongs to it.
         #[cfg(unix)]
         let open = open || self.uninstall_confirm.is_some();
+        let open = open || self.repair_confirm;
         self.settings_open = open;
         if self.settings != before {
             i18n::apply(self.settings.language.as_deref());
@@ -1293,6 +1443,15 @@ fn file_uri(path: &Path) -> String {
     uri
 }
 
+/// The look of the window, the same for the screen of the start (U-151):
+/// light when the system does not say, the title bar follows (U-7).
+pub(crate) fn apply_look(ctx: &egui::Context, theme: Theme) {
+    ctx.options_mut(|options| options.fallback_theme = egui::Theme::Light);
+    crate::style::apply(ctx);
+    ctx.set_theme(theme_preference(theme));
+    ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(system_theme(theme)));
+}
+
 /// The title bar of the system follows the chosen look (U-7).
 fn system_theme(theme: Theme) -> egui::SystemTheme {
     match theme {
@@ -1330,7 +1489,7 @@ fn folder_button(
     picker.button(ui, text, dialog, rfd::FileDialog::pick_folder)
 }
 
-fn theme_preference(theme: Theme) -> egui::ThemePreference {
+pub(crate) fn theme_preference(theme: Theme) -> egui::ThemePreference {
     match theme {
         Theme::System => egui::ThemePreference::System,
         Theme::Light => egui::ThemePreference::Light,
@@ -1340,6 +1499,8 @@ fn theme_preference(theme: Theme) -> egui::ThemePreference {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        #[cfg(feature = "mcp")]
+        crate::profiles_ui::take_result(ctx, self.backend.as_ref());
         self.show(ctx);
     }
 }
@@ -1408,10 +1569,15 @@ impl App {
         let before = self.settings.root_dir.replace(root);
         match settings::save(&self.settings) {
             Ok(()) => {
-                // The second step of the first start (`ui/R7`).
+                // The next steps of the first start (`ui/R7`): in Windows
+                // the faster Linux, then the agent.
                 #[cfg(feature = "mcp")]
                 if before.is_none() {
-                    self.agent_setup.open();
+                    if self.acceleration.get() == crate::acceleration::Offer::Nothing {
+                        self.agent_setup.open();
+                    } else {
+                        self.acceleration_step = true;
+                    }
                 }
                 self.choice = None;
                 self.projects = None;
@@ -1468,6 +1634,14 @@ impl App {
     #[cfg(feature = "mcp")]
     fn problems_bar(&mut self, ui: &mut egui::Ui) {
         for problem in self.backend.problems() {
+            if problem.is_info() {
+                ui.label(problem.text());
+                if ui.button(tr("close")).clicked() {
+                    self.backend.dismiss_problem(problem);
+                }
+                ui.separator();
+                continue;
+            }
             ui.colored_label(ui.visuals().error_fg_color, problem.text());
             ui.horizontal_wrapped(|ui| {
                 if ui
@@ -1483,6 +1657,11 @@ impl App {
                     if !self.backend.diagnostics().running() {
                         self.backend.run_diagnostics();
                     }
+                }
+                if problem == crate::health::Problem::BrowserOutOfMemory
+                    && ui.button(tr("problem-open-settings")).clicked()
+                {
+                    self.settings_open = true;
                 }
                 if problem == crate::health::Problem::LinuxNotResponding
                     && ui.button(tr("linux-stop-confirm")).clicked()
@@ -1605,6 +1784,291 @@ impl App {
         }
     }
 
+    /// New versions of templates waiting for the user (`templates/R11`).
+    #[cfg(feature = "mcp")]
+    fn template_requests(&mut self, ui: &mut egui::Ui) {
+        let requests = self.backend.template_requests();
+        if requests.is_empty() {
+            return;
+        }
+        let mut choices = Vec::new();
+        self.templates.requests(ui, &requests, &mut choices);
+        for choice in choices {
+            match choice {
+                crate::templates_ui::RequestChoice::Template(action) => {
+                    self.backend.template(action)
+                }
+                crate::templates_ui::RequestChoice::InitGit(folder) => {
+                    self.backend.init_git(folder)
+                }
+            }
+        }
+    }
+
+    /// Requests of agents for an add-on (spec features/app/addons.md §Žádost
+    /// agenta): Nainstalovat or Odmítnout, then the progress and the result.
+    fn addon_requests(&mut self, ui: &mut egui::Ui) {
+        use crate::addons::RequestState;
+        for request in self.backend.addons().requests {
+            let mut decision = None;
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                let title =
+                    crate::addons::request_title(&request.client, &request.project, &request.addon);
+                ui.add(egui::Label::new(egui::RichText::new(title).heading()).wrap());
+                ui.label(crate::addons::description(&request.addon));
+                match request.state {
+                    RequestState::Pending => {
+                        ui.horizontal(|ui| {
+                            if ui.button(tr("addon-install")).clicked() {
+                                decision = Some(true);
+                            }
+                            if ui.button(tr("addon-deny")).clicked() {
+                                decision = Some(false);
+                            }
+                        });
+                    }
+                    RequestState::Interrupted(cause) => {
+                        ui.label(cause.text());
+                        ui.horizontal(|ui| {
+                            if ui.button(tr("addon-install-again")).clicked() {
+                                decision = Some(true);
+                            }
+                            if ui.button(tr("addon-deny")).clicked() {
+                                decision = Some(false);
+                            }
+                        });
+                    }
+                    RequestState::Installing => {
+                        ui.horizontal(|ui| {
+                            busy(ui);
+                            ui.label(tr("addon-installing-wait"));
+                        });
+                    }
+                    RequestState::Done => {
+                        ui.label(tr("addon-done"));
+                    }
+                    RequestState::Failed(reason) => {
+                        ui.colored_label(ui.visuals().error_fg_color, reason.text());
+                        if ui.button(tr("addon-retry")).clicked() {
+                            self.backend.install_addon(request.addon.clone());
+                        }
+                    }
+                }
+            });
+            if let Some(install) = decision {
+                self.backend.decide_addon(crate::addons::Decision {
+                    id: request.id,
+                    install,
+                });
+            }
+            ui.add_space(8.0);
+        }
+    }
+
+    /// The step of the first start in Windows (`ui/R7` bod 2): Zapnout and
+    /// Teď ne, or the reason and Pokračovat.
+    fn acceleration_step(&mut self, ui: &mut egui::Ui) {
+        use crate::acceleration::Offer;
+        ui.heading(tr("settings-acceleration"));
+        let offer = self.acceleration.get();
+        let mut next = false;
+        match &offer {
+            Offer::Enable | Offer::Refused => {
+                if offer == Offer::Refused {
+                    ui.colored_label(ui.visuals().warn_fg_color, tr("acceleration-refused"));
+                }
+                ui.label(tr("acceleration-offer"));
+                ui.weak(tr("acceleration-later"));
+                ui.horizontal(|ui| {
+                    if ui.button(tr("acceleration-turn-on")).clicked() {
+                        let ctx = ui.ctx().clone();
+                        self.acceleration.enable(move || ctx.request_repaint());
+                    }
+                    if ui.button(tr("acceleration-not-now")).clicked() {
+                        next = true;
+                    }
+                });
+            }
+            Offer::Enabling => {
+                ui.horizontal(|ui| {
+                    busy(ui);
+                    ui.label(tr("acceleration-enabling"));
+                });
+            }
+            other => {
+                if let Some(text) = crate::acceleration::offer_text(other) {
+                    ui.label(text);
+                }
+                if ui.button(tr("welcome-continue")).clicked() {
+                    next = true;
+                }
+            }
+        }
+        if next {
+            self.acceleration_step = false;
+            #[cfg(feature = "mcp")]
+            self.agent_setup.open();
+        }
+    }
+
+    /// The mode of Linux and, in Windows, Zrychlit (`sandbox/R15`).
+    fn acceleration_line(&self, ui: &mut egui::Ui) {
+        let activity = self.backend.activity();
+        let running = activity.linux != crate::activity::LinuxState::Stopped;
+        let Some(mode) = activity.acceleration else {
+            return;
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.label(crate::acceleration::mode_text(&mode, running));
+            if let Some(text) =
+                crate::acceleration::unusable_text(&mode, &self.acceleration.get(), cfg!(windows))
+            {
+                ui.label(text);
+            } else if mode == "tcg" {
+                self.acceleration_offer(ui, false);
+            }
+        });
+    }
+
+    /// The offer of the faster mode: Zrychlit or what stops it.
+    fn acceleration_offer(&self, ui: &mut egui::Ui, explain: bool) {
+        use crate::acceleration::Offer;
+        let offer = self.acceleration.get();
+        if offer.offers_enable() {
+            if offer == Offer::Refused {
+                ui.colored_label(ui.visuals().warn_fg_color, tr("acceleration-refused"));
+            }
+            if explain {
+                ui.label(tr("acceleration-offer"));
+            }
+            if ui.button(tr("acceleration-enable")).clicked() {
+                let ctx = ui.ctx().clone();
+                self.acceleration.enable(move || ctx.request_repaint());
+            }
+        } else if offer == Offer::Enabling {
+            busy(ui);
+            ui.label(tr("acceleration-enabling"));
+        } else if let Some(text) = crate::acceleration::offer_text(&offer) {
+            ui.label(text);
+        }
+    }
+
+    /// Doplňky in the settings (`addons/R3`).
+    fn addons_section(&mut self, ui: &mut egui::Ui) {
+        use crate::addons::Shown;
+        ui.separator();
+        ui.label(egui::RichText::new(tr("settings-addons")).strong());
+        let stopped = self.backend.work_stopped();
+        for addon in self.backend.addons().views {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(egui::RichText::new(crate::addons::name(&addon.id)).strong());
+                let state = match addon.shown {
+                    Shown::NotInstalled | Shown::Interrupted(_) => tr("addon-state-not-installed"),
+                    Shown::Installing => tr("addon-state-installing"),
+                    Shown::Uninstalling => tr("addon-state-uninstalling"),
+                    Shown::Installed => match addon.size_bytes {
+                        Some(size) => tr_args(
+                            "addon-state-installed-size",
+                            &[("size", crate::linux_sizes::text(size).into())],
+                        ),
+                        None => tr("addon-state-installed"),
+                    },
+                    Shown::Failed(_) => tr("addon-state-failed"),
+                    Shown::UninstallFailed(_) => tr("addon-state-installed"),
+                    Shown::Waiting(other) => tr_args(
+                        "addon-state-waiting",
+                        &[(
+                            "addon",
+                            crate::addons::at(other)
+                                .map(|a| crate::addons::name(a.id))
+                                .unwrap_or_default()
+                                .into(),
+                        )],
+                    ),
+                };
+                ui.label(state);
+            });
+            ui.weak(crate::addons::description(&addon.id));
+            if let Shown::Failed(reason) = addon.shown {
+                ui.colored_label(ui.visuals().error_fg_color, reason.text());
+            }
+            if let Shown::Interrupted(cause) = addon.shown {
+                ui.label(cause.text());
+            }
+            if let Shown::UninstallFailed(failure) = addon.shown {
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    tr_args(
+                        "addon-uninstall-failed",
+                        &[("reason", failure.text().into())],
+                    ),
+                );
+            }
+            ui.horizontal(|ui| {
+                ui.add_enabled_ui(!stopped, |ui| match addon.shown {
+                    Shown::NotInstalled | Shown::Failed(_) | Shown::Interrupted(_) => {
+                        let label = match addon.shown {
+                            Shown::Failed(_) => tr("addon-retry"),
+                            Shown::Interrupted(_) => tr("addon-install-again"),
+                            _ => tr("addon-install"),
+                        };
+                        if ui.button(label).clicked() {
+                            self.backend.install_addon(addon.id.clone());
+                        }
+                    }
+                    Shown::Installed => {
+                        if ui.button(tr("addon-uninstall")).clicked() {
+                            self.backend.uninstall_addon(addon.id.clone());
+                        }
+                    }
+                    Shown::UninstallFailed(_) => {
+                        if ui.button(tr("addon-retry")).clicked() {
+                            self.backend.uninstall_addon(addon.id.clone());
+                        }
+                    }
+                    Shown::Installing | Shown::Uninstalling | Shown::Waiting(_) => busy(ui),
+                });
+                if stopped {
+                    ui.weak(tr("addon-stopped"));
+                }
+            });
+        }
+        // What follows is not of the add-ons (U-92).
+        ui.separator();
+    }
+
+    /// Servers proposed by agents among the requests; Zobrazit opens the
+    /// detail at them (ui.md §Hlavní okno).
+    fn remote_requests(&mut self, ui: &mut egui::Ui) {
+        let Some(projects) = &self.projects else {
+            return;
+        };
+        let mut shown = None;
+        for (folder, server) in &projects.remote_pending {
+            let name = folder.file_name().unwrap_or_default();
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(tr_args(
+                        "remote-request",
+                        &[
+                            ("project", name.to_string_lossy().into_owned().into()),
+                            ("server", server.as_str().into()),
+                        ],
+                    ));
+                    if ui.button(tr("remote-request-show")).clicked() {
+                        shown = Some(folder.clone());
+                    }
+                });
+            });
+        }
+        if let Some(folder) = shown {
+            self.open_detail(folder);
+            if let Some(detail) = &mut self.detail {
+                detail.open_remote();
+            }
+        }
+    }
+
     fn project_requests(&mut self, ui: &mut egui::Ui) {
         for request in self.backend.project_requests() {
             let project = request.folder.file_name().unwrap_or_default();
@@ -1637,44 +2101,8 @@ impl App {
                         id: request.id,
                         allow,
                     });
-                // A project from a template: its settings at once (U-67).
-                if allow && request.create && request.template.is_some() {
-                    self.open_detail(request.folder.clone());
-                    if let Some(detail) = &mut self.detail {
-                        detail.at_template_settings = true;
-                    }
-                }
             }
             ui.add_space(8.0);
-        }
-    }
-
-    /// Settings of a template waiting among the requests (`templates/R6`,
-    /// U-67): Zobrazit opens the detail at them.
-    fn template_settings_requests(&mut self, ui: &mut egui::Ui) {
-        let Some(projects) = &self.projects else {
-            return;
-        };
-        let mut shown = None;
-        for folder in &projects.template_pending {
-            let name = folder.file_name().unwrap_or_default();
-            egui::Frame::group(ui.style()).show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(tr_args(
-                        "template-settings-request",
-                        &[("project", name.to_string_lossy().into_owned().into())],
-                    ));
-                    if ui.button(tr("template-settings-show")).clicked() {
-                        shown = Some(folder.clone());
-                    }
-                });
-            });
-        }
-        if let Some(folder) = shown {
-            self.open_detail(folder);
-            if let Some(detail) = &mut self.detail {
-                detail.at_template_settings = true;
-            }
         }
     }
 
@@ -1779,13 +2207,7 @@ impl App {
         }
         if let Some(value) = self.github.restore.settings.take() {
             let mut current = serde_json::to_value(&self.settings).unwrap_or_default();
-            for key in [
-                "update_check",
-                "theme",
-                "language",
-                "ui_mode",
-                "vm_memory_mb",
-            ] {
+            for key in ["update_check", "theme", "language", "vm_memory_mb"] {
                 if let Some(v) = value.get(key) {
                     current[key] = v.clone();
                 }
@@ -1795,42 +2217,37 @@ impl App {
                 self.save_settings();
             }
         }
-        if let Some(root) = self.github.restore.root_offer.take()
-            && self.settings.root_dir.as_ref() != Some(&root)
-        {
-            self.root_offer = Some(root);
-        }
     }
 
-    /// Složka projektů ze zálohy: použít, nebo ponechat současnou.
-    fn root_offer_dialog(&mut self, ctx: &egui::Context) {
-        let Some(root) = self.root_offer.clone() else {
-            return;
-        };
-        let buttons = [Action {
-            text: tr("restore-root-use"),
-            danger: false,
-        }];
-        let choice = confirm_dialog(
-            ctx,
-            "restore-root",
-            &tr("restore-root-title"),
-            &buttons,
-            |ui| {
-                ui.label(tr_args(
-                    "restore-root-text",
-                    &[("folder", root.display().to_string().into())],
-                ));
-            },
-        );
-        match choice {
-            Some(Choice::Action(0)) => {
-                self.settings.root_dir = Some(root);
-                self.save_settings();
-                self.root_offer = None;
+    /// Settings shared through the backup changed on another computer: the
+    /// window takes them from the file (`backup/R7`).
+    fn reload_shared_settings(&mut self) {
+        #[cfg(feature = "mcp")]
+        {
+            let Ok(path) = settings::file_path() else {
+                return;
+            };
+            let Ok(modified) = std::fs::metadata(&path).and_then(|m| m.modified()) else {
+                return;
+            };
+            let first = self.settings_read.is_none();
+            if self.settings_read.replace(modified) == Some(modified) || first {
+                return;
             }
-            Some(_) => self.root_offer = None,
-            None => {}
+            let Ok(loaded) = settings::load_from(&path) else {
+                return;
+            };
+            let mut current = serde_json::to_value(&self.settings).unwrap_or_default();
+            let new = serde_json::to_value(&loaded).unwrap_or_default();
+            for key in crate::backup_side::SHARED_SETTINGS {
+                current[key] = new[key].clone();
+            }
+            if let Ok(merged) = serde_json::from_value::<Settings>(current)
+                && merged != self.settings
+            {
+                self.settings = merged;
+                self.backend.settings_changed(&self.settings);
+            }
         }
     }
 
@@ -1844,6 +2261,9 @@ impl App {
                 return;
             }
         };
+        // Measured in the background; meanwhile the last value (`sandbox/R13`).
+        #[cfg(feature = "mcp")]
+        self.backend.measure_home(folder.clone());
         self.detail = Some(crate::project_detail::ProjectDetail::new(
             folder, projects, state,
         ));
@@ -1855,7 +2275,7 @@ impl App {
             return;
         };
         let folder = detail.folder.clone();
-        for action in detail.show(ui, self.backend.as_ref(), self.settings.ui_mode) {
+        for action in detail.show(ui, self.backend.as_ref()) {
             match action {
                 Action::Back => self.detail = None,
                 Action::Change(change) => self.backend.change_network(folder.clone(), change),
@@ -1867,6 +2287,12 @@ impl App {
                 Action::Secret(change) => self.backend.change_secret(folder.clone(), change),
                 Action::InitGit => self.backend.init_git(folder.clone()),
                 Action::Git(op) => self.backend.git_view(folder.clone(), Some(op)),
+                Action::Template(crate::templates_ui::RequestChoice::Template(action)) => {
+                    self.backend.template(action)
+                }
+                Action::Template(crate::templates_ui::RequestChoice::InitGit(folder)) => {
+                    self.backend.init_git(folder)
+                }
                 Action::ConfirmRestored(picked) => {
                     let done = crate::store::projects_path().and_then(|projects| {
                         let state = crate::store::state_path()?;
@@ -1889,9 +2315,13 @@ impl App {
                     self.backend.backup(folder.clone(), on, existing)
                 }
                 Action::Remote(change) => self.backend.change_remote(folder.clone(), change),
-                Action::Template(action) => self.backend.template(action),
-                Action::ProjectOp(delete) => {
-                    self.backend.project_op(folder.clone(), delete);
+                Action::CloseProject => self.backend.close_project(folder.clone()),
+                Action::ProjectOp {
+                    delete,
+                    delete_profile,
+                } => {
+                    self.backend
+                        .project_op(folder.clone(), delete, delete_profile);
                     if delete {
                         self.detail = None;
                         self.projects = None;
@@ -1916,15 +2346,19 @@ impl App {
             .as_ref()
             .is_none_or(|p| p.read.is_old(REFRESH))
         {
+            let names = root_choice::projects(root);
+            let remote_pending = match &names {
+                Ok(names) => load_remote_pending(root, names),
+                Err(_) => Vec::new(),
+            };
             self.projects = Some(Projects {
                 read: Reading::now(),
-                names: root_choice::projects(root),
+                remote_pending,
+                names,
                 #[cfg(feature = "mcp")]
                 agents: agents::load(),
                 grants: load_grants(),
-                template_pending: load_template_pending(),
-                sizes: crate::linux_sizes::linux_data()
-                    .and_then(|data| crate::linux_sizes::Sizes::load(&data)),
+                disk: crate::linux_sizes::disk(),
             });
         }
         let Some(projects) = &self.projects else {
@@ -1960,6 +2394,13 @@ impl App {
                 });
                 ui.separator();
                 ui.heading(counted_title(&tr("projects"), Some(names.len())));
+                #[cfg(feature = "mcp")]
+                {
+                    crate::settings_backup_ui::notices(ui);
+                    if let Some(repositories) = self.later.show(ui) {
+                        self.backend.download(repositories);
+                    }
+                }
                 if names.is_empty() {
                     ui.label(tr("projects-empty"));
                 }
@@ -1973,12 +2414,6 @@ impl App {
                             opened = Some(root.join(name));
                         }
                         focused = link.has_focus();
-                        if projects.template_pending.contains(&root.join(name)) {
-                            ui.colored_label(
-                                ui.visuals().warn_fg_color,
-                                tr("template-settings-waiting"),
-                            );
-                        }
                         #[cfg(feature = "mcp")]
                         {
                             let snapshot = self.backend.activity();
@@ -2001,17 +2436,11 @@ impl App {
                         );
                     }
                 }
-                if let Some(sizes) = &projects.sizes {
+                self.acceleration_line(ui);
+                if let Some(disk) = projects.disk {
                     ui.label(tr_args(
                         "linux-disk-size",
-                        &[
-                            ("size", crate::linux_sizes::text(sizes.disk).into()),
-                            (
-                                "when",
-                                crate::project_access::ago(sizes.at, crate::project_access::now())
-                                    .into(),
-                            ),
-                        ],
+                        &[("size", crate::linux_sizes::text(disk).into())],
                     ));
                 }
                 let missing = self.backend.missing();
@@ -2078,17 +2507,19 @@ impl App {
         if !self.check_running(ctx) {
             return;
         }
+        self.quit_window(ctx);
         let root = self.settings.root_dir.iter().cloned();
         let detail = self.detail.iter().map(|d| d.folder.clone());
         crate::window_watch::show(root.chain(detail).collect());
-        #[cfg(feature = "mcp")]
-        let sooner =
-            crate::activity::next_change(&self.backend.activity(), crate::project_access::now());
-        #[cfg(not(feature = "mcp"))]
-        let sooner = None;
-        crate::window_watch::draw_again(ctx, sooner);
+        crate::window_watch::draw_again(ctx, None);
         self.fit_screen(ctx);
-        egui::TopBottomPanel::top("menu").show(ctx, |ui| {
+        // The welcome screen goes before anything else, also before the
+        // menu with Settings and the check (`ui/R11`, U-160).
+        #[cfg(feature = "mcp")]
+        let menu = self.setup_finished();
+        #[cfg(not(feature = "mcp"))]
+        let menu = true;
+        egui::TopBottomPanel::top("menu").show_animated(ctx, menu, |ui| {
             // Zastavit práci first in the row of buttons; the others wrap
             // beside it, it stays in place (U-21, ui/R14).
             ui.horizontal_top(|ui| {
@@ -2128,24 +2559,39 @@ impl App {
             self.stop_bar(ui);
             // Requests stay above the scrolled content (`ui/R15`); many of
             // them scroll on their own.
-            let requests = !self.backend.project_requests().is_empty()
-                || !self.backend.domain_requests().is_empty()
-                || !self.backend.backup_requests().is_empty();
-            self.template_settings_requests(ui);
-            if requests && self.settings.root_dir.is_some() {
-                self.project_requests(ui);
-                self.domain_requests(ui);
-                self.backup_requests(ui);
-            }
-            self.blocked_bar(ui);
-            #[cfg(feature = "mcp")]
-            self.problems_bar(ui);
-            #[cfg(feature = "mcp")]
-            self.slow_linux_bar(ui);
-            self.update_bar(ui);
-            if let Some(e) = &self.error {
-                ui.colored_label(ui.visuals().error_fg_color, e);
-            }
+            // Requests, problems and errors take at most half of the window
+            // and scroll on their own, so the content below stays (`ui/R15`,
+            // U-140).
+            let most = (ctx.screen_rect().height() * 0.5).max(120.0);
+            egui::ScrollArea::vertical()
+                .id_salt("top-bars")
+                .max_height(most)
+                .min_scrolled_height(most)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    #[cfg(feature = "mcp")]
+                    self.template_requests(ui);
+                    let requests = !self.backend.project_requests().is_empty()
+                        || !self.backend.domain_requests().is_empty()
+                        || !self.backend.backup_requests().is_empty()
+                        || !self.backend.addons().requests.is_empty();
+                    if requests && self.settings.root_dir.is_some() {
+                        self.project_requests(ui);
+                        self.addon_requests(ui);
+                        self.domain_requests(ui);
+                        self.backup_requests(ui);
+                    }
+                    self.remote_requests(ui);
+                    self.blocked_bar(ui);
+                    #[cfg(feature = "mcp")]
+                    self.problems_bar(ui);
+                    #[cfg(feature = "mcp")]
+                    self.slow_linux_bar(ui);
+                    self.update_bar(ui);
+                    if let Some(e) = &self.error {
+                        ui.colored_label(ui.visuals().error_fg_color, e);
+                    }
+                });
         });
         egui::CentralPanel::default().show(ctx, |ui| {
             let area = scroll_area(ctx);
@@ -2157,6 +2603,9 @@ impl App {
                     return;
                 }
                 match self.settings.root_dir.clone() {
+                    Some(_) if self.choice.is_none() && self.acceleration_step => {
+                        self.acceleration_step(ui);
+                    }
                     Some(root) if self.choice.is_none() => self.main_content(ui, &root),
                     _ => self.root_content(ui),
                 }
@@ -2178,7 +2627,7 @@ impl App {
         }
         #[cfg(feature = "mcp")]
         self.take_restored();
-        self.root_offer_dialog(ctx);
+        self.reload_shared_settings();
         self.diagnostics_window(ctx);
         #[cfg(feature = "mcp")]
         self.confirm_window(ctx);
@@ -2201,6 +2650,12 @@ impl App {
         }
         #[cfg(unix)]
         self.uninstall_window(ctx);
+        self.repair_window(ctx);
+        if let Some(dialog) = &mut self.report_problem
+            && !dialog.show(ctx)
+        {
+            self.report_problem = None;
+        }
     }
 }
 
@@ -2225,62 +2680,37 @@ fn banner_image() -> egui::ColorImage {
     }
 }
 
-/// Text for an AI: a separate account without admin rights and the
-/// installation with `--separate-account` (`ui/R11`).
-#[cfg(feature = "mcp")]
-fn welcome_ai_text(system: &str) -> String {
-    let command = if cfg!(windows) {
-        format!(
-            "& ([scriptblock]::Create((irm {}/install.ps1))) -SeparateAccount",
-            crate::update::UPDATE_URL
-        )
-    } else {
-        format!(
-            "curl -fsSL {}/install.sh | sh -s -- --separate-account",
-            crate::update::UPDATE_URL
-        )
-    };
-    let where_to_run = if cfg!(windows) {
-        tr("welcome-in-powershell")
-    } else {
-        tr("welcome-in-terminal")
-    };
-    tr_args(
-        "welcome-ai-text",
-        &[
-            ("system", system.into()),
-            ("where", where_to_run.into()),
-            ("command", command.into()),
-        ],
-    )
-}
-
-/// Odebrat BoxMyBot z tohoto účtu (`platform/R13`).
-#[cfg(feature = "mcp")]
-fn start_uninstall() -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let uninstaller = exe.with_file_name("uninstall.exe");
-        std::process::Command::new(uninstaller)
-            .spawn()
-            .map(drop)
-            .map_err(|e| e.to_string())
-    }
-    #[cfg(not(windows))]
-    {
-        // Its own process stops the app first and shows what was left.
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        std::process::Command::new(exe)
-            .arg("--uninstall")
-            .spawn()
-            .map(drop)
-            .map_err(|e| e.to_string())
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn focus_by_keyboard_scrolls_to_the_widget() {
+        let ctx = egui::Context::default();
+        let mut offset = 0.0;
+        for pass in 0..6 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(300.0, 200.0),
+                )),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let out = egui::ScrollArea::vertical().show(ui, |ui| {
+                        for i in 0..40 {
+                            let r = ui.push_id(i, |ui| ui.button("x")).inner;
+                            if i == 39 && pass == 1 {
+                                r.request_focus();
+                            }
+                        }
+                        super::follow_focus(ui);
+                    });
+                    offset = out.state.offset.y;
+                });
+            });
+        }
+        assert!(offset > 50.0, "{offset}");
+    }
 
     #[test]
     fn banner_decodes() {
@@ -2297,6 +2727,7 @@ mod tests {
             UpdateStatus::default()
         }
         fn install_update(&self) {}
+        fn repair_app(&self) {}
         fn settings_changed(&self, _: &Settings) {}
         fn closing(&self, _: &mut Settings) -> bool {
             false
@@ -2492,6 +2923,64 @@ mod tests {
     }
 
     #[test]
+    fn a_growing_dialog_keeps_its_top_in_place() {
+        // U-123, template SPEC.md §Dialogy: buttons above do not move.
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 640.0));
+        let top = |lines: usize| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            for _ in 0..2 {
+                let _ = ctx.run(input.clone(), |ctx| {
+                    dialog(ctx, "growing", "Dialog", |ui| {
+                        for i in 0..lines {
+                            ui.label(format!("Line {i}"));
+                        }
+                    });
+                });
+            }
+            ctx.memory(|m| m.area_rect(egui::Id::new("growing")))
+                .unwrap()
+                .top()
+        };
+        let short = top(2);
+        assert_eq!(top(12), short);
+        assert!((short - screen.height() * 0.1).abs() < 1.0, "{short}");
+    }
+
+    #[test]
+    fn wider_content_does_not_move_the_dialog_sideways() {
+        // U-167.
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 675.0));
+        let left = |wide: bool| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            for _ in 0..3 {
+                let _ = ctx.run(input.clone(), |ctx| {
+                    dialog(ctx, "sideways", "Dialog", |ui| {
+                        if wide {
+                            ui.add(egui::Label::new("x".repeat(75)).extend());
+                        } else {
+                            ui.label("short");
+                        }
+                    });
+                });
+            }
+            ctx.memory(|m| m.area_rect(egui::Id::new("sideways")))
+                .unwrap()
+                .left()
+        };
+        let narrow = left(false);
+        assert_eq!(left(true), narrow);
+        assert_eq!(dialog_left(900.0, 2000.0), 0.0);
+    }
+
+    #[test]
     fn long_dialog_has_its_full_size_at_once() {
         let ctx = egui::Context::default();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 640.0));
@@ -2608,13 +3097,14 @@ mod tests {
 
     /// A long project request in the smallest window (`ui/R15`, ui.md
     /// criterion 13).
-    struct LongRequest;
+    struct LongRequest(usize);
 
     impl Backend for LongRequest {
         fn update_status(&self) -> UpdateStatus {
             UpdateStatus::default()
         }
         fn install_update(&self) {}
+        fn repair_app(&self) {}
         fn settings_changed(&self, _: &Settings) {}
         fn closing(&self, _: &mut Settings) -> bool {
             false
@@ -2623,19 +3113,51 @@ mod tests {
             Running::Yes
         }
         fn project_requests(&self) -> Vec<crate::project_requests::View> {
-            vec![crate::project_requests::View {
-                id: 1,
-                client: "Claude".into(),
-                folder: PathBuf::from(format!(
-                    "/root/{}",
-                    "velmi-dlouhy-nazev-projektu-".repeat(6)
-                )),
-                create: true,
-                template: None,
-                template_label: None,
-                reason: "Potřebuji ".repeat(40),
-            }]
+            (1..=self.0 as u64)
+                .map(|id| crate::project_requests::View {
+                    id,
+                    client: "Claude".into(),
+                    folder: PathBuf::from(format!(
+                        "/root/{}",
+                        "velmi-dlouhy-nazev-projektu-".repeat(6)
+                    )),
+                    create: true,
+                    template: None,
+                    template_label: None,
+                    reason: "Potřebuji ".repeat(40),
+                })
+                .collect()
         }
+    }
+
+    /// U-140: five requests take at most half of the smallest window; the
+    /// list of projects stays in view below them (`ui/R15`).
+    #[test]
+    fn many_requests_leave_the_list_of_projects_in_view() {
+        let home = tempfile::tempdir().unwrap();
+        let ctx = egui::Context::default();
+        let settings = Settings {
+            root_dir: Some(home.path().to_path_buf()),
+            ..Settings::default()
+        };
+        let mut app = App::new(&ctx, settings, Box::new(LongRequest(5)));
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, MIN_WINDOW_SIZE.into());
+        let mut output = None;
+        for _ in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            output = Some(ctx.run(input, |ctx| app.show(ctx)));
+        }
+        let projects = counted_title(&tr("projects"), Some(0));
+        let shown = output.unwrap().shapes.into_iter().any(|c| {
+            matches!(&c.shape, egui::Shape::Text(t)
+                if t.galley.text() == projects
+                    && screen.contains_rect(t.visual_bounding_rect())
+                    && c.clip_rect.contains_rect(t.visual_bounding_rect()))
+        });
+        assert!(shown, "{projects} is not in view");
     }
 
     #[test]
@@ -2646,7 +3168,7 @@ mod tests {
             root_dir: Some(home.path().to_path_buf()),
             ..Settings::default()
         };
-        let mut app = App::new(&ctx, settings, Box::new(LongRequest));
+        let mut app = App::new(&ctx, settings, Box::new(LongRequest(1)));
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, MIN_WINDOW_SIZE.into());
         let mut output = None;
         for _ in 0..3 {
@@ -2743,6 +3265,7 @@ mod tests {
             UpdateStatus::default()
         }
         fn install_update(&self) {}
+        fn repair_app(&self) {}
         fn settings_changed(&self, _: &Settings) {}
         fn closing(&self, _: &mut Settings) -> bool {
             false
@@ -2798,6 +3321,7 @@ mod tests {
             UpdateStatus::default()
         }
         fn install_update(&self) {}
+        fn repair_app(&self) {}
         fn settings_changed(&self, _: &Settings) {}
         fn closing(&self, _: &mut Settings) -> bool {
             false
@@ -2868,26 +3392,23 @@ mod tests {
         assert!(texts.contains("web") && texts.contains("(1)"), "{texts}");
     }
 
-    /// Criterion 4a of templates.md (U-67): waiting settings of a template
-    /// among the requests and on the row of the project.
+    /// A server proposed by an agent is among the requests of the main
+    /// window (ui.md §Hlavní okno).
     #[test]
-    fn waiting_settings_of_a_template_are_shown() {
+    fn waiting_remote_server_is_among_the_requests() {
         let home = tempfile::tempdir().unwrap();
         let (ctx, mut app) = app_with_root(home.path());
         std::fs::create_dir(home.path().join("web")).unwrap();
         app.projects = None;
+        draw(&ctx, &mut app);
+        app.projects.as_mut().unwrap().remote_pending =
+            vec![(home.path().join("web"), "ftp".into())];
         let texts = draw(&ctx, &mut app);
-        assert!(!texts.contains(&tr("template-settings-waiting")), "{texts}");
-        app.projects.as_mut().unwrap().template_pending = vec![home.path().join("web")];
-        let texts = draw(&ctx, &mut app);
-        let request = tr_args("template-settings-request", &[("project", "web".into())]);
-        for text in [
-            request,
-            tr("template-settings-waiting"),
-            tr("template-settings-show"),
-        ] {
-            assert!(texts.contains(&text), "{text} is missing in {texts}");
-        }
+        let request = tr_args(
+            "remote-request",
+            &[("project", "web".into()), ("server", "ftp".into())],
+        );
+        assert!(texts.contains(&request), "{texts}");
     }
 
     #[test]
@@ -2911,17 +3432,6 @@ mod tests {
         for key in [tr("root-lost"), tr("root-retry"), tr("root-choose")] {
             assert!(texts.contains(&key), "{key} is missing in {texts}");
         }
-    }
-
-    #[cfg(feature = "mcp")]
-    #[test]
-    fn welcome_text_for_ai_has_the_system_and_the_command() {
-        let text = welcome_ai_text("Ubuntu 26.04 LTS");
-        assert!(
-            text.contains("separate-account") || text.contains("SeparateAccount"),
-            "{text}"
-        );
-        assert!(text.contains(crate::update::UPDATE_URL), "{text}");
     }
 
     /// Draws the app and clicks the middle of the shown `text`.
@@ -2968,7 +3478,7 @@ mod tests {
     /// The core waits for the welcome screen.
     #[cfg(feature = "mcp")]
     #[derive(Clone, Default)]
-    struct Welcoming(std::rc::Rc<std::cell::RefCell<Vec<crate::store::AccountChoice>>>);
+    struct Welcoming(std::rc::Rc<std::cell::RefCell<usize>>);
 
     #[cfg(feature = "mcp")]
     impl Backend for Welcoming {
@@ -2976,6 +3486,7 @@ mod tests {
             UpdateStatus::default()
         }
         fn install_update(&self) {}
+        fn repair_app(&self) {}
         fn settings_changed(&self, _: &Settings) {}
         fn closing(&self, _: &mut Settings) -> bool {
             false
@@ -2986,52 +3497,28 @@ mod tests {
         fn setup_finished(&self) -> bool {
             false
         }
-        fn account_choice(&self, choice: crate::store::AccountChoice) {
-            self.0.borrow_mut().push(choice);
+        fn accept_license(&self) {
+            *self.0.borrow_mut() += 1;
         }
     }
 
     #[cfg(feature = "mcp")]
     #[test]
-    fn welcome_needs_a_choice_and_shows_the_licence() {
-        // ui.md criterion 7.
-        use crate::store::AccountChoice;
+    fn welcome_shows_the_licence_and_continues() {
+        // ui.md criterion 7: no choice of an account, the licence as it is.
         let ctx = egui::Context::default();
         let backend = Welcoming::default();
         let mut app = App::new(&ctx, Settings::default(), Box::new(backend.clone()));
         app.license_file = Path::new(env!("CARGO_MANIFEST_DIR")).join("LICENSE");
         let exact = std::fs::read_to_string(&app.license_file).unwrap();
-        let next = tr("welcome-continue");
-        click(&ctx, &mut app, &next);
-        assert!(backend.0.borrow().is_empty() && !app.welcome_done && !app.welcome_separate);
-        for (choice, label) in [
-            (None, None),
-            (Some(AccountChoice::Separate), Some(tr("welcome-separate"))),
-            (
-                Some(AccountChoice::ThisAccount),
-                Some(tr("welcome-this-account")),
-            ),
-        ] {
-            if let Some(label) = label {
-                click(&ctx, &mut app, &label);
-            }
-            assert_eq!(app.welcome_choice, choice);
-            assert!(draw(&ctx, &mut app).contains(&tr("welcome-license")));
-            click(&ctx, &mut app, &tr("welcome-license-show"));
-            assert!(draw(&ctx, &mut app).contains(&exact));
-            click(&ctx, &mut app, &tr("close"));
-            assert!(app.license.is_none());
-            assert_eq!(app.welcome_choice, choice);
-        }
-        // The separate account only shows the text; Zpět keeps the choice.
-        click(&ctx, &mut app, &tr("welcome-separate"));
-        click(&ctx, &mut app, &next);
-        assert!(app.welcome_separate && backend.0.borrow().is_empty());
-        click(&ctx, &mut app, &tr("welcome-back"));
-        assert_eq!(app.welcome_choice, Some(AccountChoice::Separate));
-        click(&ctx, &mut app, &tr("welcome-this-account"));
-        click(&ctx, &mut app, &next);
-        assert_eq!(*backend.0.borrow(), [AccountChoice::ThisAccount]);
+        assert!(draw(&ctx, &mut app).contains(&tr("welcome-license")));
+        click(&ctx, &mut app, &tr("welcome-license-show"));
+        assert!(draw(&ctx, &mut app).contains(&exact));
+        click(&ctx, &mut app, &tr("close"));
+        assert!(app.license.is_none() && !app.welcome_done);
+        assert_eq!(*backend.0.borrow(), 0);
+        click(&ctx, &mut app, &tr("welcome-continue"));
+        assert_eq!(*backend.0.borrow(), 1);
         assert!(app.welcome_done);
     }
 

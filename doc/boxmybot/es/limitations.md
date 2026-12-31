@@ -8,6 +8,9 @@ lo que debes tener en cuenta en lo que sí funciona.
 
 ## Seguridad
 
+- **Quien consiga la clave privada del autor de una plantilla puede publicar una versión
+  que la app acepte como auténtica.** El autor protege la clave y, si se filtra, publica
+  la plantilla de nuevo con un identificador nuevo.
 - **La app no distingue entre los programas de tu cuenta.** Cualquier programa que inicies en la computadora
   con tu cuenta puede llegar a los proyectos a través de ella. A los programas en los que
   no confías no se lo permitas: simplemente no los ejecutes.
@@ -41,13 +44,23 @@ lo que debes tener en cuenta en lo que sí funciona.
   nueva versión falla más tarde, vuelve a instalar la app con el comando de la guía.
 - Si desactivas el inicio de la app en el Administrador de tareas, la ventana de la app no lo muestra.
 - La carpeta de proyectos no puede estar en un disco de red.
+- El aspecto «Según el sistema» se toma al iniciar la aplicación. Si cambia
+  el modo claro u oscuro del sistema mientras se ejecuta, la ventana solo
+  cambia después de volver a iniciar la aplicación.
 
 <a id="speed"></a>
 
 ## Velocidad
 
-- **Los comandos son más lentos que directamente en la computadora**, porque Linux se ejecuta
-  en un emulador por software.
+- **Los comandos son más lentos que directamente en la computadora**, porque se ejecutan
+  en una máquina virtual.
+- **Sin virtualización rápida, Linux funciona en el modo de software lento**, varias veces
+  más lento. En Windows lo acelera la función Windows Hypervisor Platform (botón
+  **Acelerar**, se aplica tras reiniciar Windows); si la virtualización está desactivada
+  en la configuración BIOS/UEFI, hay que activarla allí. En Ubuntu sin KVM, Linux sigue
+  en el modo lento.
+  En Windows 10 la virtualización rápida no funciona en el aislamiento de la app y Linux siempre se ejecuta allí en el modo lento.
+- **En Windows leer archivos grandes del proyecto es más lento**: desde Linux, unas 9 veces más lento que directamente en Windows (unos 45 MB/s); escribir, unas 1,5 veces más lento. La conversión de vídeo no se frena por ello, decide el procesador; las operaciones sin conversión sobre archivos grandes (copiar, cortar) sí. `git status` en un proyecto con miles de archivos tarda varios segundos en Windows.
 - **Escribir muchos archivos pequeños en el proyecto es lento**: decenas de milisegundos por
   archivo. El agente tiene la instrucción de guardar los paquetes descargados y los archivos auxiliares en la carpeta personal
   del proyecto, donde esto no ocurre.
@@ -55,17 +68,19 @@ lo que debes tener en cuenta en lo que sí funciona.
   revisa los archivos nuevos.
 - Linux se apaga tras 30 minutos sin trabajo y el siguiente comando espera un poco a que
   arranque. Los comandos en segundo plano impiden que se apague.
+- **En Linux funciona como mucho un navegador a la vez** (captura, ventana o
+  navegador del agente). Otro proyecto lo espera como mucho 30 s y luego recibe
+  la respuesta de intentarlo dentro de un rato.
 
 <a id="agent-work"></a>
 
 ## Trabajo del agente
 
 - **Los comandos solo tienen internet hacia direcciones permitidas.** Sin preguntar, solo los paquetes de
-  Python (PyPI) y Alpine Linux. GitHub y npm hay que permitirlos. La app corta al instante
+  Python (PyPI) y de Debian. GitHub y npm hay que permitirlos. La app corta al instante
   una conexión a una dirección no permitida y el agente se entera, con el motivo.
 - **Las direcciones se permiten en el detalle del proyecto** (haciendo clic en el proyecto en la ventana), confirmando
-  la solicitud del agente o escribiéndolas en el archivo `projects.yaml`. El protocolo, el puerto
-  y las conexiones bloqueadas solo se muestran en el modo avanzado de la ventana (Ajustes).
+  la solicitud del agente o escribiéndolas en el archivo `projects.yaml`. El protocolo, el puerto y las conexiones bloqueadas están en el detalle del proyecto al desplegar **Detalles**.
 - **Una web de Linux solo se ve en esta computadora.** El agente la publica en la dirección
   `http://localhost:<číslo>/`; no se abre desde el teléfono ni desde otra computadora de la red.
   La publicación termina al apagarse Linux o el servidor; después el agente la vuelve a publicar
@@ -82,6 +97,11 @@ lo que debes tener en cuenta en lo que sí funciona.
   renombrado**, si el cambio se hizo en Windows. El agente debe reiniciarlos
   entonces. Los cambios en el contenido de un archivo los detectan en menos de un segundo.
 - **Al apagarse Linux se pierden los comandos en segundo plano y su salida.**
+- **Los programas que instaló el agente desaparecen tras una actualización de la app
+  que trae un Linux nuevo.** Sobreviven a un reinicio de Linux; tras la actualización
+  el agente los vuelve a pedir. Las carpetas personales de los proyectos se conservan.
+- **El complemento Navegador se descarga de internet** y ocupa unos 750 MB. Sin
+  internet no se puede instalar.
 - La espera máxima para un comando es de 200 segundos. El trabajo más largo debe ir en segundo plano.
 - La app detecta en menos de un minuto una carpeta renombrada o movida como carpeta que falta
   y ofrece vincularla a la nueva carpeta. Si rechazas, la carpeta renombrada

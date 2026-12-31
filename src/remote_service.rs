@@ -227,7 +227,6 @@ impl Remote {
         let id = store::change_state(&self.state, |s| {
             let p = s.project_mut(folder)?;
             p.remote_confirmed.remove(server_id);
-            p.uploaded_paths.remove(server_id);
             Ok(p.project_id.clone())
         })?;
         if let (Some(secrets), Some(server)) = (
@@ -438,32 +437,10 @@ impl Remote {
         let bytes = project.read(local_path).map_err(|e| e.to_string())?;
         remote::upload(fs.as_mut(), &full, &bytes).await?;
         self.progress.file(bytes.len());
-        let relative = full
-            .trim_start_matches(server.remote_dir.trim_end_matches('/'))
-            .trim_start_matches('/')
-            .to_owned();
-        self.note_uploaded(folder, &server.server_id, [relative])?;
         let mut answer = Self::about(folder, &server, &full, local_path);
         answer["files"] = 1.into();
         answer["bytes"] = bytes.len().into();
         Ok(answer)
-    }
-
-    fn note_uploaded(
-        &self,
-        folder: &Path,
-        server_id: &str,
-        paths: impl IntoIterator<Item = String>,
-    ) -> Result<(), String> {
-        let paths: Vec<String> = paths.into_iter().collect();
-        store::change_state(&self.state, |s| {
-            s.project_mut(folder)?
-                .uploaded_paths
-                .entry(server_id.to_owned())
-                .or_default()
-                .extend(paths);
-            Ok(())
-        })
     }
 
     pub async fn tool_sync(
@@ -472,23 +449,13 @@ impl Remote {
         source: Source<'_>,
         name: &str,
         remote_dir: &str,
-        delete: bool,
         dry_run: bool,
     ) -> Result<Value, String> {
         let (server, mut fs) = self.open(folder, name).await?;
-        self.sync(
-            folder,
-            source,
-            &server,
-            fs.as_mut(),
-            remote_dir,
-            delete,
-            dry_run,
-        )
-        .await
+        self.sync(folder, source, &server, fs.as_mut(), remote_dir, dry_run)
+            .await
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn sync(
         &self,
         folder: &Path,
@@ -496,46 +463,15 @@ impl Remote {
         server: &RemoteServer,
         fs: &mut dyn RemoteFs,
         remote_dir: &str,
-        delete: bool,
         dry_run: bool,
     ) -> Result<Value, String> {
-        remote::allow(
-            server,
-            if delete {
-                Access::ReadWriteDelete
-            } else {
-                Access::ReadWrite
-            },
-        )?;
+        // With read only, nothing moves at all (`remote/R5`).
+        remote::allow(server, Access::ReadWrite)?;
         let full = remote::remote_path(server, remote_dir)?;
         let local = source.files()?;
         // A folder not made yet is empty.
-        let remote_files = remote::walk(fs, &full).await.unwrap_or_default();
-        let base_rel = full
-            .trim_start_matches(server.remote_dir.trim_end_matches('/'))
-            .trim_start_matches('/')
-            .to_owned();
-        let join = |p: &str| {
-            if base_rel.is_empty() {
-                p.to_owned()
-            } else {
-                format!("{base_rel}/{p}")
-            }
-        };
-        let uploaded_before: std::collections::BTreeSet<String> = State::load(&self.state)?
-            .project(folder)
-            .and_then(|p| p.uploaded_paths.get(&server.server_id).cloned())
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|p| {
-                if base_rel.is_empty() {
-                    Some(p)
-                } else {
-                    p.strip_prefix(&format!("{base_rel}/")).map(str::to_owned)
-                }
-            })
-            .collect();
-        let mut plan = remote::plan(&local, &remote_files, &uploaded_before, delete);
+        let (remote_files, remote_dirs) = remote::walk_all(fs, &full).await.unwrap_or_default();
+        let mut plan = remote::plan(&local, &remote_files, &remote_dirs);
         if let Source::Version(version) = &source {
             // A version has no times of files, e.g. going back to an older
             // one: the same size means the content decides.
@@ -557,12 +493,14 @@ impl Remote {
         }
         let mut report = remote::SyncReport {
             skipped: plan.skipped,
-            not_deleted: plan.not_deleted,
             ..Default::default()
         };
         if dry_run {
             report.uploaded = plan.upload;
             report.deleted = plan.delete;
+            report
+                .deleted
+                .extend(plan.delete_dirs.iter().map(|d| format!("{d}/")));
         } else {
             for batch in source.batches(&plan.upload) {
                 let contents = match source.read(&batch).await {
@@ -578,7 +516,6 @@ impl Remote {
                         Ok(()) => {
                             report.bytes += bytes.len() as u64;
                             self.progress.file(bytes.len());
-                            self.note_uploaded(folder, &server.server_id, [join(&path)])?;
                             report.uploaded.push(path);
                         }
                         Err(e) => report.errors.push(format!("{path}: {e}")),
@@ -589,6 +526,12 @@ impl Remote {
                 match fs.remove(&format!("{full}/{path}")).await {
                     Ok(()) => report.deleted.push(path),
                     Err(e) => report.errors.push(format!("{path}: {e}")),
+                }
+            }
+            for dir in plan.delete_dirs {
+                match fs.rmdir(&format!("{full}/{dir}")).await {
+                    Ok(()) => report.deleted.push(format!("{dir}/")),
+                    Err(e) => report.errors.push(format!("{dir}/: {e}")),
                 }
             }
         }
@@ -612,7 +555,7 @@ impl Remote {
         remote_path: &str,
     ) -> Result<Value, String> {
         let (server, mut fs) = self.open(folder, name).await?;
-        remote::allow(&server, Access::ReadWriteDelete)?;
+        remote::allow(&server, Access::ReadWrite)?;
         let full = remote::remote_path(&server, remote_path)?;
         if full == server.remote_dir.trim_end_matches('/') {
             return Err("remote_path must name a file inside remote_dir".into());
@@ -716,7 +659,11 @@ mod tests {
         // So does an edit of projects.yaml by hand.
         r.save_confirmed(&a, r.list(&a)[0].server.clone()).unwrap();
         let text = std::fs::read_to_string(&r.projects).unwrap();
-        std::fs::write(&r.projects, text.replace("read_write", "read_write_delete")).unwrap();
+        std::fs::write(
+            &r.projects,
+            text.replace("permission: read_write", "permission: read"),
+        )
+        .unwrap();
         assert!(!r.list(&a)[0].confirmed);
     }
 
@@ -758,7 +705,7 @@ mod tests {
         use crate::remote::tests::Memory;
         use crate::version_files::tests::{Local, block, git};
         let (_dir, r, a, _) = world();
-        r.propose(&a, server(Access::ReadWriteDelete)).unwrap();
+        r.propose(&a, server(Access::ReadWrite)).unwrap();
         let target = r.list(&a)[0].server.clone();
         git(&a, &["init", "-q", "-b", "main"]);
         for (n, text) in [("1", "old"), ("2", "new")] {
@@ -773,15 +720,15 @@ mod tests {
         }
         let shell = Local(a.clone());
         let mut fs = Memory::default();
-        let mut sync = |version: &str, dry_run: bool| {
+        let sync = |fs: &mut Memory, version: &str, dry_run: bool| {
             let files = block(VersionFiles::load(&shell, version)).unwrap();
             let source = Source::Version(&files);
-            block(r.sync(&a, source, &target, &mut fs, "", true, dry_run)).unwrap()
+            block(r.sync(&a, source, &target, fs, "", dry_run)).unwrap()
         };
-        let first = sync("v2", false);
+        let first = sync(&mut fs, "v2", false);
         assert_eq!(first["result"]["uploaded"].as_array().unwrap().len(), 3);
-        let dry = sync("v1", true);
-        let back = sync("v1", false);
+        let dry = sync(&mut fs, "v1", true);
+        let back = sync(&mut fs, "v1", false);
         for answer in [&dry, &back] {
             assert_eq!(answer["version"], "v1");
             assert_eq!(answer["result"]["uploaded"], json!(["index.html"]));
@@ -790,5 +737,27 @@ mod tests {
         }
         assert_eq!(fs.files["/www/index.html"].0, b"old");
         assert_eq!(std::fs::read(a.join("index.html")).unwrap(), b"new");
+        // A file somebody else put there goes too; a dry run only lists it
+        // (criterion 4, remote/R5).
+        fs.files
+            .insert("/www/theirs.php".into(), (b"x".to_vec(), 1));
+        fs.dirs.insert("/www/old".into());
+        let dry = sync(&mut fs, "v1", true);
+        assert_eq!(dry["result"]["deleted"], json!(["theirs.php", "old/"]));
+        assert!(fs.files.contains_key("/www/theirs.php"));
+        sync(&mut fs, "v1", false);
+        assert!(!fs.files.contains_key("/www/theirs.php"));
+        assert!(!fs.dirs.contains("/www/old"));
+        // With read only, nothing is transferred (criterion 4).
+        let mut read = target.clone();
+        read.permission = Access::Read;
+        fs.files
+            .insert("/www/theirs.php".into(), (b"x".to_vec(), 1));
+        let files = block(VersionFiles::load(&shell, "v2")).unwrap();
+        let err =
+            block(r.sync(&a, Source::Version(&files), &read, &mut fs, "", false)).unwrap_err();
+        assert!(err.contains("permission_denied"), "{err}");
+        assert!(fs.files.contains_key("/www/theirs.php"));
+        assert_eq!(fs.files["/www/index.html"].0, b"old");
     }
 }

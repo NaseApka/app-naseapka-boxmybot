@@ -14,7 +14,6 @@ use crate::domains::{self, DomainError, Permission, PermissionError, Protocol, R
 use crate::i18n::{tr, tr_args};
 use crate::project_access::{self, GrantRow};
 use crate::project_secrets::{Hidden, ProjectSecrets, SecretChange};
-use crate::settings::UiMode;
 use crate::store::{NetworkChange, ProjectConfig, ProjectState, ProjectsFile, State};
 
 /// The files change by the core and by hand; read them this often.
@@ -28,6 +27,8 @@ pub struct ProjectDetail {
     focus_back: bool,
     /// A text field had the focus in the last frame.
     text_focused: bool,
+    /// „Podrobnosti“ of the addresses are expanded; not saved (spec ui/R12).
+    pub details: bool,
     /// The text for the instructions was copied.
     instructions_copied: bool,
     projects: PathBuf,
@@ -49,13 +50,18 @@ pub struct ProjectDetail {
     secret_focus_value: bool,
     /// Server being added or edited.
     remote_form: Option<RemoteForm>,
+    /// The section of remote servers is open; not saved (`ui/R12`).
+    remote_open: bool,
     /// Servers waiting for a result of Vyzkoušet připojení.
     remote_testing: std::collections::BTreeSet<String>,
-    template_settings: crate::templates_ui::PendingSettings,
-    /// Opened at the settings of the template (`templates/R6`, U-67).
-    pub at_template_settings: bool,
     /// The confirmation open: delete (`true`) or reset.
     confirming: Option<bool>,
+    /// The reset comes from Opravit at the error of the project (`repair/R3`).
+    repairing: bool,
+    /// Smazat i profil prohlížeče in the confirmation (`projects/R8`).
+    delete_profile: bool,
+    /// The profile chosen to attach (`browser/R10`).
+    profile_choice: Option<String>,
     backup_dialog: Option<BackupDialog>,
     withheld_view: Option<WithheldView>,
     /// Ticked items of the restored offer.
@@ -68,6 +74,8 @@ pub struct ProjectDetail {
     git_targets_open: bool,
     /// When the user last asked the core for something.
     asked: Option<Instant>,
+    /// Oddíl Šablona (`templates/R13`).
+    template_card: crate::templates_ui::DetailCard,
 }
 
 /// The form of one remote server (`remote/R2`).
@@ -163,6 +171,8 @@ impl RemoteForm {
 
 struct Read {
     at: Reading,
+    /// Profiles of the browser (`browser/R10`).
+    profiles: Vec<crate::browser_profiles::BrowserProfile>,
     config: ProjectConfig,
     /// Why `projects.yaml` is invalid; then the last valid content applies.
     file_error: Option<String>,
@@ -191,16 +201,27 @@ impl Read {
     fn unpushed(&self, now: u64) -> Option<bool> {
         let state = self.state.as_ref()?;
         let backup = state.backup.as_ref().filter(|b| b.enabled)?;
-        let from_git = state
-            .git_view
-            .as_ref()
-            .filter(|v| now.saturating_sub(v.at) <= 60)
-            .and_then(|v| v.overview.as_ref())
-            .map(|o| o.status.unsaved_files > 0 || o.status.unpushed_states.unwrap_or(0) > 0);
-        match from_git {
-            Some(unpushed) => unpushed.then_some(true),
-            None => (self.maybe_unpushed || backup.last_pushed_at.is_none()).then_some(false),
-        }
+        unpushed(state.git_view.as_ref(), backup, self.maybe_unpushed, now)
+    }
+}
+
+/// See [`Read::unpushed`]. A view of git older than the last push no longer
+/// tells: a push from Linux happened after it (U-125), so the times of
+/// files decide until git is read again.
+fn unpushed(
+    view: Option<&crate::git_changes::View>,
+    backup: &crate::store::Backup,
+    maybe_unpushed: bool,
+    now: u64,
+) -> Option<bool> {
+    let from_git = view
+        .filter(|v| now.saturating_sub(v.at) <= 60)
+        .filter(|v| backup.last_pushed_at.is_none_or(|pushed| v.at >= pushed))
+        .and_then(|v| v.overview.as_ref())
+        .map(|o| o.status.unsaved_files > 0 || o.status.unpushed_states.unwrap_or(0) > 0);
+    match from_git {
+        Some(unpushed) => unpushed.then_some(true),
+        None => (maybe_unpushed || backup.last_pushed_at.is_none()).then_some(false),
     }
 }
 
@@ -318,9 +339,13 @@ pub enum Action {
     /// Zapnout git (`projects/R18`, `github/R12`).
     InitGit,
     Remote(crate::remote_service::RemoteChange),
-    Template(crate::templates_ui::TemplateAction),
-    /// Confirmed Obnovit prostředí (`false`) or Smazat projekt (`true`).
-    ProjectOp(bool),
+    /// Confirmed Obnovit prostředí (`delete: false`) or Smazat projekt.
+    ProjectOp {
+        delete: bool,
+        delete_profile: bool,
+    },
+    /// Uzavřít projekt (`projects/R19`).
+    CloseProject,
     /// Zapnout zálohu (`existing`: the chosen repository) or Vypnout zálohu.
     Backup {
         on: bool,
@@ -335,6 +360,8 @@ pub enum Action {
     ConfirmRestored(ProjectConfig),
     /// An operation of Změny a verze (`github/R15`, `github/R16`).
     Git(crate::git_changes::Op),
+    /// Oddíl Šablona (`templates/R13`).
+    Template(crate::templates_ui::RequestChoice),
 }
 
 /// One agent in an allowed project with Odebrat; true when the user removed
@@ -423,6 +450,8 @@ impl ProjectDetail {
             folder,
             focus_back: true,
             text_focused: false,
+            details: false,
+            remote_open: false,
             instructions_copied: false,
             projects,
             state,
@@ -440,9 +469,10 @@ impl ProjectDetail {
             secret_focus_value: false,
             remote_form: None,
             remote_testing: Default::default(),
-            template_settings: Default::default(),
-            at_template_settings: false,
             confirming: None,
+            repairing: false,
+            delete_profile: false,
+            profile_choice: None,
             backup_dialog: None,
             withheld_view: None,
             restore_ticked: Default::default(),
@@ -450,6 +480,7 @@ impl ProjectDetail {
             git_confirm: None,
             git_targets_open: false,
             asked: None,
+            template_card: Default::default(),
         }
     }
 
@@ -470,12 +501,7 @@ impl ProjectDetail {
             };
             let home_size = project
                 .as_ref()
-                .and_then(|p| p.linux_user.clone())
-                .and_then(|user| {
-                    let sizes = crate::linux_sizes::linux_data()
-                        .and_then(|data| crate::linux_sizes::Sizes::load(&data))?;
-                    Some((*sizes.homes.get(&user)?, sizes.at))
-                });
+                .and_then(|p| Some((p.home_size?, p.home_size_measured_at?)));
             let secret_names = match (&self.secrets, &project) {
                 (None, _) => Err(crate::project_secrets::unavailable()),
                 (Some(_), None) => Ok(Vec::new()),
@@ -503,6 +529,7 @@ impl ProjectDetail {
                 .file_name()
                 .and_then(|n| loaded.restore_offers.get(&*n.to_string_lossy()).cloned());
             self.read = Some(Read {
+                profiles: loaded.browser_profiles.clone(),
                 restore_offer,
                 github_connected,
                 maybe_unpushed,
@@ -520,14 +547,18 @@ impl ProjectDetail {
         self.read.as_ref().expect("read above")
     }
 
+    /// Opens at the section of remote servers, e.g. from a request.
+    pub fn open_remote(&mut self) {
+        self.remote_open = true;
+    }
+
     /// Draws the detail; returns what the user asked for.
-    pub fn show(&mut self, ui: &mut egui::Ui, backend: &dyn Backend, mode: UiMode) -> Vec<Action> {
+    pub fn show(&mut self, ui: &mut egui::Ui, backend: &dyn Backend) -> Vec<Action> {
         // Not everything the core does after a click is in the files that are
         // watched, e.g. secrets in the keychain.
         if self.asked.is_some_and(|at| at.elapsed() < SETTLE) {
             ui.ctx().request_repaint_after(REFRESH);
         }
-        let advanced = mode == UiMode::Advanced;
         let mut actions = Vec::new();
         // Read before the button, which would move the focus on an arrow.
         // Esc or Alt+← returns to the list unless a text field or a dialog
@@ -568,6 +599,19 @@ impl ProjectDetail {
             backend.work_stopped(),
         );
         ui.weak(lines.join(" · "));
+        if snapshot.broken_projects.contains(&self.folder) {
+            ui.colored_label(ui.visuals().error_fg_color, tr("project-broken"));
+            if ui
+                .add_enabled(
+                    !backend.work_stopped(),
+                    egui::Button::new(tr("diag-repair")),
+                )
+                .clicked()
+            {
+                self.repairing = true;
+                self.confirming = Some(false);
+            }
+        }
         self.refresh();
         let read = self.read.take().expect("refreshed");
         if let Some(e) = &read.file_error {
@@ -583,17 +627,23 @@ impl ProjectDetail {
             }
             ui.separator();
         }
-        if let Some((size, at)) = read.home_size {
-            ui.label(tr_args(
-                "detail-home-size",
-                &[
-                    ("size", crate::linux_sizes::text(size).into()),
-                    (
-                        "when",
-                        project_access::ago(at, project_access::now()).into(),
-                    ),
-                ],
-            ));
+        // The last measured value, or none yet (`sandbox/R13`).
+        match read.home_size {
+            Some((size, at)) => {
+                ui.label(tr_args(
+                    "detail-home-size",
+                    &[
+                        ("size", crate::linux_sizes::text(size).into()),
+                        (
+                            "when",
+                            project_access::ago(at, project_access::now()).into(),
+                        ),
+                    ],
+                ));
+            }
+            None => {
+                ui.label(tr("detail-home-size-none"));
+            }
         }
         // Each part is a card (spec ui.md §Dialogy a vzhled).
         let card = |ui: &mut egui::Ui, add: &mut dyn FnMut(&mut egui::Ui)| {
@@ -618,32 +668,27 @@ impl ProjectDetail {
                 }
             });
         });
-        if let Some(settings) = read
-            .state
-            .as_ref()
-            .and_then(|p| p.template.as_ref())
-            .and_then(|t| t.settings_pending.as_ref())
-        {
-            let mut template_actions = Vec::new();
-            if std::mem::take(&mut self.at_template_settings) {
-                ui.scroll_to_cursor(Some(egui::Align::TOP));
-            }
-            card(ui, &mut |ui| {
-                self.template_settings
-                    .show(ui, &self.folder, settings, &mut template_actions)
-            });
-            actions.extend(template_actions.into_iter().map(Action::Template));
-        }
         if let Some(offer) = &read.restore_offer {
             card(ui, &mut |ui| self.restore_card(ui, offer, &mut actions));
         }
+        if let Some(link) = read.state.as_ref().and_then(|p| p.template.as_ref()) {
+            let requests = backend.template_requests();
+            card(ui, &mut |ui| {
+                let mut choices = Vec::new();
+                self.template_card
+                    .show(ui, &self.folder, link, &requests, &mut choices);
+                actions.extend(choices.into_iter().map(Action::Template));
+            });
+        }
         card(ui, &mut |ui| self.published(ui, backend, &mut actions));
         card(ui, &mut |ui| {
+            let advanced = self.details;
             self.exceptions(ui, &read, advanced, &mut actions);
             ui.separator();
             sets(ui, &read.config, &mut actions);
+            ui.separator();
+            ui.toggle_value(&mut self.details, tr("details"));
             if advanced {
-                ui.separator();
                 blocked(ui, &read, &mut actions);
             }
             ui.separator();
@@ -694,6 +739,44 @@ impl ProjectDetail {
                 }
             }
         });
+        #[cfg(feature = "mcp")]
+        card(ui, &mut |ui| {
+            crate::profiles_ui::detail_card(
+                ui,
+                backend,
+                &self.folder,
+                read.state.as_ref().map(|p| p.project_id.as_str()),
+                &read.profiles,
+                &mut self.profile_choice,
+            );
+        });
+        // `projects/R19`: the result stays in the detail.
+        let closing = backend.project_closing(&self.folder);
+        ui.horizontal(|ui| {
+            let running = matches!(closing, Some(None));
+            if ui
+                .add_enabled(!running, egui::Button::new(tr("close-project")))
+                .clicked()
+            {
+                actions.push(Action::CloseProject);
+            }
+            if running {
+                ui.spinner();
+                ui.label(tr("close-project-running"));
+            }
+        });
+        match &closing {
+            Some(Some(Ok(text))) => {
+                ui.label(text);
+            }
+            Some(Some(Err(e))) => {
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    tr_args("close-project-failed", &[("reason", e.as_str().into())]),
+                );
+            }
+            _ => {}
+        }
         ui.horizontal(|ui| {
             if ui
                 .add(crate::style::danger_button(ui, &tr("delete-project")))
@@ -705,6 +788,7 @@ impl ProjectDetail {
                 .add(crate::style::danger_button(ui, &tr("reset-env")))
                 .clicked()
             {
+                self.repairing = false;
                 self.confirming = Some(false);
             }
         });
@@ -714,6 +798,12 @@ impl ProjectDetail {
                     tr_args("delete-project-title", &[("name", name.as_str().into())]),
                     tr("delete-project-text"),
                     tr("delete-project-confirm"),
+                )
+            } else if self.repairing {
+                (
+                    tr_args("repair-project-title", &[("name", name.as_str().into())]),
+                    tr("repair-project-text"),
+                    tr("diag-repair"),
                 )
             } else {
                 (
@@ -735,18 +825,39 @@ impl ProjectDetail {
                 text: confirm,
                 danger: true,
             }];
+            let attached = read.state.as_ref().and_then(|p| {
+                crate::browser_profiles::of_project(&read.profiles, &p.project_id).cloned()
+            });
+            let delete_profile = &mut self.delete_profile;
             let choice =
                 crate::app::confirm_dialog(ui.ctx(), "project-op", &title, &buttons, |ui| {
                     ui.label(text);
                     if let Some(warning) = warning {
                         ui.colored_label(ui.visuals().warn_fg_color, warning);
                     }
+                    if delete && let Some(p) = &attached {
+                        ui.label(tr_args(
+                            "delete-project-profile-stays",
+                            &[("name", p.name.as_str().into())],
+                        ));
+                        ui.checkbox(
+                            delete_profile,
+                            tr_args(
+                                "delete-project-profile",
+                                &[("name", p.name.as_str().into())],
+                            ),
+                        );
+                    }
                 });
             if choice == Some(crate::app::Choice::Action(0)) {
-                actions.push(Action::ProjectOp(delete));
+                actions.push(Action::ProjectOp {
+                    delete,
+                    delete_profile: delete && attached.is_some() && self.delete_profile,
+                });
             }
             if choice.is_some() {
                 self.confirming = None;
+                self.delete_profile = false;
             }
         }
         self.read = Some(read);
@@ -1231,7 +1342,18 @@ impl ProjectDetail {
         actions: &mut Vec<Action>,
     ) {
         use crate::remote_service::RemoteChange;
-        ui.heading(tr("remote-title"));
+        // A row with the count; the section opens by a click (`ui/R12`).
+        // A request of the agent is seen in the row at once.
+        ui.horizontal_wrapped(|ui| {
+            let row = tr_args("remote-row", &[("count", read.remote_servers.len().into())]);
+            ui.toggle_value(&mut self.remote_open, egui::RichText::new(row).heading());
+            if read.remote_servers.iter().any(|l| !l.confirmed) {
+                ui.colored_label(ui.visuals().warn_fg_color, tr("remote-row-waiting"));
+            }
+        });
+        if !self.remote_open && self.remote_form.is_none() {
+            return;
+        }
         if read.remote_servers.is_empty() {
             ui.label(tr("remote-empty"));
         }
@@ -1438,11 +1560,6 @@ impl ProjectDetail {
                         &mut form.server.permission,
                         Access::ReadWrite,
                         tr("remote-perm-write"),
-                    );
-                    ui.radio_value(
-                        &mut form.server.permission,
-                        Access::ReadWriteDelete,
-                        tr("remote-perm-delete"),
                     );
                 });
                 ui.end_row();
@@ -1696,7 +1813,10 @@ impl ProjectDetail {
         for address in addresses {
             let url = format!("http://localhost:{}/", address.port);
             ui.horizontal(|ui| {
-                ui.label(&url);
+                // A link at first sight (`ui/R12`).
+                if ui.link(&url).clicked() {
+                    actions.push(Action::OpenUrl(url.clone()));
+                }
                 if ui.button(tr("detail-open")).clicked() {
                     actions.push(Action::OpenUrl(url.clone()));
                 }
@@ -1911,6 +2031,63 @@ mod tests {
         assert_eq!(czech_date("x"), "x");
     }
     use super::*;
+
+    fn view_at(at: u64, unpushed_states: u32) -> crate::git_changes::View {
+        crate::git_changes::View {
+            overview: Some(crate::git_changes::Overview {
+                status: crate::git_changes::Status {
+                    main_branch: "main".into(),
+                    current_change: None,
+                    postponed_changes: Vec::new(),
+                    unsaved_files: 0,
+                    unpushed_states: Some(unpushed_states),
+                    last_version: None,
+                    accepted_since_version: false,
+                    unusual: None,
+                    next_steps: Vec::new(),
+                },
+                versions: Vec::new(),
+                targets: Vec::new(),
+            }),
+            at,
+            error: None,
+            conflict: Vec::new(),
+        }
+    }
+
+    fn backup_pushed(at: Option<u64>) -> crate::store::Backup {
+        crate::store::Backup {
+            enabled: true,
+            repository: "owner/name".into(),
+            remote: "origin".into(),
+            last_pushed_at: at,
+        }
+    }
+
+    #[test]
+    fn a_push_after_the_view_of_git_ends_the_sure_warning() {
+        // U-125: git said 1 state unpushed at 100, Linux pushed at 110.
+        let view = view_at(100, 1);
+        assert_eq!(
+            unpushed(Some(&view), &backup_pushed(Some(110)), false, 120),
+            None
+        );
+        // Files changed after the push still warn, not sure.
+        assert_eq!(
+            unpushed(Some(&view), &backup_pushed(Some(110)), true, 120),
+            Some(false)
+        );
+        // A view after the push tells again.
+        let later = view_at(115, 1);
+        assert_eq!(
+            unpushed(Some(&later), &backup_pushed(Some(110)), false, 120),
+            Some(true)
+        );
+        assert_eq!(
+            unpushed(Some(&view_at(115, 0)), &backup_pushed(Some(110)), true, 120),
+            None
+        );
+    }
     use crate::backend::Running;
     use crate::ports::PublishedAddress;
     use crate::settings::Settings;
@@ -1923,6 +2100,7 @@ mod tests {
             UpdateStatus::default()
         }
         fn install_update(&self) {}
+        fn repair_app(&self) {}
         fn settings_changed(&self, _: &Settings) {}
         fn closing(&self, _: &mut Settings) -> bool {
             false
@@ -1951,18 +2129,19 @@ mod tests {
         }
     }
 
-    fn draw(detail: &mut ProjectDetail, mode: UiMode) -> String {
+    fn draw(detail: &mut ProjectDetail, details: bool) -> String {
         let backend = Fake(detail.folder.clone());
-        draw_with(detail, mode, &backend)
+        draw_with(detail, details, &backend)
     }
 
-    fn draw_with(detail: &mut ProjectDetail, mode: UiMode, backend: &dyn Backend) -> String {
+    fn draw_with(detail: &mut ProjectDetail, details: bool, backend: &dyn Backend) -> String {
+        detail.details = details;
         let ctx = egui::Context::default();
         let mut texts = String::new();
         for _ in 0..2 {
             texts.clear();
             let output = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| detail.show(ui, backend, mode));
+                egui::CentralPanel::default().show(ctx, |ui| detail.show(ui, backend));
             });
             for clipped in output.shapes {
                 collect(&clipped.shape, &mut texts);
@@ -2014,7 +2193,7 @@ mod tests {
             let mut actions = Vec::new();
             let _ = ctx.run(egui::RawInput::default(), |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
-                    actions = detail.show(ui, &backend, UiMode::Beginner);
+                    actions = detail.show(ui, &backend);
                 });
             });
             assert!(ctx.memory(|m| m.focused().is_some()), "focus on Zpět");
@@ -2032,7 +2211,7 @@ mod tests {
             };
             let _ = ctx.run(input, |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
-                    actions = detail.show(ui, &backend, UiMode::Beginner);
+                    actions = detail.show(ui, &backend);
                 });
             });
             assert!(actions.iter().any(|a| matches!(a, Action::Back)), "{key:?}");
@@ -2050,7 +2229,7 @@ mod tests {
         for _ in 0..2 {
             let output = ctx.run(egui::RawInput::default(), |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
-                    actions = detail.show(ui, &backend, UiMode::Beginner);
+                    actions = detail.show(ui, &backend);
                 });
             });
             texts.clear();
@@ -2073,11 +2252,15 @@ mod tests {
         };
         let _ = ctx.run(input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                actions = detail.show(ui, &backend, UiMode::Beginner);
+                actions = detail.show(ui, &backend);
             });
         });
         assert!(detail.confirming.is_none());
-        assert!(!actions.iter().any(|a| matches!(a, Action::ProjectOp(_))));
+        assert!(
+            !actions
+                .iter()
+                .any(|a| matches!(a, Action::ProjectOp { .. }))
+        );
     }
 
     #[test]
@@ -2097,7 +2280,7 @@ mod tests {
             })
             .unwrap();
             detail.confirming = Some(true);
-            draw(&mut detail, UiMode::Beginner)
+            draw(&mut detail, false)
         };
         let warning = tr("delete-project-maybe-unpushed");
         assert!(backed_up(true, None).contains(&warning));
@@ -2107,9 +2290,9 @@ mod tests {
     }
 
     #[test]
-    fn beginner_sees_names_advanced_also_protocols_and_blocked() {
+    fn first_glance_names_details_add_protocols_and_blocked() {
         let (_dir, mut detail) = detail();
-        let texts = draw(&mut detail, UiMode::Beginner);
+        let texts = draw(&mut detail, false);
         for key in ["git.example.com", "http://localhost:6021/", "GitHub", "npm"] {
             assert!(texts.contains(key), "{key} in {texts}");
         }
@@ -2118,7 +2301,7 @@ mod tests {
             !texts.contains("evil.org") && !texts.contains("ssh"),
             "{texts}"
         );
-        let texts = draw(&mut detail, UiMode::Advanced);
+        let texts = draw(&mut detail, true);
         for key in [
             "ssh",
             "22",
@@ -2171,7 +2354,7 @@ mod tests {
             .clone();
         secrets.set(&id, "API_KEY", "value-never-shown").unwrap();
         detail.secrets = Some(secrets);
-        let texts = draw(&mut detail, UiMode::Beginner);
+        let texts = draw(&mut detail, false);
         assert!(texts.contains("API_KEY"), "{texts}");
         assert!(
             texts.contains(&tr("detail-secrets-warning")[..40]),
@@ -2184,7 +2367,7 @@ mod tests {
     fn without_a_store_the_warning_and_the_reason_are_shown() {
         let (_dir, mut detail) = detail();
         detail.secrets = None;
-        let texts = draw(&mut detail, UiMode::Beginner);
+        let texts = draw(&mut detail, false);
         assert!(
             texts.contains(&tr("detail-secrets-warning")[..40]),
             "{texts}"
@@ -2203,6 +2386,7 @@ mod tests {
             self.0.update_status()
         }
         fn install_update(&self) {}
+        fn repair_app(&self) {}
         fn settings_changed(&self, _: &Settings) {}
         fn closing(&self, _: &mut Settings) -> bool {
             false
@@ -2229,12 +2413,12 @@ mod tests {
         detail.secrets = Some(ProjectSecrets::new(vault));
         detail.secret_pending = Some(("MY_TOKEN".into(), true));
         // While the core saves, no "no secrets yet" under Ukládám….
-        let waiting = draw(&mut detail, UiMode::Beginner);
+        let waiting = draw(&mut detail, false);
         assert!(waiting.contains(&tr("secret-saving")), "{waiting}");
         assert!(!waiting.contains(&tr("detail-secrets-empty")), "{waiting}");
         let reason = "The keyring is locked.";
         let backend = FailedSecret(Fake(detail.folder.clone()), reason.into());
-        let texts = draw_with(&mut detail, UiMode::Beginner, &backend);
+        let texts = draw_with(&mut detail, false, &backend);
         assert!(!texts.contains(&tr("secret-saving")), "{texts}");
         assert!(detail.secret_pending.is_none());
         let shown = texts.replace('\n', " ");
@@ -2278,7 +2462,7 @@ mod tests {
         let mut form = RemoteForm::new(None);
         form.field_errors = form.check_fields();
         detail.remote_form = Some(form);
-        let texts = draw(&mut detail, UiMode::Beginner);
+        let texts = draw(&mut detail, false);
         for key in [
             tr("remote-error-name"),
             tr("remote-error-user"),
@@ -2343,7 +2527,14 @@ mod tests {
             progress: Default::default(),
         };
         remote.propose(&detail.folder, server).unwrap();
-        let texts = draw(&mut detail, UiMode::Beginner);
+        // A row with the count; the request is seen without opening it.
+        let texts = draw(&mut detail, false);
+        let row = tr_args("remote-row", &[("count", 1.into())]);
+        assert!(texts.contains(&row), "{texts}");
+        assert!(texts.contains(&tr("remote-row-waiting")), "{texts}");
+        assert!(!texts.contains(&tr("remote-waiting")), "{texts}");
+        detail.remote_open = true;
+        let texts = draw(&mut detail, false);
         assert!(texts.contains(&tr("remote-waiting")), "{texts}");
         assert!(texts.contains("web"), "{texts}");
     }

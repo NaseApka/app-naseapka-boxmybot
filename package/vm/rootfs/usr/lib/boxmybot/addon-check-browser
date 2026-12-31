@@ -1,0 +1,38 @@
+#!/bin/sh
+# addon-check-browser: checks the add-on `browser` (spec
+# features/app/addons.md §Diagnostika): Chromium with its full sandbox, as
+# bmb-browser, renders a page made by a script. Prints "OK" or the reason.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+chromium=/usr/lib/chromium/chromium
+[ -x "$chromium" ] || { echo "chromium is missing"; exit 1; }
+for tool in Xvfb x11vnc websockify; do
+    command -v "$tool" >/dev/null || { echo "$tool is missing"; exit 1; }
+done
+[ -f /usr/share/novnc/vnc.html ] || { echo "novnc is missing"; exit 1; }
+id bmb-browser >/dev/null 2>&1 ||
+    useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin bmb-browser
+mkdir -p /run/browser && chmod 711 /run/browser
+profile=$(mktemp -d /run/browser/check.XXXXXX)
+chown bmb-browser:bmb-browser "$profile"
+trap 'rm -rf "$profile"' EXIT
+# The first start of Chromium without fast virtualization (TCG) and with
+# little memory takes minutes, not seconds (U-120).
+limit=300
+page='data:text/html,<body><script>document.body.textContent="addon-"%2B"works"</script></body>'
+out=$(timeout $limit setpriv --reuid=bmb-browser --regid=bmb-browser --init-groups \
+    env -i HOME="$profile" TMPDIR="$profile" PATH=/usr/bin:/bin \
+    "$chromium" --headless=new --user-data-dir="$profile" --disable-dev-shm-usage \
+    --no-first-run --dump-dom "$page" 2>"$profile/stderr")
+status=$?
+case $out in
+    *addon-works*) echo OK ;;
+    *)
+        # The reason goes to stderr: the core logs it (addons/check_failed).
+        if [ $status -eq 124 ]; then
+            echo "chromium did not answer within $limit s" >&2
+        fi
+        dmesg 2>/dev/null | grep -i "killed process" | tail -1 >&2
+        tail -5 "$profile/stderr" >&2
+        free -m | sed -n 2p >&2
+        exit 1 ;;
+esac

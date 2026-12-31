@@ -60,16 +60,15 @@ irm https://github.com/NaseApka/app-naseapka-boxmybot/releases/latest/download/i
 5. Die App öffnet sich nach der Installation selbst. Später finden Sie sie im Startmenü als
    **BoxMyBot**.
 
-Dieselbe Installation leistet auch die Datei `boxmybot-0.1.1-x86_64-windows-setup.exe`
+Dieselbe Installation leistet auch die Datei `boxmybot-0.3.0-x86_64-windows-setup.exe`
 aus der Veröffentlichung der App.
 
 <a id="first-start"></a>
 
 ### Erster Start
 
-1. Der Startbildschirm fragt, ob Sie die App in diesem Benutzerkonto nutzen wollen
-   oder in einem eigenen. Ein eigenes Konto trennt Ihre Daten am besten vom Agenten.
-   Von hier aus lässt sich auch die Lizenz anzeigen.
+1. Der Startbildschirm begrüßt Sie. Mit **Lizenz anzeigen** lesen Sie die Lizenz, mit
+   **Weiter** stimmen Sie ihr zu.
 2. Wählen Sie den Ordner für Projekte:
 
    - Die App schlägt den Ordner `BoxMyBot` in Ihrem Benutzerordner vor. Behalten Sie ihn oder
@@ -103,7 +102,10 @@ dem Sie diesen Text senden und den Namen Ihres Virenschutzes ergänzen:
 
 Die App weist im Fenster auf eine neue Version hin. Die Installation starten Sie dort oder erneut
 mit dem Installationsbefehl. Deinstallieren Sie die alte Version nicht vorher. Befehle, die
-der Agent gerade ausführte, werden abgebrochen. Einstellungen, Projekte und Linux bleiben.
+der Agent gerade ausführte, werden abgebrochen. Einstellungen, Projekte und die Homes
+der Projekte in Linux bleiben. Bringt die neue Version ein neues Linux mit, verschwinden
+Programme, die der Agent nachinstalliert hat, und er fragt erneut danach; installierte
+Add-ons installiert die App beim ersten Linux-Start von selbst neu.
 
 <a id="windows-uninstall"></a>
 
