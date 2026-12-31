@@ -790,6 +790,195 @@ fn migration_progress(link: &crate::store::TemplateLink) -> (usize, usize) {
     (total - pending, total)
 }
 
+/// Lines of `old` and `new` marked `' '`, `'-'` or `'+'` (longest common
+/// subsequence; template files are small).
+pub fn line_diff(old: &str, new: &str) -> Vec<(char, String)> {
+    let a: Vec<&str> = old.lines().collect();
+    let b: Vec<&str> = new.lines().collect();
+    if a.len().saturating_mul(b.len()) > 4_000_000 {
+        let mut out: Vec<(char, String)> = a.iter().map(|l| ('-', (*l).to_owned())).collect();
+        out.extend(b.iter().map(|l| ('+', (*l).to_owned())));
+        return out;
+    }
+    let mut lcs = vec![vec![0u32; b.len() + 1]; a.len() + 1];
+    for i in (0..a.len()).rev() {
+        for j in (0..b.len()).rev() {
+            lcs[i][j] = if a[i] == b[j] {
+                lcs[i + 1][j + 1] + 1
+            } else {
+                lcs[i + 1][j].max(lcs[i][j + 1])
+            };
+        }
+    }
+    let (mut i, mut j, mut out) = (0, 0, Vec::new());
+    while i < a.len() || j < b.len() {
+        if i < a.len() && j < b.len() && a[i] == b[j] {
+            out.push((' ', a[i].to_owned()));
+            i += 1;
+            j += 1;
+        } else if j < b.len() && (i == a.len() || lcs[i][j + 1] >= lcs[i + 1][j]) {
+            out.push(('+', b[j].to_owned()));
+            j += 1;
+        } else {
+            out.push(('-', a[i].to_owned()));
+            i += 1;
+        }
+    }
+    out
+}
+
+/// State of the Šablona card of a project detail.
+#[derive(Default)]
+pub struct DetailCard {
+    ticked: bool,
+    /// Porovnat: the path and the version shown against the present file.
+    comparing: Option<(String, String)>,
+}
+
+/// The present file and the file of the version, as text.
+fn compare_texts(
+    templates: &Templates,
+    folder: &std::path::Path,
+    template_id: &str,
+    path: &str,
+    version: &str,
+) -> (String, String) {
+    let present = std::fs::read(path.split('/').fold(folder.to_owned(), |f, c| f.join(c)))
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_default();
+    let new = crate::templates::Version::parse(version)
+        .and_then(|v| templates.version_zip(template_id, &v))
+        .and_then(|z| crate::templates::contents(&z).ok())
+        .and_then(|mut c| c.remove(path))
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_default();
+    (present, new)
+}
+
+impl DetailCard {
+    /// Oddíl Šablona (ui.md §Detail projektu, `templates/R13`, `templates/R14`):
+    /// name, applied version, Zkontrolovat novou verzi and one state.
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        folder: &std::path::Path,
+        link: &crate::store::TemplateLink,
+        requests: &[crate::template_updates::UpdateRequest],
+        actions: &mut Vec<RequestChoice>,
+    ) {
+        let Ok(dir) = crate::access::templates_dir() else {
+            return;
+        };
+        self.show_in(ui, &Templates { dir }, folder, link, requests, actions);
+    }
+
+    fn show_in(
+        &mut self,
+        ui: &mut egui::Ui,
+        templates: &Templates,
+        folder: &std::path::Path,
+        link: &crate::store::TemplateLink,
+        requests: &[crate::template_updates::UpdateRequest],
+        actions: &mut Vec<RequestChoice>,
+    ) {
+        let template = templates.get(&link.template_id);
+        ui.heading(tr("template-detail-title"));
+        let name = template
+            .as_ref()
+            .map(|t| t.name.clone())
+            .or_else(|| (!link.template_name.is_empty()).then(|| link.template_name.clone()))
+            .unwrap_or_else(|| link.template_id.clone());
+        ui.label(tr_args(
+            "template-detail-applied",
+            &[
+                ("name", name.into()),
+                ("version", link.applied_version.as_str().into()),
+            ],
+        ));
+        let Some(template) = template else {
+            ui.colored_label(ui.visuals().warn_fg_color, tr("template-status-removed"));
+            return;
+        };
+        if template.source == Source::Url && ui.button(tr("template-detail-check")).clicked() {
+            actions.push(RequestChoice::Template(TemplateAction::Check {
+                folder: folder.to_owned(),
+            }));
+        }
+        let request = requests.iter().find(|r| r.folder == folder);
+        if !link.pending_versions.is_empty() {
+            let (done, total) = migration_progress(link);
+            ui.label(tr_args(
+                "template-detail-migrating",
+                &[
+                    ("done", done.into()),
+                    ("total", total.into()),
+                    ("versions", link.pending_versions.join(", ").into()),
+                ],
+            ));
+        } else if let Some(r) = request {
+            ui.colored_label(ui.visuals().warn_fg_color, tr("template-detail-waiting"));
+            request_item(ui, r, &mut self.ticked, actions);
+        } else if crate::template_updates::file_version_waits(&template, link) {
+            // From the data, not from a request in memory (U-128): after a
+            // restart or Odmítnout the accepted version still waits;
+            // Zobrazit změny asks the core for the request with Potvrdit.
+            ui.colored_label(ui.visuals().warn_fg_color, tr("template-detail-waiting"));
+            if ui.button(tr("template-request-changes")).clicked() {
+                actions.push(RequestChoice::Template(TemplateAction::Check {
+                    folder: folder.to_owned(),
+                }));
+            }
+        } else if let Some(problem) = template.source_problem() {
+            ui.colored_label(ui.visuals().warn_fg_color, problem);
+        } else {
+            ui.label(tr("template-detail-up-to-date"));
+        }
+        for note in &link.notes {
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    tr_args(
+                        "template-detail-kept",
+                        &[
+                            ("path", note.path.as_str().into()),
+                            ("version", note.version.as_str().into()),
+                        ],
+                    ),
+                );
+                if ui.button(tr("template-detail-compare")).clicked() {
+                    self.comparing = Some((note.path.clone(), note.version.clone()));
+                }
+            });
+        }
+        if let Some((path, version)) = self.comparing.clone() {
+            let (present, new) =
+                compare_texts(templates, folder, &link.template_id, &path, &version);
+            let open = crate::app::dialog(ui.ctx(), "template-compare", &path, |ui| {
+                ui.label(tr_args(
+                    "template-compare-about",
+                    &[("version", version.as_str().into())],
+                ));
+                crate::app::scroll_area(ui.ctx())
+                    .id_salt("template-compare-lines")
+                    .max_height(400.0)
+                    .show(ui, |ui| {
+                        for (mark, line) in line_diff(&present, &new) {
+                            let text = egui::RichText::new(format!("{mark} {line}")).monospace();
+                            match mark {
+                                '+' => ui.colored_label(egui::Color32::from_rgb(0, 140, 60), text),
+                                '-' => ui.colored_label(ui.visuals().error_fg_color, text),
+                                _ => ui.label(text),
+                            };
+                        }
+                    });
+            });
+            if !open {
+                self.comparing = None;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1056,194 +1245,5 @@ mod tests {
         assert!(texts.contains("Web firmy"), "{texts}");
         assert!(!texts.contains(testing::ID), "{texts}");
         assert!(texts.contains(&tr("template-status-removed")), "{texts}");
-    }
-}
-
-/// Lines of `old` and `new` marked `' '`, `'-'` or `'+'` (longest common
-/// subsequence; template files are small).
-pub fn line_diff(old: &str, new: &str) -> Vec<(char, String)> {
-    let a: Vec<&str> = old.lines().collect();
-    let b: Vec<&str> = new.lines().collect();
-    if a.len().saturating_mul(b.len()) > 4_000_000 {
-        let mut out: Vec<(char, String)> = a.iter().map(|l| ('-', (*l).to_owned())).collect();
-        out.extend(b.iter().map(|l| ('+', (*l).to_owned())));
-        return out;
-    }
-    let mut lcs = vec![vec![0u32; b.len() + 1]; a.len() + 1];
-    for i in (0..a.len()).rev() {
-        for j in (0..b.len()).rev() {
-            lcs[i][j] = if a[i] == b[j] {
-                lcs[i + 1][j + 1] + 1
-            } else {
-                lcs[i + 1][j].max(lcs[i][j + 1])
-            };
-        }
-    }
-    let (mut i, mut j, mut out) = (0, 0, Vec::new());
-    while i < a.len() || j < b.len() {
-        if i < a.len() && j < b.len() && a[i] == b[j] {
-            out.push((' ', a[i].to_owned()));
-            i += 1;
-            j += 1;
-        } else if j < b.len() && (i == a.len() || lcs[i][j + 1] >= lcs[i + 1][j]) {
-            out.push(('+', b[j].to_owned()));
-            j += 1;
-        } else {
-            out.push(('-', a[i].to_owned()));
-            i += 1;
-        }
-    }
-    out
-}
-
-/// State of the Šablona card of a project detail.
-#[derive(Default)]
-pub struct DetailCard {
-    ticked: bool,
-    /// Porovnat: the path and the version shown against the present file.
-    comparing: Option<(String, String)>,
-}
-
-/// The present file and the file of the version, as text.
-fn compare_texts(
-    templates: &Templates,
-    folder: &std::path::Path,
-    template_id: &str,
-    path: &str,
-    version: &str,
-) -> (String, String) {
-    let present = std::fs::read(path.split('/').fold(folder.to_owned(), |f, c| f.join(c)))
-        .map(|b| String::from_utf8_lossy(&b).into_owned())
-        .unwrap_or_default();
-    let new = crate::templates::Version::parse(version)
-        .and_then(|v| templates.version_zip(template_id, &v))
-        .and_then(|z| crate::templates::contents(&z).ok())
-        .and_then(|mut c| c.remove(path))
-        .map(|b| String::from_utf8_lossy(&b).into_owned())
-        .unwrap_or_default();
-    (present, new)
-}
-
-impl DetailCard {
-    /// Oddíl Šablona (ui.md §Detail projektu, `templates/R13`, `templates/R14`):
-    /// name, applied version, Zkontrolovat novou verzi and one state.
-    pub fn show(
-        &mut self,
-        ui: &mut egui::Ui,
-        folder: &std::path::Path,
-        link: &crate::store::TemplateLink,
-        requests: &[crate::template_updates::UpdateRequest],
-        actions: &mut Vec<RequestChoice>,
-    ) {
-        let Ok(dir) = crate::access::templates_dir() else {
-            return;
-        };
-        self.show_in(ui, &Templates { dir }, folder, link, requests, actions);
-    }
-
-    fn show_in(
-        &mut self,
-        ui: &mut egui::Ui,
-        templates: &Templates,
-        folder: &std::path::Path,
-        link: &crate::store::TemplateLink,
-        requests: &[crate::template_updates::UpdateRequest],
-        actions: &mut Vec<RequestChoice>,
-    ) {
-        let template = templates.get(&link.template_id);
-        ui.heading(tr("template-detail-title"));
-        let name = template
-            .as_ref()
-            .map(|t| t.name.clone())
-            .or_else(|| (!link.template_name.is_empty()).then(|| link.template_name.clone()))
-            .unwrap_or_else(|| link.template_id.clone());
-        ui.label(tr_args(
-            "template-detail-applied",
-            &[
-                ("name", name.into()),
-                ("version", link.applied_version.as_str().into()),
-            ],
-        ));
-        let Some(template) = template else {
-            ui.colored_label(ui.visuals().warn_fg_color, tr("template-status-removed"));
-            return;
-        };
-        if template.source == Source::Url && ui.button(tr("template-detail-check")).clicked() {
-            actions.push(RequestChoice::Template(TemplateAction::Check {
-                folder: folder.to_owned(),
-            }));
-        }
-        let request = requests.iter().find(|r| r.folder == folder);
-        if !link.pending_versions.is_empty() {
-            let (done, total) = migration_progress(link);
-            ui.label(tr_args(
-                "template-detail-migrating",
-                &[
-                    ("done", done.into()),
-                    ("total", total.into()),
-                    ("versions", link.pending_versions.join(", ").into()),
-                ],
-            ));
-        } else if let Some(r) = request {
-            ui.colored_label(ui.visuals().warn_fg_color, tr("template-detail-waiting"));
-            request_item(ui, r, &mut self.ticked, actions);
-        } else if crate::template_updates::file_version_waits(&template, link) {
-            // From the data, not from a request in memory (U-128): after a
-            // restart or Odmítnout the accepted version still waits;
-            // Zobrazit změny asks the core for the request with Potvrdit.
-            ui.colored_label(ui.visuals().warn_fg_color, tr("template-detail-waiting"));
-            if ui.button(tr("template-request-changes")).clicked() {
-                actions.push(RequestChoice::Template(TemplateAction::Check {
-                    folder: folder.to_owned(),
-                }));
-            }
-        } else if let Some(problem) = template.source_problem() {
-            ui.colored_label(ui.visuals().warn_fg_color, problem);
-        } else {
-            ui.label(tr("template-detail-up-to-date"));
-        }
-        for note in &link.notes {
-            ui.horizontal_wrapped(|ui| {
-                ui.colored_label(
-                    ui.visuals().warn_fg_color,
-                    tr_args(
-                        "template-detail-kept",
-                        &[
-                            ("path", note.path.as_str().into()),
-                            ("version", note.version.as_str().into()),
-                        ],
-                    ),
-                );
-                if ui.button(tr("template-detail-compare")).clicked() {
-                    self.comparing = Some((note.path.clone(), note.version.clone()));
-                }
-            });
-        }
-        if let Some((path, version)) = self.comparing.clone() {
-            let (present, new) =
-                compare_texts(templates, folder, &link.template_id, &path, &version);
-            let open = crate::app::dialog(ui.ctx(), "template-compare", &path, |ui| {
-                ui.label(tr_args(
-                    "template-compare-about",
-                    &[("version", version.as_str().into())],
-                ));
-                crate::app::scroll_area(ui.ctx())
-                    .id_salt("template-compare-lines")
-                    .max_height(400.0)
-                    .show(ui, |ui| {
-                        for (mark, line) in line_diff(&present, &new) {
-                            let text = egui::RichText::new(format!("{mark} {line}")).monospace();
-                            match mark {
-                                '+' => ui.colored_label(egui::Color32::from_rgb(0, 140, 60), text),
-                                '-' => ui.colored_label(ui.visuals().error_fg_color, text),
-                                _ => ui.label(text),
-                            };
-                        }
-                    });
-            });
-            if !open {
-                self.comparing = None;
-            }
-        }
     }
 }

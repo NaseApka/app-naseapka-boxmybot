@@ -1,4 +1,4 @@
-# Rozpracovaná verze (vydaná: 0.3.0)
+# Rozpracovaná verze (vydaná: 0.3.1)
 Brána: otevřená
 
 ## Mimo backlog
