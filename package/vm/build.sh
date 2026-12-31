@@ -54,7 +54,7 @@ mkdir -p tools/etc/apk/keys && cp -r base/etc/apk/keys/. tools/etc/apk/keys/
 base/lib/ld-musl-x86_64.so.1 --library-path base/lib:base/usr/lib base/sbin/apk --root tools \
     --usermode --initdb --arch x86_64 --keys-dir "$work/base/etc/apk/keys" --repositories-file "$work/repositories" \
     --no-scripts --no-chown --no-progress --quiet \
-    add squashfs-tools busybox-static kmod qemu-img $qemu xz
+    add squashfs-tools busybox-static kmod qemu-img $qemu xz zstd
 # busybox of the target processor for the initramfs.
 if [ "$arch" = x86_64 ]; then
     busybox=$work/tools/bin/busybox.static
