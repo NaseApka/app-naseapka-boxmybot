@@ -46,6 +46,43 @@ agent_context:
   injected_repos: []
   allowed_domains:
   - boxmybot.com
+- agents:
+  - rust-ux-tester
+  - rust-desktop-implementer
+  injected_repos: []
+  allowed_domains: []
+  vm:
+  - pc-mamka
+  - pc-tatka
+  prompt: |
+    ## Počítače rodičů (pc-mamka, pc-tatka)
+
+    Nejsou to virtuály, ale skutečné počítače, které denně používá rodina
+    (mamka a taťka Jarka) i děti. Nemají snapshot, chybu nejde vrátit.
+    Platí extrémní opatrnost:
+
+    1. Před každou akcí, která na nich něco mění (instalace, odinstalace,
+       zápis mimo vlastní složku, registr, služby, funkce Windows,
+       nastavení, nový účet, restart, klikání a psaní na ploše), pošli
+       člověkovi přesný plán: co uděláš, jakými příkazy, co se tím změní,
+       jak to vrátíš a co se může pokazit. Udělej to až po jeho výslovném
+       souhlasu, a jen to, co schválil.
+    2. Domýšlej důsledky: co uvidí rodina, co se stane po restartu, co
+       když akce selže v půlce, co zůstane na disku. Když si nejsi jistý,
+       nedělej to a zeptej se.
+    3. Nikdy neměň automatické přihlášení, hesla, účty a profily
+       kubos a jaros, jejich programy, soubory, prohlížeče a nastavení
+       sítě, Tailscale, SSH, TightVNC a firewallu.
+    4. Než začneš klikat nebo psát na ploše, udělej vm_screenshot. Když
+       u počítače někdo pracuje (otevřená hra, prohlížeč, dokument),
+       nepokračuj a nahlas to člověkovi.
+    5. Své soubory drž jen v C:\Users\<účet>\cml\ a po testu je smaž.
+       Každou změnu zapiš do zprávy člověkovi, aby se dala dohledat.
+    6. Na disku je málo místa (asi 20 GB volno) a jen 4 GB paměti:
+       hlídej místo i paměť a nic velkého tam nenechávej.
+    7. Pro běžné testování používej virtuály windows11 a ubuntu. Počítače
+       rodičů jen tehdy, když test na skutečném hardwaru opravdu potřebuješ
+       (WHPX, výkon) a člověk to odsouhlasil.
 test_accounts:
 - id: github
   agents:

@@ -1,6 +1,16 @@
-# rc.16 přetest 31. 12. 13:40
-- Linux: U-164–U-167 ověřeny opravené (výsledek vedoucímu vydání). Windows U-166 a addons/R3 neověřeny.
-- Další krok: čekat na zadání testu z konceptu vydání v0.3.0 – jen Linux a Windows: instalace-a-start S1, S8, aktualizace S1, odinstalace S1.
+# Přerušeno 31. 12. 2026 večer – test vydané 0.3.4 (pokyn 545dbad717f7)
+
+## Hotové
+- rc.16: U-164–U-167 ověřeny opravené na Linuxu, výsledek poslán vedoucímu (8023e6aec3bf). Windows U-166 a addons/R3 neověřeny (nabídnuto vedoucímu).
+- 0.3.4 instalace-a-start S8, velikosti z GitHub Release v0.3.4: prošlo (Linux tar.xz 189 MB, setup.exe 231 MB, zip 231 MB). Průběžně posláno vedoucímu (76cbba1fad28).
+
+## Rozpracované
+- Blokováno: oba virtuály (windows11, ubuntu) nejdou spustit ani resetovat – na hostiteli chybí /mnt/data. Požadavky 1d6ce9f9c975, 5eaa9061b80e.
+- Generace builds-5272f6dc, builds-a2864396, builds-1748ec95, builds-0eaf0674 (0.3.1–0.3.4 dist) nepotvrzené – potvrdit po testu 0.3.4.
+
+## Další krok
+Až budou virtuály: Windows – vm_reset, nainstalovat 0.1.1 (setup.exe z Release v0.1.1), aktualizace S1 na 0.3.4 (i s agentem), odinstalace S1, pak čistá instalace 0.3.4 = instalace-a-start S1 + S8 (Zkontrolovat, že vše funguje). Linux totéž přes tar.xz/install.sh (ubuntu reset ztratí stav gh-test1). Výsledky po řádcích vedoucímu, nálezy implementátorovi. Uzavřít požadavky na prostředí. macOS se nedělá.
+Pozor: po vm_put na Linux opravit práva (chown test, chmod +x binárky a vm/qemu).
 
 # Přerušeno 31. 12. 2026 10:37 (aktualizováno 11:10) – navázat odsud (rc.15)
 

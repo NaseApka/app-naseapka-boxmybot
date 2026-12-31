@@ -1,7 +1,7 @@
 # TODO – specifikace BoxMyBot
 
-## Stav při přerušení (2026-12-31, odpoledne)
-Hotové: všechny doručené generace až po architecture-1e9d4d4c potvrzené (architecture-dd8df72d a -1e9d4d4c appky netýkají). Podle req-a24b7c64 (`ui/R11`) doplněno v `ui.md` §Úvodní obrazovka a AK 7, že před souhlasem neběží Linux ani kontrola prostředí, a v `features/app/diagnostics.md`, že `--test` před souhlasem skončí kódem 1. Podle zprávy implementátora (U-157) doplněno v `features/app/repair.md` §Poškozená systémová část spuštění `qemu-img check` po selhání startu Linuxu a věta v AK 2. Nic rozpracovaného. Další krok: po navázání zkontrolovat frontu `/workspace/generations` a stav zpráv níže.
+## Stav při přerušení (2026-12-31, večer)
+Hotové: fronta generací prázdná, vše potvrzené. Podle zprávy implementátora a3444c430b29 (B-35/U-164) doplněno v `features/app/addons.md` §Instalace, že se do `packages` zapíšou i balíčky doplňku a závislosti už přítomné mimo obraz a `installed_packages`, a nové AK 14; `entities.md` §InstalledAddon upraveno. Nic rozpracovaného. Další krok: po navázání zkontrolovat frontu `/workspace/generations` a stav zpráv níže.
 
 ## Nejisté
 - Rozsah UID uživatelů projektů není ve spec určen (profily od 61000); zda se jednorázové snímky při 512 MB vejdou (měření UX testera nerozlišilo).

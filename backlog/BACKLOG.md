@@ -110,7 +110,7 @@ Stav: nápad
 Popis: Vedle hlavního podpisového klíče šablony (templates/R15) by autor měl ještě záložní klíč uložený mimo počítač (např. vytištěný); jeho veřejná část je v první verzi šablony a jen jím jde hlavní klíč zneplatnit nebo vyměnit. Důvod: dnes při krádeži soukromého klíče útočník podepíše cokoli i „řádně“ vymění klíč za svůj a autor nemá jak to zastavit (známý limit v templates/R15, řeší se jen novou šablonou s novým identifikátorem). Člověk 30. 12. 2026 zvolil jednoduchou variantu bez záložního klíče; tohle je pro případ, že se ukáže potřeba.
 
 ## B-35 Prohlížeč po odinstalaci a nové instalaci ukazuje „zabírá 0 MB“
-Stav: v práci
+Stav: vydáno ve 0.3.4
 Popis: Nález U-164, odložený člověkem z vydání 0.3.0. Na Linuxu tester odinstaloval doplněk Prohlížeč a za ~2 s ho nainstaloval znovu; appka pak ukazovala velikost 0 MB. Implementátor ověřil, že odinstalace balíčky skutečně odstraní (3 kola včetně přerušené instalace, 177 balíčků, 939 MB), problém je tedy jen v zobrazené velikosti. Nejspíš vzniká po jiné předchozí historii (např. oprava appky nebo projektu), kdy balíčky v systému už byly. Testerův návrh: počítat velikost ze skutečně nainstalovaných balíčků. Mění to chování, takže to půjde přes spec. Neověřeno: přesný postup, který vede k 0 MB, Windows a macOS. Člověk ji vrátil do vydání 0.3.0, řeší se podle spec-2176b74f; do žádného balíčku ji nedávat.
 
 ## B-36 Testy na Windows s antiviry
