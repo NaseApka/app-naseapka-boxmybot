@@ -292,11 +292,24 @@ jobs:
 
       # All parts. A part several platforms need was built in each of their
       # jobs from the same inputs; one whole copy of it is kept.
+      # By name, each into its own directory: with `pattern` a single
+      # matching artifact is unpacked straight into `path` without its
+      # directory and its parts would lose their own directory.
       - uses: actions/download-artifact@v8
-        if: ${{ needs.prebuilt-linux.outputs.built == '1' || needs.prebuilt-windows.outputs.built == '1' || needs.prebuilt-macos.outputs.built == '1' }}
+        if: ${{ needs.prebuilt-linux.outputs.built == '1' }}
         with:
-          pattern: prebuilt-*
-          path: dist/prebuilt-jobs/
+          name: prebuilt-linux
+          path: dist/prebuilt-jobs/prebuilt-linux/
+      - uses: actions/download-artifact@v8
+        if: ${{ needs.prebuilt-windows.outputs.built == '1' }}
+        with:
+          name: prebuilt-windows
+          path: dist/prebuilt-jobs/prebuilt-windows/
+      - uses: actions/download-artifact@v8
+        if: ${{ needs.prebuilt-macos.outputs.built == '1' }}
+        with:
+          name: prebuilt-macos
+          path: dist/prebuilt-jobs/prebuilt-macos/
       - name: Všechny části do dist/prebuilt
         if: ${{ needs.prebuilt-linux.outputs.built == '1' || needs.prebuilt-windows.outputs.built == '1' || needs.prebuilt-macos.outputs.built == '1' }}
         run: |

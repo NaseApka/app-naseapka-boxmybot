@@ -175,7 +175,8 @@ macos:
 	$(call package_files,macos,$(MACOS_CONTENTS),aarch64)
 	python3 scripts/sign_macos.py $(DIST)/$(PKG_MACOS)/$(APP).app installer/entitlements
 	ln -s /Applications $(DIST)/$(PKG_MACOS)/Applications
-	hdiutil create -volname $(APP) -srcfolder $(DIST)/$(PKG_MACOS) -format UDZO -ov $(DIST)/$(PKG_MACOS).dmg
+	# hdiutil on CI runners fails now and then with "Resource busy"; retried.
+	for i in 1 2 3 4 5; do hdiutil create -volname $(APP) -srcfolder $(DIST)/$(PKG_MACOS) -format UDZO -ov $(DIST)/$(PKG_MACOS).dmg && exit 0; echo "hdiutil failed, retry $$i" >&2; sleep 10; done; exit 1
 
 # $(1) platform, $(2) package dir name, $(3) build dir, $(4) binary suffix,
 # $(5) extra binaries, $(6) processor

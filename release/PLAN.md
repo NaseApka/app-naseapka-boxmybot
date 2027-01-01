@@ -91,3 +91,8 @@ Vydaná 0.3.4. Dokončit test vydané 0.3.4; chyba → 0.3.5. Další verze 0.3.
 ## Restart session (1. 1. 2027 po 18:16)
 - Stop od ~18:00 trvá, obnovení od Jarka nepřišlo → nic nezadávám. Výsledek commit.* pro rc.2 (1747f0ce0e67) zatím neznám; ověřit po obnovení.
 - 18:2x Jarek: Stop zrušen, pokračuje se. Zadán request_commit GitHub RC v0.3.5-rc.2 (push, podpis Jarek). Pak ci.finished → github_fetch_release → tester instalace Win+Linux.
+- 18:21 v0.3.5-rc.2 pushnut (commit.done). Čekám ci.finished.
+- 18:52 Release v0.3.5-rc.2 selhal (run 53172500031): macOS hdiutil "Resource busy" + release-files chybí dist/prebuilt/vm-x86_64/copyleft.tsv. CI main OK. Implementátor opravuje build → lokální commit → GitHub rc.3 (Jarek podpis).
+- 19:0x Implementátor opravil release.yml (download-artifact po jménech) + Makefile retry hdiutil; make check OK; request_upstream šabloně. Zadán lokální rc.3 (1a2ea6633213, sign:false). Jarek away → GitHub v0.3.5-rc.3 až po jeho návratu (podpis).
+- 18:56 lokální rc.3 commitnut. Čeká: Jarek → GitHub v0.3.5-rc.3 (push, podpis).
+- 18:58 zadán GitHub v0.3.5-rc.3 (9a1f382c362f, push, podpis Jarek).
