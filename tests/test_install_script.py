@@ -170,6 +170,48 @@ class InstallScriptTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(os.access(self.home / ".local" / "lib" / "app" / "app", os.X_OK))
 
+    def installed_quits_with(self, code: int) -> Path:
+        """The installed app answers `--quit` with `code` and logs its arguments."""
+        program = self.home / ".local" / "lib" / "app" / "app"
+        text = FAKE_APP.replace(
+            "--quit) exit 0 ;;", f'--quit) echo "$*" > "$HOME/quit.log"; exit {code} ;;'
+        )
+        # Replaced, not rewritten: the started app may still be running.
+        new = program.with_name("app.tmp")
+        new.write_text(text)
+        new.chmod(0o755)
+        new.replace(program)
+        return program
+
+    def test_update_over_the_running_app_goes_on_after_it_quit(self):
+        # U-169: 10 = the app ran and has ended; the user confirmed its work.
+        self.assertEqual(self.install().returncode, 0)
+        self.installed_quits_with(10)
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.home / "quit.log").read_text(), "--quit --confirm\n")
+        self.assertEqual((self.home / ".local" / "lib" / "app" / "app").read_text(), FAKE_APP)
+        self.assert_no_record()
+
+    def test_update_cancelled_by_the_user_keeps_the_running_version(self):
+        self.assertEqual(self.install().returncode, 0)
+        program = self.installed_quits_with(11)
+        kept = program.read_text()
+        result = self.install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Zůstala vám dosavadní verze", result.stderr)
+        self.assertEqual(program.read_text(), kept)
+        self.assert_no_record()
+
+    def test_app_that_does_not_quit_fails_the_update(self):
+        self.assertEqual(self.install().returncode, 0)
+        self.installed_quits_with(1)
+        result = self.install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(
+            self.record(), {"version": "1.3.0", "step": "stop-app", "code": "app-running", "error": "1"}
+        )
+
     def test_unknown_switch_is_refused(self):
         result = self.install("--nope")
         self.assertNotEqual(result.returncode, 0)

@@ -248,9 +248,21 @@ else
     exe="$dest/Contents/MacOS/$APP"
 fi
 STEP=stop-app
-# A running app would keep the old version: ask it to quit.
+# A running app would keep the old version: ask it to quit. The user
+# confirms its running work first (--confirm). 10 = it ran and has ended,
+# 11 = the user kept it running (cli.rs QUIT_STOPPED, QUIT_CANCELLED).
 if [ -x "$exe" ]; then
-    "$exe" --quit || fail app-running "$(t install-app-running app="$APP")"
+    quit=0
+    "$exe" --quit --confirm || quit=$?
+    case "$quit" in
+        0 | 10) ;;
+        11)
+            DONE=1
+            say "$(t installer-kept-previous app="$APP")"
+            exit 1
+            ;;
+        *) fail app-running "$(t install-app-running app="$APP")" "$quit" ;;
+    esac
 fi
 STEP=unpack
 mkdir -p "$(dirname "$dest")"

@@ -728,6 +728,18 @@ impl Core {
         effects
     }
 
+    /// Quit asked by an installer or uninstaller (`--quit --confirm`): agents
+    /// get `app_updating` also after the core ends (runtime.md §Ukončení
+    /// bod 1, U-169).
+    fn installer_quit(&mut self) -> Vec<Effect> {
+        if self.quitting {
+            return vec![];
+        }
+        let mut effects = vec![Effect::MarkUpdating];
+        effects.extend(self.quit());
+        effects
+    }
+
     fn message(&mut self, conn: ConnId, message: Message) -> Vec<Effect> {
         let from_window = self.window == Window::Open(conn);
         match message {
@@ -748,7 +760,7 @@ impl Core {
             }
             Message::QuitAnswer { confirmed } if from_window && self.confirming.is_some() => {
                 if confirmed {
-                    self.quit()
+                    self.installer_quit()
                 } else {
                     self.cancel_quit()
                 }
@@ -929,7 +941,7 @@ impl Core {
 
     fn quit_checked(&mut self, conn: ConnId, running: Option<String>) -> Vec<Effect> {
         let Some(text) = running else {
-            return self.quit();
+            return self.installer_quit();
         };
         if self.quitting {
             return vec![];
@@ -2943,7 +2955,11 @@ mod tests {
             core.handle(Event::Message(5, Message::ShutdownConfirm)),
             [Effect::CheckQuit(5)]
         );
-        assert_eq!(core.handle(Event::QuitChecked(5, None)), [Effect::ShutDown]);
+        // U-169: agents get app_updating even after the core ends.
+        assert_eq!(
+            core.handle(Event::QuitChecked(5, None)),
+            [Effect::MarkUpdating, Effect::ShutDown]
+        );
     }
 
     #[test]
@@ -2967,6 +2983,7 @@ mod tests {
         assert_eq!(
             core.handle(Event::Message(1, Message::QuitAnswer { confirmed: true })),
             [
+                Effect::MarkUpdating,
                 Effect::Send(5, Message::Quit),
                 Effect::Send(1, Message::Quit),
                 Effect::ShutDown

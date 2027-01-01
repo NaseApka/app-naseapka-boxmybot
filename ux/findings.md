@@ -497,8 +497,29 @@ Problém: Dialog se otevře na jednom místě a po chvíli (a znovu po posunutí
 Návrh: Šířku a polohu dialogu určit hned při otevření a neměnit ji podle obsahu.
 
 ## U-168 Windows 0.3.4 z GitHub Release padá hned po spuštění
-Stav: odeslaný
+Stav: ověřeno
 Závažnost: blokující
 Kde: aktualizace S1 (0.1.1 → 0.3.4 přes Aktualizovat), start appky; Windows (windows11, 4 GB RAM, QXL), velikost neuplatní – okno se neotevře
 Problém: Po aktualizaci z 0.1.1 se appka nespustí znovu a žádné ruční spuštění neotevře okno. Proces hned skončí pádem APPCRASH 0xc0000005, posun 0x1540e66 (crash dumpy v %LOCALAPPDATA%\CrashDumps, 16:24–16:27). Padá i s prázdnými daty (LOCALAPPDATA přesměrované do prázdné složky) a i po zkopírování do jiné složky. Binárka z Release má SHA-256 F4284AD4…D86A. Lokální dist 0.3.4 (294334d6…0bfe) ve stejném virtuálu běží normálně. Uživatel po aktualizaci z Release appku nespustí vůbec.
 Návrh: Zjistit rozdíl mezi sestavením v CI a lokálním (cíl, příznaky, podepisování, úpravy po sestavení), opravit a vydat novou verzi. Start vydané binárky na Windows přidat do kontroly v CI.
+
+## U-169 Linux: aktualizace přes install.sh nad běžící appkou selže a zabije příkaz bez dotazu
+Stav: odeslaný
+Závažnost: blokující
+Kde: aktualizace S1, Linux (ubuntu, Ubuntu 26.04), 0.3.4 → 0.3.5-rc.3 i 0.3.5-rc.3 → 0.3.5-rc.3, install.sh z rc.3; velikost se neuplatní
+Problém: Appka běží, agent má příkaz na pozadí (sleep 900), připojení jsou dva agenti. Spustím install.sh. Appka se bez dotazu do 0,4 s ukončí a příkaz zabije (log background_command_ended). Skript pak vypíše „Installing boxmybot failed: the running boxmybot didn't quit; quit it and try again (step stop-app, code app-running)“ a skončí exit=1. Uživatel zůstane s ukončenou appkou a bez aktualizace, projde to až druhé spuštění skriptu. `boxmybot --quit` vrací kód 10 i při normálním ukončení (ověřeno i bez běžícího příkazu), skript to bere jako selhání. Agenti dostanou jen „The background app stopped running.“ a EOF, žádné app_updating. Po úspěšném druhém běhu je 0.3.5 v pořádku, data i propojení zůstala.
+Návrh: Před ukončením se zeptat na běžící práci (jako v appce, se Zrušit), `--quit` při úspěšném ukončení vracet 0 (nebo ho skript tak brát) a agentům poslat app_updating. Doplnit automatický test aktualizace install.sh nad běžící appkou.
+
+## U-170 Windows: aktualizaci z 0.3.4 instalátorem 0.3.5 nejde dokončit (replace, app-running)
+Stav: odeslaný
+Závažnost: blokující
+Kde: aktualizace S1, Windows (windows11, 4 GB RAM), 0.3.4 z GitHub Release → 0.3.5-rc.3 setup.exe; velikost se neuplatní
+Problém: Po instalaci 0.3.4 okno spadne (U-168), jádro `boxmybot.exe --background` ale běží dál. Instalátor 0.3.5 skončí v kroku replace dialogem „Soubory BoxMyBot používá jiný program, třeba antivirus… kód app-running“. Opakovat nepomůže, a to ani po ručním ukončení jádra, kdy už neběží žádný proces appky a žádný soubor programu není zamčený. Po Zrušit skončí na stránce „Instalace nebyla dokončena, zůstala vám dosavadní verze“ (Podrobnosti prázdné, aktivní jen Storno). Zůstane 0.3.4, která se nespustí, a uživatel nemá jak přejít na opravenou verzi. V cache zůstalo core.endpoint (20:14) a core.lock (18. 12.). Text o antiviru uživatele posílá špatným směrem. Pravděpodobně jde o totéž co U-169 (nenulový kód `--quit` staré verze, tady navíc pád 0.3.4 při každém spuštění), nebo o neplatný zámek jádra.
+Návrh: Když stará verze nejde ukončit přes `--quit` (pád, nenulový kód), ověřit, jestli proces skutečně běží, a nahradit soubory. Osiřelý core.lock/core.endpoint nebrat jako běžící appku. Text chyby má odpovídat příčině. Uživatelé s 0.3.4 z Release musí jít aktualizovat instalátorem opravené verze, přidat na to automatický test.
+
+## U-171 Název appky malými písmeny v dotazu při ukončení a v nabídce Linuxu
+Stav: odložený (B-42)
+Závažnost: drobné
+Kde: aktualizace S1 (dotaz „Ukončit boxmybot?“ při instalátoru nad běžící appkou), Windows 1366×768; nabídka aplikací Ubuntu (Name=boxmybot), Linux
+Problém: Všude jinde (titulek okna, instalátor, O aplikaci) se appka jmenuje „BoxMyBot“. V nadpisu dotazu před ukončením a v nabídce aplikací na Linuxu je „boxmybot“ malými písmeny, i když text dotazu pod ním píše „BoxMyBot“. Vedle toho má stránka instalátoru „Instalace nebyla dokončena“ aktivní jen tlačítko Storno, Zavřít je zašedlé, takže se okno zavírá tlačítkem s významem zrušení.
+Návrh: Všude použít zobrazovaný název „BoxMyBot“. Na závěrečné stránce nepovedené instalace zpřístupnit Zavřít.

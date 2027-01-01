@@ -55,6 +55,15 @@ class AbortNoteTest(unittest.TestCase):
         self.assertIn("--quit --confirm", self.text)
         self.assertIn("$(uninstaller_cancelled)", self.text)
 
+    def test_new_program_asks_again_when_the_old_one_could_not_quit(self):
+        # U-170: 0.3.4 crashes at --quit, its core keeps the files busy.
+        section = re.search(r'^Section "Install"\n(.*?)^SectionEnd', self.text, re.S | re.M).group(1)
+        ask = '"$INSTDIR.new\\${APP_ID}.exe" --quit'
+        self.assertLess(section.index("File /r"), section.index(ask))
+        self.assertLess(section.index(ask), section.index('Rename "$INSTDIR" "$INSTDIR.old"'))
+        self.assertIn("IDRETRY retry", section)
+        self.assertLess(section.index("retry:"), section.rindex(ask))
+
     def test_on_inst_failed_is_only_a_safety_net(self):
         self.assertEqual(function_body(self.text, ".onInstFailed").strip(), "Call FailCleanup")
 

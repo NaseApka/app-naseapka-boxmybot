@@ -1,5 +1,24 @@
 - type: oprava
   title:
+    en: "Updating over the running app works"
+    cs: "Aktualizace přes běžící appku projde"
+    de: "Das Update über die laufende App funktioniert"
+    fr: "La mise à jour par-dessus l’application en cours fonctionne"
+    es: "La actualización con la aplicación en ejecución funciona"
+    pl: "Aktualizacja przy uruchomionej aplikacji działa"
+    it: "L’aggiornamento con l’app in esecuzione funziona"
+    pt: "A atualização com o aplicativo em execução funciona"
+  text:
+    en: "The Linux install script asks before ending running work and then finishes the update, agents are told the app is being updated. The Windows installer also updates from version 0.3.4."
+    cs: "Instalační skript na Linuxu se před ukončením běžící práce zeptá a aktualizaci dokončí, agenti se dozví, že se appka aktualizuje. Instalátor pro Windows aktualizuje i z verze 0.3.4."
+    de: "Das Installationsskript unter Linux fragt vor dem Beenden laufender Arbeit nach und schließt das Update ab, Agenten erfahren, dass die App aktualisiert wird. Der Windows-Installer aktualisiert auch von Version 0.3.4."
+    fr: "Le script d’installation sous Linux demande confirmation avant d’arrêter le travail en cours puis termine la mise à jour, les agents apprennent que l’application est mise à jour. L’installateur Windows met aussi à jour depuis la version 0.3.4."
+    es: "El script de instalación en Linux pregunta antes de detener el trabajo en curso y completa la actualización, los agentes saben que la aplicación se está actualizando. El instalador de Windows también actualiza desde la versión 0.3.4."
+    pl: "Skrypt instalacyjny w Linuksie pyta przed zakończeniem trwającej pracy i kończy aktualizację, agenci dowiadują się, że aplikacja jest aktualizowana. Instalator dla Windows aktualizuje także z wersji 0.3.4."
+    it: "Lo script di installazione su Linux chiede conferma prima di interrompere il lavoro in corso e completa l’aggiornamento, gli agenti sanno che l’app è in aggiornamento. Il programma di installazione per Windows aggiorna anche dalla versione 0.3.4."
+    pt: "O script de instalação no Linux pergunta antes de encerrar o trabalho em andamento e conclui a atualização, os agentes sabem que o aplicativo está sendo atualizado. O instalador do Windows também atualiza a partir da versão 0.3.4."
+- type: oprava
+  title:
     en: "The app starts on Windows again"
     cs: "Appka se na Windows zase spustí"
     de: "Die App startet unter Windows wieder"

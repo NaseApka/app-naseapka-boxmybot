@@ -46,6 +46,7 @@ Var RunArgs  ; /RUNARGS=<switches> from the install script, for the first start
 Var WasRunning ; 1 = the installer stopped the running app
 Var AbortNote  ; subtitle of the page after a failure
 Var Cleaned    ; 1 = FailCleanup ran
+Var QuitResult ; exit code of --quit of the installed version
 
 ; How the user reports a failure, appended to every message about it. The
 ; step and code of the failure are in $T_step and $T_code.
@@ -317,6 +318,10 @@ Section "Install"
   ${If} $0 == 11
     Call Cancelled
   ${EndIf}
+  StrCpy $QuitResult $0
+  ${If} $QuitResult == ""
+    StrCpy $QuitResult 0
+  ${EndIf}
   RMDir /r "$INSTDIR.old"
   RMDir /r "$INSTDIR.new"
 
@@ -348,6 +353,21 @@ Section "Install"
   WriteRegStr HKCU "${RUNONCE_KEY}" "${APP_ID}-install" '"${PENDING}" /S'
 
   ${If} ${FileExists} "$INSTDIR\*.*"
+    ; The old program may not be able to quit its core (0.3.4 crashes at
+    ; every start, U-170): the new one asks again, also before each retry.
+    ${If} $QuitResult != 0
+    ${AndIf} $QuitResult != 10
+      ExecWait '"$INSTDIR.new\${APP_ID}.exe" --quit' $0
+      ${If} $0 == 10
+        StrCpy $WasRunning 1
+      ${EndIf}
+    ${EndIf}
+    Goto move
+    retry:
+    ExecWait '"$INSTDIR.new\${APP_ID}.exe" --quit' $0
+    ${If} $0 == 10
+      StrCpy $WasRunning 1
+    ${EndIf}
     move:
     StrCpy $0 0
     ${Do}
@@ -366,7 +386,7 @@ Section "Install"
     ${If} $Replaced <> 1
       StrCpy $T_step "replace"
       StrCpy $T_code "app-running"
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(installer_files_locked)$\n$\n${RETRY_REPORT}" /SD IDCANCEL IDRETRY move
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(installer_files_locked)$\n$\n${RETRY_REPORT}" /SD IDCANCEL IDRETRY retry
       !insertmacro RecordFailure "replace" "app-running"
       Call Fail
     ${EndIf}

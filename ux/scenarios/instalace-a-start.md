@@ -46,6 +46,7 @@ Očekávám: složka vznikne až potvrzením; domovská složka je odmítnuta s 
 
 ## S5 Návod k propojení s agentem
 Pokrývá: ui/R1, ui/R7, mcp/R2, mcp/R3, mcp/R4, mcp/R20
+Výchozí stav (trvalé pravidlo, Jarek 1. 1. 2027): před testem ověřím a zajistím, že BoxMyBot MCP je odpojené a odebrané v Claude Desktop (rozšíření .mcpb odinstalované), v ChatGPT/Codex (v `config.toml` není blok `[mcp_servers.boxmybot]`) i v CLI (`claude mcp list`, `codex mcp list` bez boxmybot), aby se vždy ověřilo přidání od nuly. Po testu MCP zase odeberu, nebo se vrátím na snapshot. Postup: `priprava-virtualu.md`.
 1. Po potvrzení složky se otevře Propojení s agentem. Vyberu Claude i ChatGPT/Codex a pokračuji.
 2. U Claude kliknu Uložit rozšíření.
 3. U ChatGPT/Codex kliknu Zkopírovat a Otevřít soubor: bez `config.toml`, s platným s vlastními volbami a s poškozeným.

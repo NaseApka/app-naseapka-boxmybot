@@ -96,3 +96,45 @@ Vydaná 0.3.4. Dokončit test vydané 0.3.4; chyba → 0.3.5. Další verze 0.3.
 - 19:0x Implementátor opravil release.yml (download-artifact po jménech) + Makefile retry hdiutil; make check OK; request_upstream šabloně. Zadán lokální rc.3 (1a2ea6633213, sign:false). Jarek away → GitHub v0.3.5-rc.3 až po jeho návratu (podpis).
 - 18:56 lokální rc.3 commitnut. Čeká: Jarek → GitHub v0.3.5-rc.3 (push, podpis).
 - 18:58 zadán GitHub v0.3.5-rc.3 (9a1f382c362f, push, podpis Jarek).
+- 18:59 v0.3.5-rc.3 pushnut (e139c18). Čekám ci.finished.
+- app_template-9d82efd7: v70 = naše oprava rc.3 (už v repu), v69 = Linux balíček na ubuntu-26.04, linux_min_os ≥ ubuntu 26.04 (uživatelé 24.04 nedostanou aktualizaci; changelog). Puštěno editoru požadavků jako kontext. Návrh: v69 až po vydání 0.3.5 (nerestartovat kandidáta) – rozhodnutí Jarek. Spec/obsah/impl zatím nepuštěno.
+- B-41 (v69, Linux ≥ 26.04) zapsáno; znění R1/R11 od editora požadavků čeká na Jarka, po 0.3.5.
+- 19:0x Jarek schválil znění R1/R11 (B-41); editor požadavků zapisuje, Stage Jarek. Spec/impl až po vydání 0.3.5.
+- B-41 req zapsány (platform R1, R11), čeká Stage Jarkem.
+- 19:24 Release v0.3.5-rc.3 prošel (run 53177017922), koncept existuje. github_fetch_release vypršel → tester stahuje přímo z konceptu. Tester zadán: Win aktualizace S1 (z 0.3.4), instalace S1,S8, odinstalace S1, U-168; Linux instalace S1, aktualizace S1.
+- 19:3x Tester blokován: koncept nevidí (bez tokenu), dist/rc useknuté (fetch vypršel 2×). Čeká rozhodnutí Jarka: token pro testera vs. zveřejnit pre-release.
+
+## Stop od Jarka (1. 1. 2027 ~19:3x)
+- Nic nezadávat/nepouštět/neschvalovat, dokud Jarek VÝSLOVNĚ neobnoví (po obnovení hned zapsat „Obnoveno“ sem!).
+- Stav: v0.3.5-rc.3 koncept na GitHubu, build OK (run 53177017922). Tester blokován – nemá assety (koncept neveřejný, dist/rc useknuté). Otevřená otázka Jarkovi: token jen pro čtení (doporučeno) vs. zveřejnit pre-release.
+- Po obnovení: tester instalace Win (aktualizace S1 z 0.3.4, instalace S1,S8, odinstalace S1, U-168) + Linux (instalace S1, aktualizace S1) → připraveno vydat 0.3.5 → vydání (Jarek podpis).
+- B-41 req zapsány, čeká Stage Jarkem; spec/impl po 0.3.5.
+- Hlášení členů doplnit.
+- Hlášení po Stopu (19:3x): všech 5 bez rozdělané práce. Req: B-41 čeká Stage Jarkem. Impl: hotovo (jeho zmínka o commitu rc.3 je zastaralá – rc.3 už pushnut a prošel); upstream 7bbfe5f513d8 splněn šablonou v70 → po obnovení mu říct, ať ho uzavře. Spec: nic. Obsah: nic, běží md-preview. Tester: test rc.3 nezačal (ux/TODO.md), čeká úplné assety.
+
+## Stav po restartu (2027-01-01)
+- rust-ux-tester: test instalace 0.3.5-rc.3 nezačatý, blokovaný. Artefakty v builds/rc/v0.3.5-rc.3 jsou useknuté (velikosti a sha nesedí s release.json) a koncept není veřejný. Až se pokračuje, je potřeba znovu stáhnout artefakty (github_fetch_release v0.3.5-rc.3) a pak zadat Win (aktualizace S1 z 0.3.4, instalace S1+S8, odinstalace S1 „Smazat i data“, ověření U-168) a Linux (instalace S1, aktualizace S1 z 0.3.4).
+- app-requirements-editor: draft.kept, čeká se na odpověď (ask 488f9392).
+- Obnoveno (Jarek přes app-dev-lead). Cíl v GOAL.md: 0.3.5 k vydání. Běží github_fetch_release v0.3.5-rc.3 (task kfb7abq07); po dokončení ověřit velikosti a sha proti release.json, pak zadat test testerovi.
+- fetch rc.3 hotov (11 souborů v dist/rc/v0.3.5-rc.3). Sha nevidím (bez mountu dist) → ověřuje tester jako krok 0. Tester zadán: Win aktualizace S1, instalace S1,S8, odinstalace S1, U-168; Linux instalace S1, aktualizace S1.
+- 20:2x Linux: sha OK, instalace S1 prošla, aktualizace S1 nález U-169 (blokující: install.sh zabije běžící appku, --quit vrací 10, exit 1). Windows běží. Hlášeno vedoucímu. Po Windows: oprava U-169 u implementátora → lokální rc.4 → GitHub rc.4 (Jarek).
+- 20:3x Klid: tester idle bez hlášení z Windows → ask a532afcf. Fronty builds-* u testera a app_template-9d82efd7 (spec/obsah/impl) nechávám až po 0.3.5 (B-41/v69).
+- 20:4x Windows: U-168 opraveno, instalace S1 prošla, S8 prošla s výhradou, aktualizace S1 z 0.3.4 nález U-170 (blokující, uživatelé 0.3.4 na Win nemají cestu na opravu). Rozpracováno: přeinstalace rc.3 s běžícím příkazem, odinstalace S1.
+- 20:5x Test rc.3 hotov: U-169, U-170 blokující; U-171 drobné (název malými, na stránce neúspěšné instalace jen Storno) → návrh odložit, rozhodne Jarek přes vedoucího. Odinstalace Win prošla, přeinstalace rc.3 s běžícím příkazem prošla. Implementátor zadán U-169+U-170 → lokální rc.4 → GitHub rc.4 (Jarek) → retest: aktualizace S1 Win (z 0.3.4)+Linux, instalace S1 obě.
+- U-171 odloženo Jarkem → B-42.
+- 20:5x Na pokyn vedoucího: spec editorovi puštěno req-f76868a7 + app_template-9d82efd7, obsahu app_template-9d82efd7 (jen kontext, v69 nezapisovat). Implementátorovi app_template-9d82efd7 drž až po vydání 0.3.5 (v69 nesmí do kandidáta; v70 už v repu).
+- Cíl změněn (GOAL.md): 0.3.5 ověřená na Win+Linux přes GitHub rc.4 (U-169, U-170), kompletní test instalací bez blokujícího → STOP a ohlásit (Jarek pak pronajme Mac). Vydání zatím ne.
+- AI propojení: na VM žádný klient. rc.4 test doplnit o S5 (návod+soubory) + MCP propojení a jeden příkaz přes testerův skript (boxmybot-connect). Skutečné Claude/Codex: testovací účet (ne Jarkův) + snapshot VM – rozhodnutí Jarka přes vedoucího.
+- 20:56 Jarek stageoval req B-41 (draft.queued). Brána obsazena dávkou 0.3.5 → take_draft až po dokončení cíle rc.4 (pak spec editor B-41, impl až po vydání 0.3.5, v69 nesmí do 0.3.5).
+- Jarek: ano, klienti AI. Tester zadán: windows11 Claude Desktop + Codex, ubuntu Codex/Claude Code CLI; přihlášení Jarek → pak snapshot. rc.4 má přednost. Stihne-li, skutečné S5 do testu rc.4.
+- ubuntu: Claude Code CLI + Codex CLI nainstalované, pokyny k přihlášení poslány vedoucímu pro Jarka; po přihlášení tester snapshot. Windows čeká (VM drží implementátor).
+- 21:0x Generace architecture-c72e0bae (serialPoll jen web; role manažer/vedoucí) + app_template-02ec8d2d (GOAL.md artefakt): appky se věcně netýká. Puštěno req editorovi (kontext). Dál: spec + obsah, impl až po rc.4 testu (nerušit opravu), tester po impl.
+- 21:2x Implementátor: U-169 (install.sh --quit --confirm, kódy 0/10 ok, 11 zrušit; core-updating pro agenty) + U-170 (windows.nsi: ukončení novou binárkou z .new i před Opakovat) hotové, make check ok, CHANGELOG oprava. Stage impl. Vedlejší nález: po 0.3.4→rc.3 na Win 'Data appky jsou ze starší verze' → zařadit do testu rc.4. U-170 přesně v testerově postupu (Opakovat po zabití jádra). Dotaz před RC: impl, tester. Pak lokální rc.4 → GitHub v0.3.5-rc.4 (Jarek).
+- Implementátor: do rc.4 nic, windows11 uvolněn. Changelog potvrzen. Čeká odpověď testera (04cb8652).
+- RC rc.4 odmítnut hubem: impl fronta (zamítl jsem app_template-9d82efd7/02ec8d2d a architecture-c72e0bae u impl – přijdou znovu po 0.3.5) + tester pracuje (AI klienti). Tester: do rc.4 nic. Po konci tahu testera → request_commit lokální rc.4.
+- 21:2x ubuntu AI desktopy hotové (Claude Desktop beta – z docku možná nutno --ozone-platform=wayland; ChatGPT preview), Jarek se přihlašuje → snapshot po něm. RC rc.4 zase blokován (tester pracuje – Windows klienti). Zamítnuty testerovi builds-fda817a3 + changelog (pošlu s testem rc.4). Na konci tahu testera → request_commit rc.4.
+- 21:2x Win: Claude Desktop (Store) hotov, ChatGPT/Codex se instaluje, pak CLI + panel. ubuntu: Codex CLI přihlášen, Claude CLI ne (bonus); MCP nikde; snapshot musí uložit Jarek v hubu (request_upstream dd573bc70c69 na vm_snapshot). ux/: S5 Výchozí stav + nový priprava-virtualu.md → stage testera po konci tahu. Pak RC rc.4.
+- Jarek: ubuntu kompletně přihlášeno (desktopy + obě CLI), snapshot uloží Jarek spolu s Windows; žádný vm_reset na ubuntu. Test rc.4 rozšířit: S5 se skutečnými klienty na ubuntu (Claude Desktop, ChatGPT/Codex, Claude Code CLI, Codex CLI) a na windows11 totéž, od nuly bez MCP. Nálezy z beta/preview/CLI rc.4 neblokují. Po testu STOP a ohlásit.
+- 21:4x windows11 hotový (panel ok, Claude přihlášen; ChatGPT, Codex CLI, Claude CLI čekají na Jarkovo přihlášení). Pokyny poslány vedoucímu. ux/ stagován (S5 + priprava-virtualu.md). RC rc.4 blokován (dev-lead + tester pracují) → zkusit znovu po jejich konci tahu.
+- 21:5x request_commit lokální rc.4 (fa4a3546039e, sign:false) zadán. Pak GitHub v0.3.5-rc.4 (push, Jarek podpis) → fetch → test. ux-33f389d8 potvrzen. Pozor: Jarek možná přihlášen na Win jako VIRT-WIN\jarek, klienti jsou v účtu cml.
+- 21:46 lokální rc.4 commitnut. Zadán GitHub v0.3.5-rc.4 (08bc4b96068c, push, Jarek podpis). Čekám commit.* → ci.finished → github_fetch_release → test.

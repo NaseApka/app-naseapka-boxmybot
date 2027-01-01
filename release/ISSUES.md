@@ -172,3 +172,21 @@ Popis: Seznam ze spec/TODO.md při přechodu na vedení issues vedoucím; část
 ## B-40 Ověření obsahu webu a překladů (z assets/TODO.md, 1. 1. 2027)
 Stav: nové
 Popis: 1) Překlady de/fr/es/pl/it/pt (claimy, schémata izolace, jazyková README, popisky prohlížeče jako doplňku) nezkontroloval rodilý mluvčí; italský popisek ve schématu má kvůli délce 14 px. 2) Názvy položek nastavení Windows/macOS a chování Smart App Control v README jsou z obecné znalosti, nevyzkoušené. 3) Po vydání 0.3.5 zkontrolovat na boxmybot.com banner, obrázky, schémata, ikonu v hlavičce, favicon a titulky ve všech jazycích.
+
+## B-41 Linux jen od Ubuntu 26.04 (šablona v69)
+Stav: nové
+Popis: (Znění R1/R11 schválil Jarek 1. 1. 19:0x.) Šablona v69 staví linuxový balíček na ubuntu-26.04 (glibc 26.04), linux_min_os nejníž `ubuntu 26.04`; na Ubuntu 24.04 a starších systémech appka nepoběží a aktualizaci nedostanou. Odporuje platform/R1 („neručí se“) a platform/R11 („jen upozorní“). Editor požadavků navrhl znění R1/R11 (zpráva df2d26464576), čeká na schválení Jarkem. Pak spec → implementace migrace v69 → changelog. Plán: další verze po 0.3.5.
+
+Poznámka spec (1. 1. 2027): v69 mění ubuntu.md §Instalace, distribution.md (tabulka, AK 2), documentation.md a changelog (24.04 aktualizaci nedostane). Mezera v req: platform/R1 „může fungovat“ na jiných verzích neplatí pro starší glibc; nerozhodnuto, zda instalace na jiné distribuci než Ubuntu odmítne, nebo jen upozorní → editor požadavků při zpracování B-41.
+Poznámka obsah: README (EN ř. 222) + 8 jazykových assets/<jazyk>/README.md – věta „může fungovat i na jiných verzích“ upřesnit na „Ubuntu 26.04 nebo novější; starší verze nepodporujeme“; znění ke schválení při zadání. Changelog píše implementátor.
+Req doplněno (Jarek, 1. 1. 2027): platform/R1, R11 – systém starší než Ubuntu 26.04 LTS instalace odmítne, novější/jiná distribuce jen upozornění. Čeká Stage Jarkem.
+
+## B-42 Drobnosti instalátoru (U-171)
+Stav: odloženo
+Důvod: drobné, neblokuje 0.3.5; rozhodl Jarek 1. 1. 2027.
+Popis: V nabídce je název „boxmybot“ malými písmeny (Windows i Linux). Stránka neúspěšné instalace nabízí jen tlačítko Storno. Nález U-171 z testu 0.3.5-rc.3.
+
+## B-43 Podpora CLI variant AI klientů v propojení a návodu
+Stav: odloženo
+Důvod: nízká priorita, až někdy, do 0.3.5 ne (Jarek, 1. 1. 2027). Znásobuje počet kombinací k testování; mcp/R3 se teď nemění.
+Popis: Propojení a návod k propojení (mcp/R3) pokrývají jen Claude Desktop a ChatGPT/Codex. Doplnit Claude Code CLI a Codex CLI. Na Linuxu existují, zjistit stav na Windows.
