@@ -146,3 +146,29 @@ Hotovo, když: druhé spuštění beze změny skončí do 10 s a dá totožné s
 ## B-38 CI spustí vydanou binárku na Windows
 Stav: nové
 Popis: Návrh testera po U-168: release build z GitHubu padal po startu, zatímco lokální build běžel. CI má po sestavení balíčku pro Windows binárku aspoň spustit (smoke test), aby se takový pád odhalil před vydáním.
+
+## B-39 Otevřené body převzaté ze spec/TODO.md (1. 1. 2027)
+Stav: nové
+Popis: Seznam ze spec/TODO.md při přechodu na vedení issues vedoucím; část je pravděpodobně zastaralá (vydání 0.3.x), nutno protřídit a rozdělit na samostatná issues:
+1. Nespecifikovaný rozsah UID uživatelů projektů (profily od 61000).
+2. Neověřeno, zda se jednorázové snímky vejdou do 512 MB.
+3. Rozhodnutí: QMP zrychlení instalace (U-145) – původně k 0.3.0.
+4. Staré zprávy spec editora: zamítnout 1bc93b56b2ce, 69496fab226e, 3bd322a2f509, 6715f99b2371, 421423379b0c; odeslat 2354642bcc93, 8393c2ad2d85, 4df2a76ccfa0.
+5. min_memory_mb 7000 vs. šablonou doporučených ~7500 (features/app/distribution.md).
+6. Člověk: název repa bez dřívějšího jména (constraints/R7), zveřejnění, neměnná vydání, RELEASE_SIGNING_KEY v prostředí release.
+7. Člověk: OAuth aplikace GitHub s device flow (client_id) před zálohou.
+8. Člověk: web – DNS boxmybot.com, Pages s doménou a HTTPS, prostředí github-pages pro tagy v*.
+9. Člověk: fyzický Mac s Apple procesorem.
+10. Po prototypu: Debian, prohlížeč jako doplněk, WHPX (runtime.md §Co ověřit 9–11, macos.md §Co ověřit 3).
+11. Windows: potvrzení příkazů na pozadí při ruční instalaci/odinstalaci (v59), text spojky při aktualizaci (v58).
+12. Instalátor Windows +27 % – záznam v package/size-approvals.yaml od člověka.
+13. Instalace a aktualizace .tar.xz na Ubuntu (platform/R17).
+14. gh attestation verify u každého balíčku, ručně zveřejněný koncept (v40).
+15. Instalační příkaz proti skutečnému vydání na Windows a Macu (v44), i bez sítě.
+16. Propojení agentů: mcp/R23, .mcpb, volání v chatu i Code, studený start Codexu, Mac a Ubuntu (features/mcp/connection.md §Ověření).
+17. MSYS2 clangarm64 – QEMU pro Windows na ARM.
+18. Doplnit výsledky runtime.md §Co ověřit, features/mcp/connection.md §Ověření, macos.md §Co ověřit.
+
+## B-40 Ověření obsahu webu a překladů (z assets/TODO.md, 1. 1. 2027)
+Stav: nové
+Popis: 1) Překlady de/fr/es/pl/it/pt (claimy, schémata izolace, jazyková README, popisky prohlížeče jako doplňku) nezkontroloval rodilý mluvčí; italský popisek ve schématu má kvůli délce 14 px. 2) Názvy položek nastavení Windows/macOS a chování Smart App Control v README jsou z obecné znalosti, nevyzkoušené. 3) Po vydání 0.3.5 zkontrolovat na boxmybot.com banner, obrázky, schémata, ikonu v hlavičce, favicon a titulky ve všech jazycích.

@@ -14,7 +14,7 @@ permissions:
 jobs:
   docs:
     if: ${{ !startsWith(github.repository, 'NaseApka/template-') }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
       # Rule-checkable part only (application_architecture.md §Provozní
@@ -26,7 +26,7 @@ jobs:
 
   check:
     if: ${{ !startsWith(github.repository, 'NaseApka/template-') }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     env:
       # Useless on a fresh machine and large in the cache.
       CARGO_INCREMENTAL: 0

@@ -12,7 +12,7 @@ permissions:
 jobs:
   prepare:
     if: ${{ !startsWith(github.repository, 'NaseApka/template-') }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       macos: ${{ steps.platforms.outputs.macos }}
     steps:
@@ -28,7 +28,7 @@ jobs:
   prebuilt:
     needs: prepare
     if: ${{ needs.prepare.outputs.macos == '1' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       built: ${{ steps.build.outputs.built }}
     steps:

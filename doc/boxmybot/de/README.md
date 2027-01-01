@@ -1,6 +1,6 @@
 # BoxMyBot
 
-App-Version: 0.3.4
+App-Version: 0.3.5
 
 BoxMyBot lässt einen KI-Agenten, zum Beispiel Claude oder ChatGPT/Codex,
 nur an einen Ordner auf Ihrem Computer. Die Befehle des Agenten laufen getrennt in einem kleinen Linux.

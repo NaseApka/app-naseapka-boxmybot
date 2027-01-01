@@ -12,7 +12,7 @@ Podklady: req ✓ (R10, beze změny), spec ✓ (diagnostics.md §21, beze změny
 ## Kandidáti
 - Test vydané 0.3.4 z webu boxmybot.com (rozhodnutí člověka: zveřejněno před testem, chyba → 0.3.5): instalace-a-start S1, S8, aktualizace S1 (z 0.1.1), odinstalace S1 na Linuxu a Windows.
 
-- 0.3.5-rc.1 · lokální · U-168 (Windows build v CI na ubuntu-26.04), B-34, verze 0.3.5 · další: kandidát z GitHubu v0.3.5-rc.1 → Windows instalace/aktualizace z 0.3.4/odinstalace + U-168; Linux 0.3.4 prošel, Linux z rc ověřit instalaci
+- 0.3.5-rc.1 · lokální, pak GitHub (tag v0.3.5-rc.1 pushnut 17:11, čeká CI) · U-168 (Windows build v CI na ubuntu-26.04), B-34, verze 0.3.5 · další: kandidát z GitHubu v0.3.5-rc.1 → Windows instalace/aktualizace z 0.3.4/odinstalace + U-168; Linux 0.3.4 prošel, Linux z rc ověřit instalaci
 
 ## Pokrytí
 | scénář | výsledek | kandidát | poznámka |
