@@ -16,7 +16,9 @@ profilu `fast` (bez LTO). Archivy a instalátor (`make linux`, `make windows`,
 
 Rust (stable, verze nejméně podle `rust-version` v `Cargo.toml`) s `clippy`
 a `rustfmt`, cíle `x86_64-unknown-linux-gnu` a `x86_64-pc-windows-gnu`, linker
-`x86_64-w64-mingw32-gcc` (balíček `gcc-mingw-w64-x86-64`), `zip`, `nsis`
+`x86_64-w64-mingw32-gcc` (balíček `gcc-mingw-w64-x86-64`, mingw-w64 nejméně 13, tj. Ubuntu 26.04;
+s mingw-w64 11 z Ubuntu 24.04 sestavená binárka na Windows hned po spuštění
+spadla), `zip`, `nsis`
 a na Linuxu systémové knihovny pro okno (X11/Wayland/GL). Verze pro macOS se
 staví jen na Macu nebo v CI (`make macos`); kód pro macOS jde na Linuxu
 zkontrolovat přes `make check-macos`. Přesný postup

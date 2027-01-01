@@ -613,12 +613,18 @@ pub fn environment() -> crate::diagnostics::Environment {
             u64::from(s.vm_memory_mb.within(crate::computer::memory_mb()).mb())
         }),
         cpus: std::thread::available_parallelism().map_or(0, |n| n.get()),
-        antivirus: Some(crate::antivirus::reported_antivirus()),
+        antivirus: known_antivirus(crate::antivirus::reported_antivirus()),
         user: std::env::var("USERNAME")
             .or_else(|_| std::env::var("USER"))
             .ok(),
         profile,
     }
+}
+
+/// An empty report means the system does not tell (Linux), so the text for AI
+/// says "unknown" instead of an empty name (U-163).
+fn known_antivirus(reported: String) -> Option<String> {
+    (!reported.trim().is_empty()).then_some(reported)
 }
 
 /// The step of the user's browser passes only after a click in the window
@@ -629,6 +635,16 @@ fn user_browser_answered(clicked: bool, logged_since_start: &str, wanted: &str) 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn empty_antivirus_report_is_unknown() {
+        assert_eq!(super::known_antivirus(String::new()), None);
+        assert_eq!(super::known_antivirus("  ".into()), None);
+        assert_eq!(
+            super::known_antivirus("Defender".into()),
+            Some("Defender".into())
+        );
+    }
+
     #[test]
     fn a_browser_out_of_memory_is_told_in_the_advice() {
         let f = super::browser_failure("built-in browser: browser/out_of_memory: x".into());

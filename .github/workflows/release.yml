@@ -26,6 +26,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       macos: ${{ steps.platforms.outputs.macos }}
+      linux_all: ${{ steps.platforms.outputs.linux_all }}
       rc: ${{ steps.tag.outputs.rc }}
     steps:
       - uses: actions/checkout@v7
@@ -53,27 +54,69 @@ jobs:
         id: platforms
         run: |
           echo "macos=$(sed -n 's/^MACOS := *\([01]\) *$/\1/p' Makefile)" >> "$GITHUB_OUTPUT"
+          # Same test as scripts/ci_prebuilt.sh: without --parts prebuilt-linux
+          # builds everything and windows/macos wait for it (the *-all jobs).
+          if [ -f package/prebuild.sh ] && ! grep -q -- '--parts' package/prebuild.sh; then
+            echo "linux_all=1" >> "$GITHUB_OUTPUT"
+          fi
 
-  # Files only Linux can build (SPEC.md §Soubory sestavené na Linuxu), made
-  # once, in parallel with prepare and check, and shared by all packages.
-  prebuilt:
+  # Files only Linux can build (SPEC.md §Soubory sestavené na Linuxu), in
+  # parallel with prepare and check. An app whose package/prebuild.sh knows
+  # --parts gets one job per platform, each building only its parts, so a
+  # platform waits only for its own; without --parts prebuilt-linux builds
+  # everything, the other two do nothing and windows-all and macos-all (which
+  # also wait for prebuilt-linux) replace windows and macos.
+  prebuilt-linux:
     if: ${{ !startsWith(github.repository, 'NaseApka/template-') }}
     runs-on: ubuntu-24.04
     outputs:
-      prebuilt: ${{ steps.prebuilt.outputs.prebuilt }}
+      built: ${{ steps.build.outputs.built }}
+      parts: ${{ steps.build.outputs.parts }}
     steps:
       - uses: actions/checkout@v7
-
-      - id: prebuilt
-        run: if [ -f package/prebuild.sh ]; then echo "prebuilt=1" >> "$GITHUB_OUTPUT"; fi
-
-      - run: make prebuilt
-        if: ${{ steps.prebuilt.outputs.prebuilt == '1' }}
-
+      - id: build
+        run: sh scripts/ci_prebuilt.sh linux
       - uses: actions/upload-artifact@v7
-        if: ${{ steps.prebuilt.outputs.prebuilt == '1' }}
+        if: ${{ steps.build.outputs.built == '1' }}
         with:
-          name: prebuilt
+          name: prebuilt-linux
+          path: dist/prebuilt/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
+
+  prebuilt-windows:
+    if: ${{ !startsWith(github.repository, 'NaseApka/template-') }}
+    runs-on: ubuntu-24.04
+    outputs:
+      built: ${{ steps.build.outputs.built }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: build
+        run: sh scripts/ci_prebuilt.sh windows
+      - uses: actions/upload-artifact@v7
+        if: ${{ steps.build.outputs.built == '1' }}
+        with:
+          name: prebuilt-windows
+          path: dist/prebuilt/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
+
+  prebuilt-macos:
+    needs: prepare
+    if: ${{ needs.prepare.outputs.macos == '1' }}
+    runs-on: ubuntu-24.04
+    outputs:
+      built: ${{ steps.build.outputs.built }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: build
+        run: sh scripts/ci_prebuilt.sh macos
+      - uses: actions/upload-artifact@v7
+        if: ${{ steps.build.outputs.built == '1' }}
+        with:
+          name: prebuilt-macos
           path: dist/prebuilt/
           if-no-files-found: error
           include-hidden-files: true
@@ -97,7 +140,7 @@ jobs:
       - run: make check
 
   linux:
-    needs: [prepare, prebuilt]
+    needs: [prepare, prebuilt-linux]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -109,9 +152,9 @@ jobs:
           rustup target add x86_64-unknown-linux-gnu
 
       - uses: actions/download-artifact@v8
-        if: ${{ needs.prebuilt.outputs.prebuilt == '1' }}
+        if: ${{ needs.prebuilt-linux.outputs.built == '1' }}
         with:
-          name: prebuilt
+          name: prebuilt-linux
           path: dist/prebuilt/
 
       - run: make linux
@@ -125,8 +168,11 @@ jobs:
           compression-level: 0
 
   windows:
-    needs: [prepare, prebuilt]
-    runs-on: ubuntu-24.04
+    needs: [prepare, prebuilt-windows]
+    if: ${{ needs.prepare.outputs.linux_all != '1' }}
+    # mingw-w64 13 as in the aibox-rust image: the 24.04 runner has
+    # mingw-w64 11, whose binary crashed at start on Windows (U-168).
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
 
@@ -139,9 +185,50 @@ jobs:
           sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 nsis zip
 
       - uses: actions/download-artifact@v8
-        if: ${{ needs.prebuilt.outputs.prebuilt == '1' }}
+        if: ${{ needs.prebuilt-windows.outputs.built == '1' }}
         with:
-          name: prebuilt
+          name: prebuilt-windows
+          path: dist/prebuilt/
+
+      - run: make windows
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-windows
+          path: |
+            dist/*.zip
+            dist/*-setup.exe
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  # Same as windows, for an app whose package/prebuild.sh has no --parts.
+  windows-all:
+    needs: [prepare, prebuilt-linux, prebuilt-windows]
+    if: ${{ needs.prepare.outputs.linux_all == '1' }}
+    # mingw-w64 13 as in the aibox-rust image: the 24.04 runner has
+    # mingw-w64 11, whose binary crashed at start on Windows (U-168).
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Toolchain, mingw-w64 a NSIS
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add x86_64-pc-windows-gnu
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 nsis zip
+
+      - uses: actions/download-artifact@v8
+        if: ${{ needs.prebuilt-linux.outputs.built == '1' }}
+        with:
+          name: prebuilt-linux
+          path: dist/prebuilt/
+      - uses: actions/download-artifact@v8
+        if: ${{ needs.prebuilt-windows.outputs.built == '1' }}
+        with:
+          name: prebuilt-windows
           path: dist/prebuilt/
 
       - run: make windows
@@ -159,18 +246,36 @@ jobs:
   # Other files of the release made by the app's package/release-files.sh,
   # e.g. sources (SPEC.md §Automatická aktualizace).
   release-files:
-    needs: [prepare, prebuilt]
+    needs: [prepare, prebuilt-linux, prebuilt-windows, prebuilt-macos]
+    if: >-
+      ${{ !cancelled() && needs.prepare.result == 'success'
+      && needs.prebuilt-linux.result == 'success' && needs.prebuilt-windows.result == 'success'
+      && (needs.prebuilt-macos.result == 'success' || needs.prebuilt-macos.result == 'skipped') }}
     runs-on: ubuntu-24.04
     outputs:
       files: ${{ steps.files.outputs.files }}
     steps:
       - uses: actions/checkout@v7
 
+      # All parts. A part several platforms need was built in each of their
+      # jobs from the same inputs; one whole copy of it is kept.
       - uses: actions/download-artifact@v8
-        if: ${{ needs.prebuilt.outputs.prebuilt == '1' }}
+        if: ${{ needs.prebuilt-linux.outputs.built == '1' || needs.prebuilt-windows.outputs.built == '1' || needs.prebuilt-macos.outputs.built == '1' }}
         with:
-          name: prebuilt
-          path: dist/prebuilt/
+          pattern: prebuilt-*
+          path: dist/prebuilt-jobs/
+      - name: Všechny části do dist/prebuilt
+        if: ${{ needs.prebuilt-linux.outputs.built == '1' || needs.prebuilt-windows.outputs.built == '1' || needs.prebuilt-macos.outputs.built == '1' }}
+        run: |
+          mkdir -p dist/prebuilt
+          for job in dist/prebuilt-jobs/*/; do
+            for part in "$job"*; do
+              [ -e "$part" ] || continue
+              rm -rf "dist/prebuilt/$(basename "$part")"
+              cp -a "$part" dist/prebuilt/
+            done
+          done
+          rm -rf dist/prebuilt-jobs
 
       - run: make release-files
         env:
@@ -191,8 +296,10 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-  macos:
-    needs: [prepare, prebuilt]
+  # Clippy and tests on macOS do not need the files built on Linux, so they
+  # run right after prepare; a failure stops the release in publish.
+  macos-check:
+    needs: prepare
     if: ${{ needs.prepare.outputs.macos == '1' }}
     runs-on: macos-26
     steps:
@@ -202,15 +309,62 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --component clippy
           rustup default stable
-          rustup target add aarch64-apple-darwin
 
       - run: cargo clippy --all-targets --all-features --locked -- -D warnings
       - run: cargo test --all-features --locked
 
+  macos:
+    needs: [prepare, prebuilt-macos]
+    if: ${{ needs.prepare.outputs.macos == '1' && needs.prepare.outputs.linux_all != '1' }}
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-apple-darwin
+
       - uses: actions/download-artifact@v8
-        if: ${{ needs.prebuilt.outputs.prebuilt == '1' }}
+        if: ${{ needs.prebuilt-macos.outputs.built == '1' }}
         with:
-          name: prebuilt
+          name: prebuilt-macos
+          path: dist/prebuilt/
+
+      - run: make macos
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-macos
+          path: dist/*-macos.dmg
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  # Same as macos, for an app whose package/prebuild.sh has no --parts.
+  macos-all:
+    needs: [prepare, prebuilt-linux, prebuilt-macos]
+    if: ${{ !cancelled() && needs.prepare.outputs.macos == '1' && needs.prepare.outputs.linux_all == '1' && needs.prebuilt-linux.result == 'success' && needs.prebuilt-macos.result == 'success' }}
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-apple-darwin
+
+      - uses: actions/download-artifact@v8
+        if: ${{ needs.prebuilt-linux.outputs.built == '1' }}
+        with:
+          name: prebuilt-linux
+          path: dist/prebuilt/
+      - uses: actions/download-artifact@v8
+        if: ${{ needs.prebuilt-macos.outputs.built == '1' }}
+        with:
+          name: prebuilt-macos
           path: dist/prebuilt/
 
       - run: make macos
@@ -224,12 +378,20 @@ jobs:
           compression-level: 0
 
   publish:
-    needs: [prepare, prebuilt, check, linux, windows, release-files, macos]
+    needs: [prepare, check, linux, windows, windows-all, release-files, macos-check, macos, macos-all]
+    # Of windows/windows-all and macos/macos-all exactly the one matching
+    # linux_all runs; macOS may be skipped only when the app has it off (MACOS := 0).
     if: >-
       ${{ !cancelled() && needs.prepare.result == 'success' && needs.check.result == 'success'
-      && needs.linux.result == 'success' && needs.windows.result == 'success'
+      && needs.linux.result == 'success'
+      && (needs.prepare.outputs.linux_all == '1' && needs.windows-all.result == 'success'
+        || needs.prepare.outputs.linux_all != '1' && needs.windows.result == 'success')
       && needs.release-files.result == 'success'
-      && (needs.macos.result == 'success' || needs.macos.result == 'skipped') }}
+      && ((needs.macos-check.result == 'success'
+          && (needs.prepare.outputs.linux_all == '1' && needs.macos-all.result == 'success'
+            || needs.prepare.outputs.linux_all != '1' && needs.macos.result == 'success'))
+        || (needs.prepare.outputs.macos != '1' && needs.macos-check.result == 'skipped'
+          && needs.macos.result == 'skipped' && needs.macos-all.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     # Holds RELEASE_SIGNING_KEY; allowed only for tags v* (doc/development.md §Nové vydání).
     environment: release

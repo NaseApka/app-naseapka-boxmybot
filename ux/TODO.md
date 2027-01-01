@@ -1,3 +1,33 @@
+# 1. 1. 2027 16:06 – Linux 0.3.4 hotový, čeká se na 0.3.5 pro Windows
+
+- Linux (ubuntu) 0.3.4 z Release: aktualizace S1 (s výhradou, dotaz nejde ověřit z 0.1.1), odinstalace S3 k1–2, instalace S1, S8 prošly, posláno vedoucímu (1f94f61300e8).
+- Zbývá: Windows po buildu 0.3.5 (U-168) – aktualizace S1, odinstalace S1 (volba Smazat i data), instalace S1, S8; na 0.3.5 ověřit i dotaz na běžící příkaz při aktualizaci z 0.3.4. windows11 neresetovat (crash dumpy).
+- Linuxové balíčky 0.1.1 a 0.3.4 z Release jsou v /workspace/.drop/rel/ (inst011.sh = install.sh přesměrovaný na v0.1.1). Agent: /workspace/.drop/ub/agent.py.
+
+# Přerušeno 1. 1. 2027 16:30 na pokyn člověka – test vydané 0.3.4 (pokyny dc44375bb5ec, 43ce589fafb6: Windows a Linux paralelně)
+
+## Hotové
+- Windows aktualizace S1 (0.1.1 → 0.3.4 z appky): nález U-168 (blokující). Binárka 0.3.4 z GitHub Release padá hned po startu (0xc0000005), lokální dist běží. Odesláno implementátorovi (3e9cff4bb32e, čeká na vedoucího) i vedoucímu (8028d05000cc). 0.1.1 se před aktualizací neptala na 2 běžící příkazy na pozadí a spojení agenta skončilo bez app_updating. To je chování staré verze, nehlášeno.
+- Windows odinstalace S1 (odinstalátor 0.3.4): chybí stránka s volbou „Smazat i moje data“. Úklid skončil chybou -1073741819 (= pád z U-168), pak „Ano“. Poslední stránka je v pořádku (připomenutí Claude/Codex), procesy neběží, složky projektů zůstaly. Výsledek „nález U-168“, chybějící volbu po opravě U-168 ověřit znovu (nejspíš je to týž pád).
+
+## Rozpracované / zbývá
+- Windows: vm_reset, čistá instalace 0.3.4 ze setup.exe z Release (C:\cml\boxmybot\rel\ po resetu zmizí – nahrát znovu z /workspace/.drop/rel/) = instalace-a-start S1, S8. Čekám pád U-168, do opravy nemá smysl.
+- Linux (ubuntu): podagent zastaven hned na začátku (psal skript agenta, ubuntu nejspíš po resetu). Zbývá celé: stáhnout linuxové tar.xz 0.1.1 a 0.3.4 z GitHub Release, aktualizace S1, odinstalace S1, instalace-a-start S1, S8.
+- Ve windows11: C:\Users\cml\cml (skript agenta, lad, d, g), C:\cml\boxmybot\win a dist – smaže vm_reset. Token v /workspace/.drop/win/q.jsonl je dočasný.
+
+# Přerušeno 1. 1. 2027 na pokyn vedoucího (hned po zadání) – test vydané 0.3.4
+
+- Zadání vedoucího: aktualizace S1 (z 0.1.1, Zrušit, pak potvrdit), odinstalace S1, čistá instalace 0.3.4 = instalace-a-start S1 a S8; Windows, pak Linux (ubuntu), paralelně dle zdrojů; výsledek hlásit po každém scénáři. Instalátory jen z GitHub Release (/workspace/.drop/rel/, VM C:\cml\boxmybot\rel\), builds/rc/v0.3.4 a generaci builds-81e3989d neřešit.
+- Nic z toho ještě nezačato; stav VM beze změny proti záznamu níže.
+
+# Přerušeno 1. 1. 2027 15:37 na pokyn člověka – test vydané 0.3.4, navázat odsud
+
+- Virtuál windows11 už jde (reset OK), ale má jen 4 GB paměti (dřív 6 GB); instalátor to hlásí. Požadavky na prostředí 1d6ce9f9c975, 5eaa9061b80e zkontrolovat a uzavřít (ubuntu neověřen).
+- builds/rc/v0.3.4 je useknuté (tar.xz, setup.exe, zip menší než release.json) – nahlášeno vedoucímu (afd43b2dbf05). Správné instalátory 0.1.1 a 0.3.4 z GitHub Release jsou v /workspace/.drop/rel/ a ve windows11 v C:\cml\boxmybot\rel\.
+- Windows: po resetu nainstalována 0.1.1 (snapshot obsahuje stará data appky – 5 projektů, agenti Claude/claude-code). Appka nabízí „Je k dispozici verze 0.3.4 / Aktualizovat“. Appka ukončena, virtuál uvolněn.
+- Chybí skript agenta (C:\Users\cml\cml neexistuje) – pro aktualizace S1 ho znovu napsat přes boxmybot-connect.exe v C:\Users\cml\AppData\Local\Programs\BoxMyBot.
+- Další krok: agent s příkazem na pozadí → aktualizace S1 (Zrušit, pak potvrdit), odinstalace S1, čistá instalace 0.3.4 (instalace S1, S8), pak Linux na ubuntu. Odhad ~2 h.
+
 # Přerušeno 31. 12. 2026 večer – test vydané 0.3.4 (pokyn 545dbad717f7)
 
 ## Hotové

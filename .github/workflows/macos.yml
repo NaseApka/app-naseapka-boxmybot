@@ -10,12 +10,11 @@ permissions:
   contents: read
 
 jobs:
-  prebuilt:
+  prepare:
     if: ${{ !startsWith(github.repository, 'NaseApka/template-') }}
     runs-on: ubuntu-24.04
     outputs:
       macos: ${{ steps.platforms.outputs.macos }}
-      prebuilt: ${{ steps.platforms.outputs.prebuilt }}
     steps:
       - uses: actions/checkout@v7
 
@@ -23,14 +22,23 @@ jobs:
         id: platforms
         run: |
           echo "macos=$(sed -n 's/^MACOS := *\([01]\) *$/\1/p' Makefile)" >> "$GITHUB_OUTPUT"
-          if [ -f package/prebuild.sh ]; then echo "prebuilt=1" >> "$GITHUB_OUTPUT"; fi
 
-      # Files only Linux can build (SPEC.md §Soubory sestavené na Linuxu).
-      - run: make prebuilt
-        if: ${{ steps.platforms.outputs.macos == '1' }}
+  # Files only Linux can build (SPEC.md §Soubory sestavené na Linuxu): only
+  # the Mac's parts when package/prebuild.sh knows --parts.
+  prebuilt:
+    needs: prepare
+    if: ${{ needs.prepare.outputs.macos == '1' }}
+    runs-on: ubuntu-24.04
+    outputs:
+      built: ${{ steps.build.outputs.built }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: build
+        run: sh scripts/ci_prebuilt.sh macos alone
 
       - uses: actions/upload-artifact@v7
-        if: ${{ steps.platforms.outputs.macos == '1' && steps.platforms.outputs.prebuilt == '1' }}
+        if: ${{ steps.build.outputs.built == '1' }}
         with:
           name: prebuilt
           path: dist/prebuilt/
@@ -39,9 +47,10 @@ jobs:
           retention-days: 1
           overwrite: true
 
-  macos:
-    needs: prebuilt
-    if: ${{ needs.prebuilt.outputs.macos == '1' }}
+  # Clippy and tests do not need the files built on Linux: they run at once.
+  check:
+    needs: prepare
+    if: ${{ needs.prepare.outputs.macos == '1' }}
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
@@ -50,13 +59,25 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --component clippy
           rustup default stable
-          rustup target add aarch64-apple-darwin
 
       - run: cargo clippy --all-targets --all-features --locked -- -D warnings
       - run: cargo test --all-features --locked
 
+  macos:
+    needs: [prepare, prebuilt]
+    if: ${{ needs.prepare.outputs.macos == '1' }}
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-apple-darwin
+
       - uses: actions/download-artifact@v8
-        if: ${{ needs.prebuilt.outputs.prebuilt == '1' }}
+        if: ${{ needs.prebuilt.outputs.built == '1' }}
         with:
           name: prebuilt
           path: dist/prebuilt/

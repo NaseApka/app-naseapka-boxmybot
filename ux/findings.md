@@ -298,26 +298,26 @@ Návrh: Pod tlačítky ukázat „Windows nedostal souhlas správce, zrychlení 
 
 
 ## U-138 Žádost o verzi šablony po připojení projektu k přejmenované složce ukazuje starý název
-Stav: nový (0.3.0-rc.7, Linux)
+Stav: ověřeno (0.3.0-rc.8; nahlášeno 0.3.0-rc.7, Linux)
 Kde: projekt ze šablony s čekající žádostí o novou verzi; složku `proj1` přejmenuji na `proj1x` → varování → Připojit k „proj1x“; Linux, okno 900×640
 Problém: Seznam projektů už ukazuje `proj1x`, ale žádost nahoře dál píše „Nová verze šablony … pro projekt proj1“ (i po 30 s). Uživatel neví, kterého projektu se týká, a projekt `proj1` už neexistuje.
 Návrh: Po připojení k jiné složce obnovit text čekajících žádostí podle nového názvu projektu.
 
 ## U-139 První kontrola po startu Linuxu hlásí, že se vestavěný prohlížeč nespustil
-Stav: nový (0.3.0-rc.7, Windows)
+Stav: ověřeno (0.3.0-rc.8; nahlášeno 0.3.0-rc.7, Windows)
 Kde: Windows 11 (virtuál, WHPX), doplněk Prohlížeč nainstalovaný; appka čerstvě spuštěná, Linux vypnutý → Zkontrolovat, že vše funguje
 Problém: Krok Webový server skončí červeně „Webový server funguje, ale vestavěný prohlížeč BoxMyBot se nespustil…“, Podrobnosti `built-in browser: Page.enable: no answer`. Spustit znovu hned potom krok projde. Uživatel dostane falešnou chybu a návod volat AI, ač je vše v pořádku; stejně tak asi agent při prvním snímku po startu.
 Návrh: Při prvním spuštění prohlížeče po startu Linuxu počkat déle nebo jednou zopakovat, než se krok označí za chybu.
 
 ## U-140 Při více čekajících žádostech zmizí obsah okna a nejde se k němu dostat
-Stav: nový (0.3.0-rc.7, Linux)
+Stav: ověřeno (0.3.0-rc.8; nahlášeno 0.3.0-rc.7, Linux)
 Kde: hlavní okno 800×600 (minimální velikost), dvě nabídky nové verze šablony + tři žádosti agenta o projekt (jedna o založení); němčina, tmavý režim
 Problém: Pruh s žádostmi a chybami nahoře roste bez omezení a neposouvá se. Při pěti žádostech zabere celé okno: zmizí detail/seznam projektů i chyba „wiederholt sich derselbe Fehler“ s tlačítkem Diagnose starten, kolečko myši nic neposune. Už při třech žádostech zbývá na obsah asi třetina okna. ui/R15 chce, aby při 800×600 byl vidět seznam projektů a zbytek se posouval.
 Pozn.: spec `ui.md` §Dialogy a vzhled výslovně dává čekající žádosti do pevné horní části nad posouvaným obsahem, bez omezení výšky – oprava patří nejdřív do specifikace (posláno editoru specifikace).
 Návrh: Omezit výšku pruhu (např. nejvýš polovina okna) a dát mu vlastní posuvník, nebo ho posouvat spolu s obsahem; případně ukázat jen první žádosti a „a další 3 žádosti“.
 
 ## U-141 V Linuxu nejde spustit `uv`, takže agent nemůže podle pravidel založit Python prostředí
-Stav: nový (0.3.0-rc.7, Linux i Windows)
+Stav: ověřeno (0.3.0-rc.8; nahlášeno 0.3.0-rc.7, Linux i Windows)
 Kde: libovolný projekt (nový `novy-projekt` i starší `agproj`), příkaz agenta `uv venv ~/venv` nebo `uv --version`; Linux v kontejneru, dist 30. 12. 04:48
 Problém: `bash: /usr/local/bin/uv: Permission denied` (exit 126). `ls -l /usr/local/bin` ukazuje `-rw-r--r-- root root uv` i `uvx`, chybí právo spuštění. Pravidla prostředí agentovi říkají „Put a Python environment in ~/venv (uv venv ~/venv)“ a spec `features/sandbox/linux.md` spoléhá na `uv` pro verze a prostředí. Náhradní `python3 -m venv` selže na chybějícím `ensurepip`. Agent tedy nemá jak nainstalovat Python balíček (uzavreni-projektu S4, projects/R20).
 Návrh: V obrazu Linuxu nastavit `uv` a `uvx` jako spustitelné (0755) a přidat test, který v čerstvém projektu spustí `uv venv ~/venv`.
@@ -329,7 +329,7 @@ Problém: Otevřené okno BoxMyBot zůstane světlé. Tmavé je až po zavření
 Návrh: Reagovat na změnu motivu systému (WM_SETTINGCHANGE „ImmersiveColorSet“) a přepnout vzhled hned; jde-li o chování šablony, předat do šablony.
 
 ## U-143 Přerušené automatické doinstalování Prohlížeče se už nedokončí a okno ukazuje „nainstalovaný“
-Stav: nový (0.3.0-rc.8, Windows)
+Stav: ověřeno (opraveno v 0.3.0-rc.9, ověřeno v aktualizace/S2; nahlášeno 0.3.0-rc.8, Windows)
 Kde: Windows 11 (virtuál, WHPX), Prohlížeč nainstalovaný; nová verze s jiným obrazem Linuxu → první start (log `system_replaced` 09:53 UTC) → doinstalování Prohlížeče začne samo → appku během něj ukončím (log `addon_install` `interrupted`, `app_ended`) → další start s rc.8 (`system_replaced` 10:05)
 Problém: Doinstalování se už samo nespustí. Nastavení dál ukazuje „Prohlížeč – nainstalovaný, zabírá 896 MB“, ale disk Linuxu má 466 MB a kontrola i agent hlásí, že vestavěný prohlížeč nečekaně skončil (`exit code 3`, `the browser add-on is not installed`). Uživatel nemá jak poznat, že má Prohlížeč přeinstalovat; aktualizace S2 čeká, že se doinstaluje sám. (Ukončení appky během aktualizace je běžné – vypnutí počítače, odhlášení.)
 Návrh: Po přerušeném doinstalování ho při dalším startu Linuxu spustit znovu; dokud neproběhne, ukazovat stav „instaluje se“ / „nedokončeno“, ne „nainstalovaný“. Drobnost: automatické doinstalování je v logu `actor: user`.
@@ -341,7 +341,7 @@ Problém: Proces okna běží hned (`window_started` za 2 s) a Windows hlásí o
 Návrh: Okno ukázat hned a výměnu systémové části ukázat jako průběh („Připravuji novou verzi Linuxu…“).
 
 ## U-145 Ve Windows se instalace Prohlížeče nezrychlila
-Stav: neopraveno v rc.9 (30. 12.: automatická doinstalace po aktualizaci 357 s, ruční instalace v Nastavení 609 s, dříve 1023 s; cíl ≤ 300 s nesplněn; odinstalace 272 s, na Ubuntu 43 s)
+Stav: ověřeno (rc.11 uzavřeno jako splněné na skutečném Windows, WHPX 39 s; ve vnořeném windows11 známý limit)
 Kde: Windows 11 (virtuál, WHPX zapnutá, 4 jádra, 4 GB), Nastavení → Doplňky → Prohlížeč → instalace, obraz c3c65a43
 Problém: Instalace trvala 1023 s (17 min; log `addon_install` `ok`), dříve 13,7 min. Na Ubuntu (KVM) se stejným obrazem 177 s (dříve asi 10 min), takže zrychlení ze spec-26dbc550 / changelogu („asi třetina času“) ve Windows neplatí. Scénář doplnky S3a čeká méně než 10 minut.
 Návrh: Prověřit zápis na disk ve Windows (qcow2 přes WHPX) – rozbalení balíčků; případně v changelogu zrychlení neslibovat pro Windows.
@@ -495,3 +495,10 @@ Závažnost: drobné
 Kde: Nastavení, Linux (Ubuntu, rc.15), okno 900×675
 Problém: Dialog se otevře na jednom místě a po chvíli (a znovu po posunutí obsahu) se posune vodorovně o ~25–30 px (levý okraj 687 → 660 → 657). Klik mířený na posuvník nebo tlačítko tak trefí místo mimo dialog a Nastavení se zavře.
 Návrh: Šířku a polohu dialogu určit hned při otevření a neměnit ji podle obsahu.
+
+## U-168 Windows 0.3.4 z GitHub Release padá hned po spuštění
+Stav: odeslaný
+Závažnost: blokující
+Kde: aktualizace S1 (0.1.1 → 0.3.4 přes Aktualizovat), start appky; Windows (windows11, 4 GB RAM, QXL), velikost neuplatní – okno se neotevře
+Problém: Po aktualizaci z 0.1.1 se appka nespustí znovu a žádné ruční spuštění neotevře okno. Proces hned skončí pádem APPCRASH 0xc0000005, posun 0x1540e66 (crash dumpy v %LOCALAPPDATA%\CrashDumps, 16:24–16:27). Padá i s prázdnými daty (LOCALAPPDATA přesměrované do prázdné složky) a i po zkopírování do jiné složky. Binárka z Release má SHA-256 F4284AD4…D86A. Lokální dist 0.3.4 (294334d6…0bfe) ve stejném virtuálu běží normálně. Uživatel po aktualizaci z Release appku nespustí vůbec.
+Návrh: Zjistit rozdíl mezi sestavením v CI a lokálním (cíl, příznaky, podepisování, úpravy po sestavení), opravit a vydat novou verzi. Start vydané binárky na Windows přidat do kontroly v CI.

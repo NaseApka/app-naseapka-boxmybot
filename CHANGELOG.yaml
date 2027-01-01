@@ -1,5 +1,43 @@
 - type: oprava
   title:
+    en: "The app starts on Windows again"
+    cs: "Appka se na Windows zase spustí"
+    de: "Die App startet unter Windows wieder"
+    fr: "L’application démarre de nouveau sous Windows"
+    es: "La aplicación vuelve a iniciarse en Windows"
+    pl: "Aplikacja znów uruchamia się w systemie Windows"
+    it: "L’app si avvia di nuovo su Windows"
+    pt: "O aplicativo volta a iniciar no Windows"
+  text:
+    en: "Version 0.3.4 for Windows closed right after launch; the new version starts normally."
+    cs: "Verze 0.3.4 pro Windows se hned po spuštění zavřela, nová verze se spouští normálně."
+    de: "Version 0.3.4 für Windows schloss sich direkt nach dem Start; die neue Version startet normal."
+    fr: "La version 0.3.4 pour Windows se fermait juste après le lancement ; la nouvelle version démarre normalement."
+    es: "La versión 0.3.4 para Windows se cerraba justo después de iniciarse; la nueva versión se inicia con normalidad."
+    pl: "Wersja 0.3.4 dla Windows zamykała się zaraz po uruchomieniu; nowa wersja uruchamia się normalnie."
+    it: "La versione 0.3.4 per Windows si chiudeva subito dopo l’avvio; la nuova versione si avvia normalmente."
+    pt: "A versão 0.3.4 para Windows fechava logo após iniciar; a nova versão inicia normalmente."
+- type: oprava
+  title:
+    en: "Text for AI on Linux says the antivirus is unknown"
+    cs: "Text pro AI na Linuxu uvádí antivirus jako neznámý"
+    de: "Der Text für die KI nennt unter Linux das Antivirenprogramm unbekannt"
+    fr: "Le texte pour l’IA indique sous Linux un antivirus inconnu"
+    es: "El texto para la IA en Linux indica el antivirus como desconocido"
+    pl: "Tekst dla AI w Linuksie podaje antywirusa jako nieznanego"
+    it: "Il testo per l’IA su Linux indica l’antivirus come sconosciuto"
+    pt: "O texto para a IA no Linux indica o antivírus como desconhecido"
+  text:
+    en: "On Linux the diagnostics text for AI no longer leaves the antivirus name empty; it says unknown."
+    cs: "Na Linuxu už text diagnostiky pro AI nenechává název antiviru prázdný, ale uvádí, že není známý."
+    de: "Unter Linux lässt der Diagnosetext für die KI den Namen des Antivirenprogramms nicht mehr leer, sondern nennt ihn unbekannt."
+    fr: "Sous Linux, le texte de diagnostic pour l’IA ne laisse plus le nom de l’antivirus vide ; il l’indique comme inconnu."
+    es: "En Linux, el texto de diagnóstico para la IA ya no deja vacío el nombre del antivirus; indica que es desconocido."
+    pl: "W Linuksie tekst diagnostyki dla AI nie zostawia już pustej nazwy antywirusa, lecz podaje, że jest nieznany."
+    it: "Su Linux il testo di diagnostica per l’IA non lascia più vuoto il nome dell’antivirus, ma lo indica come sconosciuto."
+    pt: "No Linux, o texto de diagnóstico para a IA já não deixa vazio o nome do antivírus; indica que é desconhecido."
+- type: oprava
+  title:
     en: "Uninstalling the Browser frees its space again"
     cs: "Odinstalace Prohlížeče zase uvolní místo"
     de: "Das Deinstallieren des Browsers gibt seinen Platz wieder frei"
