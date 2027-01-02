@@ -64,6 +64,23 @@ class AbortNoteTest(unittest.TestCase):
         self.assertIn("IDRETRY retry", section)
         self.assertLess(section.index("retry:"), section.rindex(ask))
 
+    def test_data_page_offers_the_choice_and_is_repainted(self):
+        # U-172: the page came up with the confirm page still painted over
+        # it, so the choice to delete the data could not be seen.
+        pages = self.text.index("UninstPage custom un.DataPage un.DataPageLeave")
+        self.assertLess(self.text.index("!insertmacro MUI_UNPAGE_CONFIRM"), pages)
+        self.assertLess(pages, self.text.index("!insertmacro MUI_UNPAGE_INSTFILES"))
+        body = function_body(self.text, "un.DataPage")
+        self.assertIn("$(uninstaller_delete_data)", body)
+        self.assertNotIn("${NSD_Check}", body)  # unchecked by default
+        self.assertLess(body.index("${NSD_CreateTimer} un.DataPageRedraw"), body.index("nsDialogs::Show"))
+        redraw = function_body(self.text, "un.DataPageRedraw")
+        self.assertIn("${NSD_KillTimer} un.DataPageRedraw", redraw)
+        self.assertIn("user32::RedrawWindow(p $HWNDPARENT", redraw)
+        # Without user data there is nothing to ask.
+        self.assertLess(body.index("Call un.DataSize"), body.index("Abort"))
+        self.assertLess(body.index("Abort"), body.index("nsDialogs::Create"))
+
     def test_on_inst_failed_is_only_a_safety_net(self):
         self.assertEqual(function_body(self.text, ".onInstFailed").strip(), "Call FailCleanup")
 

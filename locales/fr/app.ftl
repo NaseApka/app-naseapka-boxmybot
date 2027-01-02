@@ -372,6 +372,7 @@ diag-again = Relancer
 diag-running = en cours…
 diag-ok = OK
 diag-done-ok = Tout fonctionne.
+diag-done-ok-not-installed = Tout fonctionne. Les modules non installés n’ont pas été vérifiés ; l’étape indique pourquoi.
 diag-done-partial = L'essentiel fonctionne, { $count ->
     [one] { $count } étape n'a pas pu être vérifiée
    *[other] { $count } étapes n'ont pas pu être vérifiées

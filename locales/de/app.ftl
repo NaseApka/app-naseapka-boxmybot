@@ -372,6 +372,7 @@ diag-again = Erneut starten
 diag-running = läuft…
 diag-ok = in Ordnung
 diag-done-ok = Alles funktioniert.
+diag-done-ok-not-installed = Alles funktioniert. Nicht installierte Add-ons wurden nicht geprüft; beim Schritt steht, warum.
 diag-done-partial = Alles Wesentliche funktioniert, { $count ->
     [one] 1 Schritt ließ sich nicht prüfen
    *[other] { $count } Schritte ließen sich nicht prüfen

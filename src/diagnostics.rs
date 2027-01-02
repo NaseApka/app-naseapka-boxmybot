@@ -159,6 +159,26 @@ pub enum Outcome {
     Failed(Failure),
     /// Skipped for a failed earlier step, or not finished (no click).
     Skipped(String),
+    /// Deliberately not checked: the add-on is not installed. Running the
+    /// check again changes nothing, so it does not count as unverified (U-174).
+    NotInstalled(String),
+}
+
+/// Steps the summary counts as not verified: not those that passed, still
+/// run, or check an add-on that is not installed (U-16, U-174).
+pub fn unverified_count(results: &[(Step, Outcome)]) -> usize {
+    results
+        .iter()
+        .filter(|(_, o)| !matches!(o, Outcome::Ok | Outcome::Running | Outcome::NotInstalled(_)))
+        .count()
+}
+
+/// Steps not checked because an add-on is not installed.
+pub fn not_installed_count(results: &[(Step, Outcome)]) -> usize {
+    results
+        .iter()
+        .filter(|(_, o)| matches!(o, Outcome::NotInstalled(_)))
+        .count()
 }
 
 pub type Pending<'a> = Pin<Box<dyn Future<Output = Result<(), Failure>> + Send + 'a>>;
@@ -193,7 +213,7 @@ pub async fn run(probe: &dyn Probe, mut report: impl FnMut(Step, Outcome) + Send
                 }
                 Err(f) if f.detail == NOT_CONNECTED => Outcome::Skipped(tr("diag-advice-agent")),
                 Err(f) if f.detail == BROWSER_NOT_INSTALLED => {
-                    Outcome::Skipped(tr("diag-browser-not-installed"))
+                    Outcome::NotInstalled(tr("diag-browser-not-installed"))
                 }
                 Err(f) if f.detail == BROWSER_INSTALLING => Outcome::Skipped(crate::i18n::tr_args(
                     "diag-addon-installing",
@@ -275,6 +295,7 @@ pub fn ai_text(results: &[(Step, Outcome)], env: &Environment) -> String {
             Outcome::Ok => "ok".to_owned(),
             Outcome::Running => "not finished".to_owned(),
             Outcome::Skipped(why) => format!("skipped: {why}"),
+            Outcome::NotInstalled(why) => format!("not installed: {why}"),
             Outcome::Failed(f) => format!("FAILED: {} ({})", f.advice, f.detail),
         };
         out.push_str(&format!("- {step:?}: {line}\n"));
@@ -300,7 +321,7 @@ pub fn console_line(step: Step, outcome: &Outcome) -> Option<String> {
     Some(match outcome {
         Outcome::Running => return None,
         Outcome::Ok => format!("[ OK ] {name}"),
-        Outcome::Skipped(why) => format!("[ -- ] {name}: {why}"),
+        Outcome::Skipped(why) | Outcome::NotInstalled(why) => format!("[ -- ] {name}: {why}"),
         Outcome::Failed(f) => {
             format!("[CHYBA] {name}: {}\n        {}", f.advice, f.detail)
         }
@@ -379,6 +400,39 @@ mod tests {
             let outcome = &seen.iter().find(|(x, _)| *x == step).unwrap().1;
             assert_eq!(outcome, &Outcome::Skipped(text.clone()), "{step:?}");
         }
+    }
+
+    #[test]
+    fn missing_browser_add_on_is_not_counted_as_unverified() {
+        // U-174: checking again would not change a step of an add-on that is
+        // not installed, so the summary must not ask for it.
+        let missing = Failure::new(Step::WebServer, BROWSER_NOT_INSTALLED);
+        let (ok, seen) = finished(Fake(HashMap::from([(Step::WebServer, Err(missing))])));
+        assert!(ok);
+        let web = &seen
+            .iter()
+            .rev()
+            .find(|(s, _)| *s == Step::WebServer)
+            .unwrap()
+            .1;
+        assert!(matches!(web, Outcome::NotInstalled(_)), "{web:?}");
+        let last: Vec<(Step, Outcome)> = STEPS
+            .iter()
+            .filter_map(|s| seen.iter().rev().find(|(x, _)| x == s).cloned())
+            .collect();
+        assert_eq!(unverified_count(&last), 0);
+        assert_eq!(not_installed_count(&last), 1);
+    }
+
+    #[test]
+    fn skipped_for_a_failure_still_counts_as_unverified() {
+        let results = vec![
+            (Step::Linux, Outcome::Ok),
+            (Step::AllowedDomain, Outcome::Skipped("x".into())),
+            (Step::WebServer, Outcome::NotInstalled("y".into())),
+        ];
+        assert_eq!(unverified_count(&results), 1);
+        assert_eq!(not_installed_count(&results), 1);
     }
 
     #[test]

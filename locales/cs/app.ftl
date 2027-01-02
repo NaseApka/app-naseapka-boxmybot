@@ -373,6 +373,7 @@ diag-again = Spustit znovu
 diag-running = probíhá…
 diag-ok = v pořádku
 diag-done-ok = Vše funguje.
+diag-done-ok-not-installed = Vše funguje. Doplňky, které nejsou nainstalované, se nekontrolovaly; u kroku je napsané proč.
 diag-done-partial = Vše podstatné funguje, { $count ->
     [one] 1 krok se nepodařilo ověřit
     [few] { $count } kroky se nepodařilo ověřit

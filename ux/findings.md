@@ -504,14 +504,14 @@ Problém: Po aktualizaci z 0.1.1 se appka nespustí znovu a žádné ruční spu
 Návrh: Zjistit rozdíl mezi sestavením v CI a lokálním (cíl, příznaky, podepisování, úpravy po sestavení), opravit a vydat novou verzi. Start vydané binárky na Windows přidat do kontroly v CI.
 
 ## U-169 Linux: aktualizace přes install.sh nad běžící appkou selže a zabije příkaz bez dotazu
-Stav: odeslaný
+Stav: ověřeno
 Závažnost: blokující
 Kde: aktualizace S1, Linux (ubuntu, Ubuntu 26.04), 0.3.4 → 0.3.5-rc.3 i 0.3.5-rc.3 → 0.3.5-rc.3, install.sh z rc.3; velikost se neuplatní
 Problém: Appka běží, agent má příkaz na pozadí (sleep 900), připojení jsou dva agenti. Spustím install.sh. Appka se bez dotazu do 0,4 s ukončí a příkaz zabije (log background_command_ended). Skript pak vypíše „Installing boxmybot failed: the running boxmybot didn't quit; quit it and try again (step stop-app, code app-running)“ a skončí exit=1. Uživatel zůstane s ukončenou appkou a bez aktualizace, projde to až druhé spuštění skriptu. `boxmybot --quit` vrací kód 10 i při normálním ukončení (ověřeno i bez běžícího příkazu), skript to bere jako selhání. Agenti dostanou jen „The background app stopped running.“ a EOF, žádné app_updating. Po úspěšném druhém běhu je 0.3.5 v pořádku, data i propojení zůstala.
 Návrh: Před ukončením se zeptat na běžící práci (jako v appce, se Zrušit), `--quit` při úspěšném ukončení vracet 0 (nebo ho skript tak brát) a agentům poslat app_updating. Doplnit automatický test aktualizace install.sh nad běžící appkou.
 
 ## U-170 Windows: aktualizaci z 0.3.4 instalátorem 0.3.5 nejde dokončit (replace, app-running)
-Stav: odeslaný
+Stav: ověřeno
 Závažnost: blokující
 Kde: aktualizace S1, Windows (windows11, 4 GB RAM), 0.3.4 z GitHub Release → 0.3.5-rc.3 setup.exe; velikost se neuplatní
 Problém: Po instalaci 0.3.4 okno spadne (U-168), jádro `boxmybot.exe --background` ale běží dál. Instalátor 0.3.5 skončí v kroku replace dialogem „Soubory BoxMyBot používá jiný program, třeba antivirus… kód app-running“. Opakovat nepomůže, a to ani po ručním ukončení jádra, kdy už neběží žádný proces appky a žádný soubor programu není zamčený. Po Zrušit skončí na stránce „Instalace nebyla dokončena, zůstala vám dosavadní verze“ (Podrobnosti prázdné, aktivní jen Storno). Zůstane 0.3.4, která se nespustí, a uživatel nemá jak přejít na opravenou verzi. V cache zůstalo core.endpoint (20:14) a core.lock (18. 12.). Text o antiviru uživatele posílá špatným směrem. Pravděpodobně jde o totéž co U-169 (nenulový kód `--quit` staré verze, tady navíc pád 0.3.4 při každém spuštění), nebo o neplatný zámek jádra.
@@ -523,3 +523,26 @@ Závažnost: drobné
 Kde: aktualizace S1 (dotaz „Ukončit boxmybot?“ při instalátoru nad běžící appkou), Windows 1366×768; nabídka aplikací Ubuntu (Name=boxmybot), Linux
 Problém: Všude jinde (titulek okna, instalátor, O aplikaci) se appka jmenuje „BoxMyBot“. V nadpisu dotazu před ukončením a v nabídce aplikací na Linuxu je „boxmybot“ malými písmeny, i když text dotazu pod ním píše „BoxMyBot“. Vedle toho má stránka instalátoru „Instalace nebyla dokončena“ aktivní jen tlačítko Storno, Zavřít je zašedlé, takže se okno zavírá tlačítkem s významem zrušení.
 Návrh: Všude použít zobrazovaný název „BoxMyBot“. Na závěrečné stránce nepovedené instalace zpřístupnit Zavřít.
+
+## U-172 Windows: odinstalátor nenabízí volbu „Smazat i moje data a nastavení“
+Stav: odeslaný
+Závažnost: vážné
+Kde: odinstalace S1, Windows (windows11), 0.3.5-rc.4 setup.exe, odinstalace z Nastavení → Aplikace → BoxMyBot → Odinstalovat; 1920×1080
+Problém: Odinstalátor má jen dvě stránky: „Odinstalovat z: …\Programs\boxmybot\“ (Další) a tutéž stránku s tlačítkem Odinstalovat. Volba „Smazat i moje data a nastavení“ s velikostí dat (spec `features/app/distribution.md` §Odinstalace, platform/R13) na žádné z nich není. Uživatel tak nemá jak smazat nastavení, disky Linuxu a domovy. Data v %LOCALAPPDATA%\naseapka\boxmybot zůstala. Poslední stránka s připomenutím odebrat propojení v Claude a Codexu je v pořádku.
+Návrh: Vrátit do odinstalátoru nezaškrtnutou volbu „Smazat i moje data a nastavení (N MB)“ podle specifikace a doplnit na ni automatický test.
+
+## U-173 Windows: při odinstalaci spadne QEMU s chybovým oknem Windows
+Stav: odeslaný
+Závažnost: vážné
+Kde: odinstalace S1, Windows (windows11), 0.3.5-rc.4; Linux appky běžel (předtím Zkontrolovat, že vše funguje); 1920×1080
+Problém: Po kliknutí na Odinstalovat se nad stránkou „BoxMyBot je odinstalovaný“ objeví systémové okno „qemu-system-x86_64.exe – Chyba aplikace: Nastala výjimka unknown software exception (0xc0000008) v aplikaci na místě 0x00007FF89C17A50A“. Uživatel to vidí jako pád programu při odinstalaci. Po OK odinstalace doběhla a žádný proces appky ani QEMU neběží.
+Poznámka: Implementátor to na rc.4 ve 4 pokusech nezopakoval. V rc.5 bez změny: přetestovat odinstalaci s běžícím Claude Desktop s připojeným rozšířením. Při pádu přiložit snímek a Prohlížeč událostí → Application, Event ID 1000/1005 pro qemu-system-x86_64.exe (název modulu s chybou).
+Návrh: Před mazáním souborů ukončit QEMU čistě a počkat na jeho konec (runtime.md §Ukončení), aby nepadal na zavřeném nebo smazaném handle a Windows neukazovalo chybové okno. Doplnit test odinstalace s běžícím Linuxem.
+
+## U-174 Kontrola, že vše funguje: při chybějícím doplňku radí „spusťte kontrolu znovu“
+Stav: odeslaný
+Závažnost: drobné
+Kde: instalace-a-start S8, Windows (windows11), 0.3.5-rc.4, bez doplňku Prohlížeč; 1920×1080
+Lokální rc.5 (dist/boxmybot-0.3.5-x86_64-linux, ubuntu, en, 2. 1. 00:14): opraveno. Webový server je „skipped – the Browser add-on is not installed…“ a souhrn „2 steps couldn't be verified“ počítá jen Regular browser a Agent, přeskočený krok ne. Windows (dist/boxmybot-0.3.5-x86_64-windows, windows11, cs, 2. 1. 00:26): opraveno. Webový server je „přeskočeno – doplněk Prohlížeč není nainstalovaný…“, Běžný prohlížeč v pořádku, souhrn „Vše podstatné funguje, 1 krok se nepodařilo ověřit“ = jen Agent (nepropojený). Na rc.5 z GitHubu jen zběžně.
+Problém: Krok Webový server skončí „přeskočeno – doplněk Prohlížeč není nainstalovaný; nainstalujte ho v Nastavení, jen když ho potřebujete“. Souhrn pak říká „Vše podstatné funguje, 1 krok se nepodařilo ověřit. Důvod je u kroku; spusťte kontrolu znovu.“ Opakování kontroly nic nezmění, rada uživatele posílá zbytečně dokola a přeskočení vydává za neúspěch.
+Návrh: Vědomě přeskočený krok nepočítat mezi neověřené. Souhrn napsat jako „Vše funguje; webový server se nekontroloval, protože není nainstalovaný Prohlížeč“ a „spusťte znovu“ radit jen u skutečně neověřených kroků.

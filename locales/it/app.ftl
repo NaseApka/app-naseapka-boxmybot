@@ -373,6 +373,7 @@ diag-again = Avvia di nuovo
 diag-running = in corso…
 diag-ok = ok
 diag-done-ok = Tutto funziona.
+diag-done-ok-not-installed = Tutto funziona. I componenti non installati non sono stati controllati; il passaggio spiega perché.
 diag-done-partial = Tutto l'essenziale funziona, { $count ->
     [one] 1 passo non è stato verificato
     [many] { $count } passi non sono stati verificati

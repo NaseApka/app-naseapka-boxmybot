@@ -39,6 +39,7 @@ SetCompressor /SOLID zlib
 
 Var DeleteData
 Var DeleteDataBox
+Var DataSize ; size text of the user data, "" = none (un.DataSize)
 Var Unmet    ; unmet requirements, one per line
 Var Replaced ; 1 = the previous version waits in $INSTDIR.old
 Var Recorded ; 1 = the failure is already in the record for the app
@@ -502,7 +503,7 @@ Function un.onInit
   !insertmacro SetTexts
 FunctionEnd
 
-Function un.DataPage
+Function un.DataSize
   ; Total of the config, data, local data and cache directories (SPEC.md §Instalátor).
   StrCpy $R7 0
   StrCpy $R8 0
@@ -520,7 +521,8 @@ Function un.DataPage
     ${OrIf} ${FileExists} "$LOCALAPPDATA\naseapka\${APP_ID}\*.*"
       StrCpy $R4 "$(uninstaller_size_small)"
     ${Else}
-      Abort ; no user data: do not ask
+      StrCpy $DataSize ""
+      Return ; no user data: do not ask
     ${EndIf}
   ${ElseIf} $R3 < 1024
     StrCpy $T_whole $R3
@@ -542,14 +544,25 @@ Function un.DataPage
     StrCpy $T_tenths $R6
     StrCpy $R4 "$(uninstaller_size_mb)"
   ${EndIf}
+  StrCpy $DataSize $R4
+FunctionEnd
+
+Function un.DataPage
   !insertmacro MUI_HEADER_TEXT "$(uninstaller_data_title)" "$(uninstaller_data_subtitle)"
+  Call un.DataSize
+  ${If} $DataSize == ""
+    Abort ; no user data: do not ask
+  ${EndIf}
   nsDialogs::Create 1018
   Pop $0
-  StrCpy $T_size $R4
+  StrCpy $T_size $DataSize
   ${NSD_CreateCheckbox} 0 0 100% 12u "$(uninstaller_delete_data)"
   Pop $DeleteDataBox
   ${NSD_CreateLabel} 12u 16u -12u 36u "$(uninstaller_data_note)"
   Pop $0
+  ; Windows left the confirm page painted over this one until something
+  ; redrew the window, so the choice was not seen (U-172).
+  ${NSD_CreateTimer} un.DataPageRedraw 1
   nsDialogs::Show
 FunctionEnd
 
@@ -565,6 +578,12 @@ Function un.DonePage
   ${NSD_CreateLabel} 0 0 100% 100% "$(uninstaller_done_agents)$\r$\n$\r$\n- $(uninstaller_done_claude)$\r$\n- $(uninstaller_done_codex)$\r$\n$\r$\n$(uninstaller_done_guide)"
   Pop $0
   nsDialogs::Show
+FunctionEnd
+
+Function un.DataPageRedraw
+  ${NSD_KillTimer} un.DataPageRedraw
+  ; RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW
+  System::Call "user32::RedrawWindow(p $HWNDPARENT, p 0, p 0, i 0x185)"
 FunctionEnd
 
 Function un.DataPageLeave

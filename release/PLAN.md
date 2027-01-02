@@ -138,3 +138,40 @@ Vydaná 0.3.4. Dokončit test vydané 0.3.4; chyba → 0.3.5. Další verze 0.3.
 - 21:4x windows11 hotový (panel ok, Claude přihlášen; ChatGPT, Codex CLI, Claude CLI čekají na Jarkovo přihlášení). Pokyny poslány vedoucímu. ux/ stagován (S5 + priprava-virtualu.md). RC rc.4 blokován (dev-lead + tester pracují) → zkusit znovu po jejich konci tahu.
 - 21:5x request_commit lokální rc.4 (fa4a3546039e, sign:false) zadán. Pak GitHub v0.3.5-rc.4 (push, Jarek podpis) → fetch → test. ux-33f389d8 potvrzen. Pozor: Jarek možná přihlášen na Win jako VIRT-WIN\jarek, klienti jsou v účtu cml.
 - 21:46 lokální rc.4 commitnut. Zadán GitHub v0.3.5-rc.4 (08bc4b96068c, push, Jarek podpis). Čekám commit.* → ci.finished → github_fetch_release → test.
+- 21:56 v0.3.5-rc.4 pushnut (8eb6d84). Čekám ci.finished → github_fetch_release v0.3.5-rc.4 → tester.
+- Jarek: před snapshotem odstranit BoxMyBot z obou VM (data i zbytky, AI klienty nechat). Zadáno testerovi spolu s Codex CLI. Test aktualizace z 0.3.4 pak instalací 0.3.4 z .drop/rel nad čistým snapshotem.
+- GOAL: S5 se skutečnými klienty je jádro cíle, test dnes v noci (4 klienti × 2 VM, od nuly, až po Propojeno + 1 příkaz agenta; selhání zapsat a pokračovat).
+- 22:0x VM čisté (BoxMyBot pryč, klienti+přihlášení zůstaly) → ohlášeno vedoucímu, Jarek ukládá snapshoty. Claude Code CLI na ubuntu dle testera nepřihlášen.
+
+## Stop od Jarka (1. 1. 2027 ~22:0x)
+- Nic nezadávat/nepouštět/neschvalovat do obnovení.
+- Stav: v0.3.5-rc.4 pushnut (8eb6d84), Release běh 53198482214 a CI 53198482508 běžely. VM čisté (jen AI klienti), snapshoty ukládá Jarek. Claude Code CLI na ubuntu možná nepřihlášen.
+- Po obnovení: ověřit výsledek Release rc.4 → github_fetch_release v0.3.5-rc.4 → tester: sha; Win aktualizace S1 z 0.3.4 (U-170 přesně původním postupem vč. Opakovat po zabití jádra; sledovat „Data appky jsou ze starší verze“), instalace S1, S8, odinstalace S1; Linux instalace S1, aktualizace S1 (U-169); S5 se 4 klienty na obou VM od nuly až po Propojeno + 1 příkaz. Pak STOP a ohlásit vedoucímu.
+- Generace k vrácení po 0.3.5: app_template-9d82efd7 (v69), 02ec8d2d, architecture-c72e0bae, fa8e0ff8 u implementátora (zamítnuté, přijdou znovu); req B-41 draft k převzetí.
+- Hlášení členů doplnit.
+- Hlášení po Stopu: všech 5 bez rozdělané práce, VM uvolněné. Req: B-41 čeká Stage Jarkem. Spec/obsah: B-41 až po 0.3.5. Impl: hotovo, zbývá ověření U-170 na rc.4, upstream 764c9ca01258 uzavřít po převzetí šablonou; (jeho zmínka 'U-171 čeká na Jarka' je zastaralá – odloženo B-42). Tester: retest U-169/U-170 na rc.4 (ux/TODO.md) + S5 se 4 klienty.
+- Během Stopu: app_template-2041cd85 = v71 (install.sh --quit --confirm, = naše oprava U-169 v šabloně; migrace: převzít šablonový install.sh + testy). Nepouštím. Po 0.3.5 spolu s v69; impl pak uzavře upstream 764c9ca01258 bod 1.
+
+## Obnoveno (nový běh, app-dev-lead, 2027-01-01 ~22:2x)
+- Cíl: 0.3.5 ověřená na Win+Linux (rc.4), test instalací vč. S5; po Win+Linux STOP a ohlásit vedoucímu. Mac ne.
+- Release rc.4 prošel (run 53198482214), CI OK. Běží github_fetch_release v0.3.5-rc.4 (task kvr2n4ej7).
+- Req worktree: nic rozdělaného (B-41 draft je už zařazený – take_draft až po cíli).
+- Tester čeká na snapshoty VM (Jarek) – ověřit u vedoucího před zadáním testu.
+- fetch rc.4 hotov (11 souborů v dist/rc/v0.3.5-rc.4). Test zadat po potvrzení snapshotů (otázka vedoucímu 64ebd31fd0f4).
+- Jarek potvrdil snapshoty. Tester zadán na plný test rc.4 (Win+Linux+S5). Po hlášení: Pokrytí, triáž, STOP a hlášení vedoucímu (rozhodnutí souhrnně).
+- 22:4x Kontrola: tester pracuje (test rc.4, VM ubuntu+windows11), ostatní idle bez práce. Souhrn 'co od Jarka' poslán: nic, jen windows11 zapnutý. Fronty (šablona v69/v71, arch, req-f76868a7 u spec, builds-* u testera) drž až po 0.3.5.
+- Linux rc.4 hotov: sha OK, aktualizace S1 (U-169 ověřeno), instalace S1, S5 4 klienti – vše prošlo, 0 nálezů. Tester pokračuje Windows.
+- 23:0x Win: aktualizace S1 0.3.4→rc.4 prošla (0.3.4 padá U-168, jádro neběží → Opakovat po zabití jádra ověřuje rc.4→rc.4); S5 Win prošlo. Zbývá instalace S1, S8, odinstalace S1 (~30–45 min).
+- 23:24 Nálezy Win rc.4: U-172 vážné (odinstalátor bez volby smazat data), U-173 vážné (pád QEMU při odinstalaci) → implementátor opravuje → rc.5 (lokální, pak GitHub rc.5 – podpis Jarek ráno). U-174 drobné → návrh odložit (souhrn ráno Jarkovi). Tester dokončuje S1, S8.
+- Změna: U-174 taky do rc.5 (malá, implementátor doporučil; šetří kandidáta). Ráno Jarkovi zmínit se změnou triáže.
+- 23:3x Tester hotov Win+Linux rc.4. Zbývá: U-172, U-173, U-174 (impl → rc.5). STOP a hlášení vedoucímu.
+- Vedoucí: cíl otevřený do rc.5 bez vážného. U-174 v rc.5. Podpis GitHub rc.5 vyžádat u vedoucího (zpráva commitu, tag v0.3.5-rc.5, push). Po retestu Win (odinstalace S1, S8, instalace S1) ohlásit. ux-6766a434 (nálezy U-172–174, úklid TODO) potvrzeno.
+- 23:4x Impl: U-174 a U-172 opraveny (+testy, U-172 ověřen na windows11). U-173 nereprodukován 3× → podmínky od testera (zadáno). make check + buildy ~20–30 min.
+- 23:5x Impl hotov U-172, U-174 (+CHANGELOG, make check ok, dist 0.3.5 linux/windows). U-173 neopraven – zkouší repro dle testera s CI instalátorem rc.4, limit 30 min; pak stage impl → dotaz před RC → lokální rc.5. Retest rc.5: odinstalace S1 (se/bez smazání dat + U-173), S8, instalace S1. Vedlejší nález (softwarový režim) → vedoucí do ISSUES.
+- 00:1x U-173 nereprodukován 4× → rc.5 bez opravy, retest odinstalace s připojeným Claude Desktopem + WER (návrh vedoucímu). Stage impl hotov. Dotaz před RC rc.5: impl 32bd5c93, tester 207106cf. Pak request_commit lokální rc.5 sign:false → žádost o podpis vedoucímu.
+- 00:0x Dotaz před RC: impl i tester nic. Fronty vyčištěny (šablona 2041cd85 zamítnuta u všech, přijde po 0.3.5; changelog testerovi zamítnut – dostane s retestem). request_commit rc.5 čeká, až tester dokončí tah.
+- 00:0x request_commit lokální rc.5 (8285236790f6) zadán; čekám commit.* → žádost o podpis vedoucímu.
+- 00:05 lokální rc.5 commitnut (ab41cd1). Žádost o podpis GitHub v0.3.5-rc.5 poslána vedoucímu (Jarek ráno). Pak ci.finished → fetch → tester retest Win (instalace S1, odinstalace S1 ± data + U-173 s Claude Desktop, S8). Bez Jarka teď nic dalšího.
+- 00:1x Vedoucí zavolá request_commit GitHub rc.5 ráno s Jarkem; do té doby nepushovat. Tester zadán předběžně: U-174 (S8) na lokálním buildu rc.5 Win+Linux.
+- 00:2x U-174 lokální rc.5 Linux: opraveno. Windows neprojito (na windows11 zbyl odinstalátor implementátora) → dotaz impl, pak tester reset + S8. Pozn.: ubuntu výchozí prohlížeč chatgpt.desktop (vada prostředí VM).
+- 00:3x U-174 ověřeno na lokálním rc.5 Win (cs) + Linux (en). VM na snapshotech. Bez Jarka nic dalšího; ráno vedoucí request_commit GitHub rc.5.

@@ -928,16 +928,8 @@ impl App {
         let mut repair: Option<(crate::diagnostics::Step, crate::diagnostics::Repair)> = None;
         let mut repair_app = false;
         let mut report_step: Option<crate::diagnostics::Step> = None;
-        let skipped = report
-            .results
-            .iter()
-            .filter(|(_, o)| {
-                !matches!(
-                    o,
-                    crate::diagnostics::Outcome::Ok | crate::diagnostics::Outcome::Running
-                )
-            })
-            .count();
+        let skipped = crate::diagnostics::unverified_count(&report.results);
+        let not_installed = crate::diagnostics::not_installed_count(&report.results);
         let dismissed = dialog_with(
             ctx,
             "diagnostics",
@@ -982,7 +974,7 @@ impl App {
                             Some(Outcome::Ok) => {
                                 ui.label(format!("✔ {}", tr("diag-ok")));
                             }
-                            Some(Outcome::Skipped(why)) => {
+                            Some(Outcome::Skipped(why) | Outcome::NotInstalled(why)) => {
                                 ui.weak(why);
                             }
                             Some(Outcome::Failed(f)) => {
@@ -1042,6 +1034,11 @@ impl App {
                             "diag-done-partial",
                             &[("count", (skipped as i64).into())],
                         ));
+                    }
+                    // Not installed is not unverified: checking again changes
+                    // nothing (U-174).
+                    Some(true) if not_installed > 0 => {
+                        ui.strong(tr("diag-done-ok-not-installed"));
                     }
                     Some(true) => {
                         ui.strong(tr("diag-done-ok"));

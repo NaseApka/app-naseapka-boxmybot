@@ -372,6 +372,7 @@ diag-again = Ejecutar de nuevo
 diag-running = en curso…
 diag-ok = correcto
 diag-done-ok = Todo funciona.
+diag-done-ok-not-installed = Todo funciona. Los complementos que no están instalados no se comprobaron; el paso indica por qué.
 diag-done-partial = Todo lo esencial funciona, { $count ->
     [one] 1 paso no se pudo comprobar
    *[other] { $count } pasos no se pudieron comprobar

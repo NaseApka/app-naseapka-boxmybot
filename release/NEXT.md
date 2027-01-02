@@ -10,6 +10,7 @@ Podklady: req ✓ (R10, beze změny), spec ✓ (diagnostics.md §21, beze změny
 - U-168 oprava: Windows binárka z CI padala po startu (mingw-w64 11) → Windows joby release.yml na ubuntu-26.04; changelog ✓ (user_changelog-852618d6), ověří jen rc z GitHubu.
 
 ## Kandidáti
+- 0.3.5-rc.5 · lokální · U-172, U-174 opraveny; U-173 nereprodukován (retest odinstalace s připojeným Claude Desktopem, kritérium s vedoucím); U-174 drobné zařazeno místo odložení (malá oprava, šetří kandidáta)
 - Test vydané 0.3.4 z webu boxmybot.com (rozhodnutí člověka: zveřejněno před testem, chyba → 0.3.5): instalace-a-start S1, S8, aktualizace S1 (z 0.1.1), odinstalace S1 na Linuxu a Windows.
 
 - 0.3.5-rc.1 · GitHub Release selhal (verze ve školicích docs); rc.2 selhal (hdiutil, copyleft.tsv); rc.3 · GitHub build OK, assety staženy, sha OK · test instalace: nález U-169 (blokující, Linux aktualizace)
@@ -20,7 +21,8 @@ Podklady: req ✓ (R10, beze změny), spec ✓ (diagnostics.md §21, beze změny
 ## Pokrytí
 | scénář | výsledek | kandidát | poznámka |
 |---|---|---|---|
-| instalace-a-start/S1 | Linux: prošlo; Windows: prošlo (U-168 opraveno) | rc.3 | Linux install.sh 19 s; Windows až rc z GitHubu 0.3.5 (U-168) |
-| instalace-a-start/S8 | Linux: prošlo (0.3.4); Windows: prošlo s výhradou (krok Webový server přeskočen, bez Prohlížeče) | rc.3 | Linux tar.xz 189 MB, kontrola 9/9 OK; Windows až 0.3.5 |
-| aktualizace/S1 | Linux: nález U-169 (rc.3, blokující); Windows: nález U-170 (blokující, instalátor app-running po pádu 0.3.4) | rc.3 | dotaz na běžící příkaz ověřit při 0.3.4→0.3.5 |
-| odinstalace/S1 | Windows: prošlo | rc.3 | jen Windows; na Linuxu prošla odinstalace/S3 kroky 1–2 |
+| instalace-a-start/S1 | Linux: prošlo; Windows: prošlo | rc.4 | Win 79 s, bez správce; okno až ~1 min po instalátoru |
+| instalace-a-start/S8 | Linux: prošlo (0.3.4); Windows: U-174 opraveno (lokální rc.5, cs; Linux en) | lokální rc.5 | na GitHub rc.5 jen zběžně |
+| aktualizace/S1 | Linux: prošlo (U-169); Windows: prošlo (U-170) | rc.4 | 0.3.4 Win padá (U-168) → data ze starší verze neověřeno |
+| odinstalace/S1 | Windows: nález U-172, U-173 (vážné) | rc.4 | jen Windows; na Linuxu prošla odinstalace/S3 kroky 1–2 |
+| instalace-a-start/S5 | Linux: prošlo rc.4 (4 klienti: Claude Desktop, ChatGPT/Codex, Codex CLI, Claude Code CLI); Windows: prošlo rc.4 (4 klienti) | rc.4 | install.sh z lokálních kopií (release rc.4 na GitHubu 404 – koncept) |

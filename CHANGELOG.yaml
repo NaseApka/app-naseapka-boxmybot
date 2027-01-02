@@ -1,5 +1,43 @@
 - type: oprava
   title:
+    en: "Uninstalling on Windows offers to delete your data again"
+    cs: "Odinstalace ve Windows zase nabízí smazání dat"
+    de: "Die Deinstallation unter Windows bietet wieder das Löschen der Daten an"
+    fr: "La désinstallation sous Windows propose de nouveau de supprimer les données"
+    es: "La desinstalación en Windows vuelve a ofrecer borrar los datos"
+    pl: "Odinstalowanie w Windows znów proponuje usunięcie danych"
+    it: "La disinstallazione su Windows offre di nuovo di eliminare i dati"
+    pt: "A desinstalação no Windows volta a oferecer a eliminação dos dados"
+  text:
+    en: "The uninstaller page with “Also delete my data and settings” and its size was covered by the previous page; now it shows."
+    cs: "Stránku odinstalátoru s volbou „Smazat i moje data a nastavení“ a její velikostí zakrývala předchozí stránka; teď je vidět."
+    de: "Die Seite des Deinstallationsprogramms mit „Auch meine Daten und Einstellungen löschen“ und deren Größe war von der vorigen Seite verdeckt; jetzt ist sie sichtbar."
+    fr: "La page du programme de désinstallation avec « Supprimer aussi mes données et paramètres » et leur taille était masquée par la page précédente ; elle s’affiche maintenant."
+    es: "La página del desinstalador con «Borrar también mis datos y ajustes» y su tamaño quedaba tapada por la página anterior; ahora se ve."
+    pl: "Stronę deinstalatora z opcją „Usuń też moje dane i ustawienia” i ich rozmiarem zakrywała poprzednia strona; teraz jest widoczna."
+    it: "La pagina del programma di disinstallazione con «Elimina anche i miei dati e impostazioni» e la loro dimensione era coperta dalla pagina precedente; ora è visibile."
+    pt: "A página do desinstalador com «Eliminar também os meus dados e definições» e o seu tamanho ficava tapada pela página anterior; agora é visível."
+- type: oprava
+  title:
+    en: "The check no longer asks to run again for a missing add-on"
+    cs: "Kontrola kvůli chybějícímu doplňku neradí spustit se znovu"
+    de: "Die Prüfung rät bei fehlendem Add-on nicht mehr zum erneuten Start"
+    fr: "La vérification ne demande plus de relancer pour un module absent"
+    es: "La comprobación ya no pide repetirse por un complemento que falta"
+    pl: "Sprawdzenie nie radzi już ponownego uruchomienia z powodu brakującego dodatku"
+    it: "Il controllo non chiede più di ripetersi per un componente mancante"
+    pt: "A verificação já não pede para repetir por falta de um complemento"
+  text:
+    en: "A step of an add-on that is not installed no longer counts as unverified; the summary says that it was not checked and why."
+    cs: "Krok doplňku, který není nainstalovaný, se už nepočítá mezi neověřené; souhrn řekne, že se nekontroloval a proč."
+    de: "Ein Schritt eines nicht installierten Add-ons zählt nicht mehr als nicht geprüft; die Zusammenfassung sagt, dass er nicht geprüft wurde und warum."
+    fr: "L’étape d’un module non installé ne compte plus comme non vérifiée ; le résumé indique qu’elle n’a pas été vérifiée et pourquoi."
+    es: "El paso de un complemento no instalado ya no cuenta como no verificado; el resumen dice que no se comprobó y por qué."
+    pl: "Krok dodatku, który nie jest zainstalowany, nie liczy się już jako niezweryfikowany; podsumowanie mówi, że nie był sprawdzany i dlaczego."
+    it: "Il passaggio di un componente non installato non conta più come non verificato; il riepilogo dice che non è stato controllato e perché."
+    pt: "O passo de um complemento não instalado já não conta como não verificado; o resumo diz que não foi verificado e porquê."
+- type: oprava
+  title:
     en: "Updating over the running app works"
     cs: "Aktualizace přes běžící appku projde"
     de: "Das Update über die laufende App funktioniert"

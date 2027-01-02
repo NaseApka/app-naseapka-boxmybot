@@ -190,3 +190,7 @@ Popis: V nabídce je název „boxmybot“ malými písmeny (Windows i Linux). S
 Stav: odloženo
 Důvod: nízká priorita, až někdy, do 0.3.5 ne (Jarek, 1. 1. 2027). Znásobuje počet kombinací k testování; mcp/R3 se teď nemění.
 Popis: Propojení a návod k propojení (mcp/R3) pokrývají jen Claude Desktop a ChatGPT/Codex. Doplnit Claude Code CLI a Codex CLI. Na Linuxu existují, zjistit stav na Windows.
+
+## B-44 Kontrola po přeinstalaci na Windows bez WHPX selhává
+Stav: nové
+Popis: Nález implementátora 1. 1. 2027 při práci na rc.5. Po přeinstalaci rc.4 přes existující data na Windows bez WHPX (QEMU v softwarovém režimu) jednou selhaly kroky kontroly Soubory, Příkaz a Webový server s hláškou „Příkaz v Linuxu nevrátil očekávaný výsledek“. Se zapnutým WHPX kontrola prošla. Možná příčina jsou timeouty kvůli pomalému softwarovému režimu. Úkol: tester po vydání 0.3.5 reprodukuje a určí, jestli jde o timeouty, nebo o vadu.
